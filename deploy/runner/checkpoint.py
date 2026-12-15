@@ -47,10 +47,14 @@ def server_running():
     return r.stdout.strip() == "true"
 
 
-def wait_rcon(timeout=240):
-    t0 = time.time()
-    while time.time() - t0 < timeout:
-        if server_running() and "players" in rcon("list", 20):
+def wait_rcon(timeout=900):
+    # A light Nether save omits Overworld regions. Regenerating spawn on two
+    # cores took over five minutes for rung-ender, before RCON could start.
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not server_running():
+            return False
+        if "players" in rcon("list", 20):
             return True
         time.sleep(5)
     return False

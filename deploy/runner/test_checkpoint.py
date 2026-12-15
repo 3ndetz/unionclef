@@ -4,6 +4,21 @@ from unittest.mock import patch
 import checkpoint
 
 
+class RestoreTests(unittest.TestCase):
+    def test_slow_spawn(self):
+        with patch.object(checkpoint, "server_running", return_value=True), \
+                patch.object(checkpoint.time, "monotonic", side_effect=[0, 1, 321]), \
+                patch.object(checkpoint.time, "sleep"), \
+                patch.object(checkpoint, "rcon", side_effect=["", "There are 0 players"]):
+            self.assertTrue(checkpoint.wait_rcon())
+
+    def test_stopped_server(self):
+        with patch.object(checkpoint, "server_running", return_value=False), \
+                patch.object(checkpoint, "rcon") as command:
+            self.assertFalse(checkpoint.wait_rcon())
+            command.assert_not_called()
+
+
 class InventoryTests(unittest.TestCase):
     def summary(self, body):
         response = "tester1 has the following entity data: " + body

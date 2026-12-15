@@ -13,7 +13,7 @@ responsive and survived the observation window.
 import atexit, functools, json, os, pathlib, re, sys, time
 from uctest import process as subprocess
 from uctest.recording import finish_recording
-from uctest.survival import GATEWAY_SOURCE
+from uctest.survival import GATEWAY_SOURCE, NetherEntry
 import checkpoint as _cp
 print = functools.partial(print, flush=True)
 SPAWN_FILE=pathlib.Path(__file__).with_name("gamer_spawn.txt")
@@ -1292,18 +1292,21 @@ def _run():
     # nether we clear nearby hostiles and heal (so the ~40 s save lands on a live bot, not a corpse),
     # then freeze `nether-fresh`. Clearing at the SAVE instant only, not during the run, so it captures
     # a clean start without turning off the dimension's hazards for the run itself.
-    _nether_cp_done = False
     # ⛔ AN ENTRY IS A TRANSITION, NOT A LEVEL. This used to fire on the first poll that read NETHER,
     # so a run started `--from nether-fresh` re-saved nether-fresh over itself a minute in -- with the
     # bot wherever it happened to be by then. Measured 2026-09-21: the "clean nether entry" checkpoint
     # had drifted to a bot standing in a 1x1 netherrack hole, every later resume began enclosed, and
     # the runs measured that hole instead of the nether stage. Capture only on overworld -> nether.
     try:
-        _was_in_nether = "NETHER" in str((py4j("gs").get("self") or {}).get("dimension") or "").upper()
+        _initial_dimension = str((py4j("gs").get("self") or {}).get("dimension") or "").upper()
     except Exception:
-        _was_in_nether = False
-    if _was_in_nether:
-        _nether_cp_done = True
+        _initial_dimension = ""
+    # A missing initial snapshot is not evidence of an Overworld start.
+    # rung-ender lost its first snapshot and overwrote nether-fresh mid-tunnel.
+    _saved_dimension = str(((_cp_meta or {}).get("bot") or {}).get("Dimension", "")) if FROM_CP else ""
+    entry = NetherEntry(_saved_dimension)
+    entry.observe(_initial_dimension)
+    if entry.seen_nether:
         print("  run starts in the nether -- nether-fresh is NOT re-saved (it would drift to a mid-run state)")
     while time.time()-t0 < MINUTES*60:
         time.sleep(20)
@@ -1321,10 +1324,9 @@ def _run():
         try:
             gs=py4j("gs"); inv=py4j("inv"); ht=py4j("hasTask")
             # Nether entry -> one clean, survivable checkpoint for the nether-stage pass.
-            if not _nether_cp_done:
+            if not entry.seen_nether:
                 _dim = str((gs.get("self") or {}).get("dimension") or "")
-                if "NETHER" in _dim.upper():
-                    _nether_cp_done = True
+                if entry.observe(_dim):
                     print("  NETHER ENTERED -- clearing nearby hostiles + healing, then saving nether-fresh")
                     for _mob in ("zombie","skeleton","enderman","ghast","blaze","piglin","hoglin",
                                  "zombified_piglin","magma_cube","wither_skeleton","creeper"):

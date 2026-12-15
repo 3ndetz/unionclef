@@ -2,7 +2,20 @@
 import unittest
 from types import SimpleNamespace
 
-from uctest.survival import disconnect_before_stop, disconnect_gateway, GATEWAY_SOURCE
+from uctest.survival import disconnect_before_stop, disconnect_gateway, GATEWAY_SOURCE, NetherEntry
+
+
+class NetherEntryTests(unittest.TestCase):
+    def test_resume_never_replaces_entry_after_missing_poll(self):
+        for saved in ('"minecraft:the_nether"', ""):
+            entry = NetherEntry(saved)
+            for sample in (None, "", "NETHER", "OVERWORLD", "NETHER"):
+                self.assertFalse(entry.observe(sample))
+
+    def test_crossing_once_even_with_missing_poll(self):
+        entry = NetherEntry()
+        samples = ["OVERWORLD", None, "minecraft:the_nether", "OVERWORLD", "NETHER"]
+        self.assertEqual([entry.observe(d) for d in samples], [False, False, True, False, False])
 
 
 class SurvivalBoundaryTests(unittest.TestCase):

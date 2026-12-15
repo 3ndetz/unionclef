@@ -10,6 +10,27 @@ import json
 from . import process
 
 
+class NetherEntry:
+    """Report one observed Overworld to Nether transition per playthrough."""
+    def __init__(self, saved_dimension=""):
+        self.started_in_nether = "NETHER" in str(saved_dimension).upper()
+        self.seen_nether = self.started_in_nether
+        self.seen_overworld = False
+
+    def observe(self, dimension):
+        if self.seen_nether:
+            return False
+        name = str(dimension).upper()
+        if "NETHER" in name:
+            self.seen_nether = True
+            return self.seen_overworld
+        if "OVERWORLD" in name:
+            self.seen_overworld = True
+        elif "END" in name:
+            self.seen_overworld = False
+        return False
+
+
 def disconnect_before_stop(in_game, disconnect, stop, *, timeout=5.0,
                            clock=None, sleep=None):
     """Confirm world exit before calling stop; raise without stop on timeout."""

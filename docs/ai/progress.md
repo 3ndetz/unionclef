@@ -1,5 +1,20 @@
 # Progress
 
+## 2026-12-15 — Nether checkpoint integrity
+
+- Investigate. A light Nether restore regenerated Overworld spawn in 294 seconds.
+  The old RCON wait expired at 240 seconds. A missing first dimension sample then
+  let a mid-tunnel poll trigger entry healing and replace nether-fresh. The original
+  inventory summary also stored text between item IDs instead of the IDs.
+- Plan. Verify the saved dimension, require an observed crossing and test both
+  missing polls and nested item components.
+- Implement. The restore waits up to 900 seconds while the server is running.
+  The inventory reader counts outer stacks only. An unknown first dimension no
+  longer counts as Overworld. The control resumed at (43.7, 53, 142.5) with
+  470 items and correctly suppressed a second entry save. The clean entry was
+  reconstructed from repro-nether-arrival-gold, with 47 matching world files.
+  The Windows runner suite passed 94 tests and skipped one POSIX test.
+
 ## 2026-11-13 — Preserve explicit protection through behaviour updates
 
 - Investigate: the deployed 0.66 client dropped its directly registered
