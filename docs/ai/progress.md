@@ -1,5 +1,31 @@
 # Progress
 
+## 2026-12-15 — Endermen under a low ceiling
+
+- Investigate. In dec15-step-foodD the player chased endermen in a low
+  Nether tunnel and died. The server score rose from nine to ten. The
+  terrain near (125, 39, 131) allowed a low shelter but no three-block
+  pillar. In the first arena trial the player left shelter for a drop
+  while another enderman was still alive.
+- Plan. Look for an existing two-block gap beneath a solid 3 by 3 roof
+  when there is no pillar site. Check the floor and line of sight.
+  Keep the player in cover while fighting. Check both arena types in
+  sequence to catch a cached base surviving the removal of its pillar.
+- Implement. Track distinct targets attacked from cover. Count pearls
+  separately from inventory slots at judgement. The earlier roofC film
+  shows two targets and zero damage. Its final pearl count is unknown.
+  Player NBT writes did not establish the intended starting health.
+  Apply damage before spawning, verify 10 HP, then reset both damage
+  counters including the defence chain's previous health sample.
+  On a fresh client roofF killed both targets with zero damage on both
+  counters and one pearl in inventory. At 13.5 FPS this trial was below
+  the comparison floor. An earlier open arena trial left the arena
+  while foraging and was invalid. Require both damage counters to agree.
+  The runner tests passed with one skip out of 104. A recorded replay
+  from dec15-step-foodD warmed to 14 FPS but fell to a median of 4.
+  It did not engage from a low roof and is invalid for comparison.
+  Repeatability and the Nether replay remain open.
+
 ## 2026-12-15 ? A disconnect during the Nether save
 
 - Investigate. From cp1215-1622-t319 the player reached nine cooked

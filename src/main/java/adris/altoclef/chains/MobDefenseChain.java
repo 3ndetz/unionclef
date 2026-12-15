@@ -572,7 +572,17 @@ public class MobDefenseChain extends SingleTaskChain {
     public static volatile int mdHitCount;
     private float mdLastHealth = -1f;
 
-    private void trackDamage() {
+    /** Reset the sample as well as the totals. The chain can be idle during
+     * respawn and staging, so the previous HP may belong to another fight. */
+    public synchronized void resetDamageCounters() {
+        mdLastHealth = -1f;
+        mdDamageTaken = 0f;
+        mdHitFront = mdHitBack = mdHitLeft = mdHitRight = 0;
+        mdHitDistSum = mdHitDistMax = 0.0;
+        mdHitCount = 0;
+    }
+
+    private synchronized void trackDamage() {
         AltoClef mod = AltoClef.getInstance();
         if (mod == null || mod.getPlayer() == null) {
             mdLastHealth = -1f;

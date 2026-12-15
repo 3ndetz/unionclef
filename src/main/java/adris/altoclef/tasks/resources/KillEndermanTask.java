@@ -42,7 +42,9 @@ public class KillEndermanTask extends ResourceTask {
 
     @Override
     protected boolean shouldAvoidPickingUp(AltoClef mod) {
-        return false;
+        // A pearl outside cover can interrupt the fight with the next enderman.
+        // Release pickup as soon as the shelter has no visible or angry target.
+        return adris.altoclef.tasks.entity.EndermanShelterTask.fightingFromCover();
     }
 
     @Override

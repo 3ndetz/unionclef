@@ -3152,6 +3152,7 @@ public class Py4jEntryPoint {
         // counters that describe it: the barren streak refuses every path after two
         // barren locks and used to survive into the next course.
         adris.altoclef.util.helpers.TungstenHelper.reset();
+        adris.altoclef.tasks.entity.EndermanShelterTask.resetRoofTargets();
         adris.altoclef.chains.FoodChain.eatStarts = 0;
         kaptainwutax.tungsten.task.FastNavigator.navDigN = 0;
         kaptainwutax.tungsten.task.FastNavigator.navDigMsSum = 0;
@@ -3938,15 +3939,8 @@ public class Py4jEntryPoint {
         kaptainwutax.tungsten.task.ProjectileDodge.searchRejected = 0;
         kaptainwutax.tungsten.task.ProjectileDodge.searchJumped = 0;
         adris.altoclef.chains.MobDefenseChain.mdAuraTungstenTicks = 0;
-        adris.altoclef.chains.MobDefenseChain.mdDamageTaken = 0f;
+        _mod.getMobDefenseChain().resetDamageCounters();
         kaptainwutax.tungsten.combat.DamageWatch.reset();
-        adris.altoclef.chains.MobDefenseChain.mdHitFront = 0;
-        adris.altoclef.chains.MobDefenseChain.mdHitBack = 0;
-        adris.altoclef.chains.MobDefenseChain.mdHitLeft = 0;
-        adris.altoclef.chains.MobDefenseChain.mdHitRight = 0;
-        adris.altoclef.chains.MobDefenseChain.mdHitDistSum = 0.0;
-        adris.altoclef.chains.MobDefenseChain.mdHitDistMax = 0.0;
-        adris.altoclef.chains.MobDefenseChain.mdHitCount = 0;
         adris.altoclef.chains.MobDefenseChain.mdPillarDefence = 0;
         adris.altoclef.chains.MobDefenseChain.mdBowTicks = 0;
         kaptainwutax.tungsten.task.BowShooter.resetShotsFired();
@@ -4096,7 +4090,7 @@ public class Py4jEntryPoint {
         // replaces it for bridge legs: mq* is the chain (legs started, steps completed, handbacks,
         // timeouts, ticks owned), mv* is the one and only promotion to a click — a movement asked for
         // CLICK_RIGHT because its live crosshair agreed, and interactBlock said SUCCESS.
-        return String.format(
+        return "roofTargets=" + adris.altoclef.tasks.entity.EndermanShelterTask.roofTargetCount() + " " + String.format(
                 "called=%d deferred=%d inRange=%d clicked=%d noSup=%d/%d/%d"
                         + " | mqStarted=%d mqSteps=%d mqBack=%d mqTimeout=%d mqTicks=%d step=%d/%d"
                         + " pdEnter=%d pdNotPrim=%d pdPillar=%d pdBridge=%d pdStuck=%d pdWalking=%d pdNear=%d pdNoGoal=%d pdFinished=%d pdNoVec=%d pdStallWalk=%d pdStallReset=%d pdQueueShort=%d pdNearBusy=%d pdNearFind=%d pdPlan=%d/%d/%d pdLegacy=%d pdLegacyTung=%d/%d exArrived=%d exRanOut=%d exSprint=%d/%d execYieldMiner=%d execDigYieldMiner=%d oreSeen=%d/%d/%d sleepDeclined=%d oreNear=%.1f/%.1f nearLockDropped=%d unknownGoal=%s dbTick=%d dbUnreachMove=%d dbUnreachWater=%d dbUnreachPillager=%d dbNear=%d dbFar=%d dbDistSum=%d dbNearTick=%d noReach=%d air=%d hungry=%d unsafe=%d blockedBy=%s dbTargetAir=%d rayLeaves=%d rayOther=%d rayMiss=%d leafCleared=%d dbBlocked=%d/%d/%d dbNoRetreat=%d dbStepOver=%d dbApproachStall=%d dbBestDist=%d dbTargets=%d/%d dbReachGoal=%d dbBuilderYield=%d dbBuildHeldStuck=%d iw=%d/%d/%d/%d cgTick=%d cgBig=%d cgInv=%d cgNoScreen=%d cgSent=%d cgOutReady=%d cgLastSent=%s cgCraftable=%d cgNotCraftable=%d cgBookOk=%d cgBookNone=%d cgSmall=%d cgScreen=%s ciTick=%d ciCollect=%d ciReceive=%d ciGrid=%d mdCalls=%d mdWon=%d mdFlee=%d mdFight=%d mdRet=%d/%d/%d/%d/%d/%d/%d/%d/%d/%d vgCalls=%d vgEdge=%d vgFall=%d/%d/%d/%d rimBack=%d kbThrow=%d/%d/%d/%d kbImp=%d/%d/%d shIssued=%d shDropped=%d shBlack=%d shThrown=%d shKept=%d shRefresh=%d/%d shWho=[%s] fixKept=%d thrown=[%s] throwers=[%s] dropPick=[%s] deepPicks=%d/%d dropBudget=%d dropBlock=%d/%d/%d pdFnBuild=%d pdNearBuild=%d snapSelfRefused=%d pdFnOrphan=%d/%d pdRouteStopped=%d dcIdleRearm=%d pdDig=%d/%d/%d walkerHeldAbove=%d navStartSupport=%d navCeiling=%d/%d navBudgetBoost=%d navStall=%d/%d navBreak=%d/%d/%d navPillarRuns=%d pillarCenterTimeout=%d pillarNoHeadroom=%d navPillarSteered=%d navHandoffRest=%d/%d pfRootMoving=%d navTowerAllowedFar=%d navPartialBuild=%d mdCreeperAvoid=%d planPartialCoef=%d startSnapRefused=%d entLongHaul=%d/%d kaClose=%d kaMob=%d/%d/%d/%d/%d scaffold=%d/%d pillarColRefused=%d navTowerBelow=%d banLifted=%d/%d/%d banExpired=%d dbLid=%d/%d swimAim=%d navWet=%d/%d intoHole=%d pillarVine=%d/%d placeRefused=%d navPhysics=%d/%d physicsBudgetOut=%d/%d navArrivalRefused=%d mdCreeperUnseen=%d fixToolSwaps=%d kaAura=%d/%d dropDeep=%d pdRouteRefused=%d planCreeper=%d/%d dbToolEquipped=%d dbAimWait=%d navFeet=%d/%d pillarThin=%d/%d planPillarIn=%d/%d iwStall=%d goalLeft=%d/%d puPick=%d/%d navPartial=%d/%d pursuit=%d/%ds entBudget=%d gmDisc=%d gmRecSet=%d gmGuard=%d gmConn=%d shLastBlackSlot=%d slotYeet=%d shBan=%d/%d/%d/%d@%d"

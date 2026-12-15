@@ -13,6 +13,8 @@ import net.minecraft.entity.mob.EndermanEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.hit.HitResult;
 import net.minecraft.world.World;
 
 import java.util.ArrayList;
@@ -23,7 +25,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 /**
- * Fight endermen from the top of a three-block pillar.
+ * Fight endermen from a three-block pillar or under an existing low ceiling.
  *
  * <p>WHY. An enderman hits for 7 on normal and was most of the nether deaths (7 of 10 from
  * rung-ender, 2026-09-25; the n43 run lost 12 health in 23 s pillaring after one on a ledge while
@@ -56,6 +58,13 @@ public class EndermanShelterTask extends Task {
     private static final long EMPTY_PILLAR_MS = 20_000;
 
     private static volatile boolean holding;
+    private static volatile boolean fighting;
+    private static final Set<Integer> roofTargets = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    public static boolean fightingFromCover() { return holding && fighting; }
+    public static int roofTargetCount() { return roofTargets.size(); }
+    public static void resetRoofTargets() { roofTargets.clear(); }
+
     /**
      * The last pillar's base, kept across task instances. The hunt stops and restarts this task as
      * health and anger change; a fresh instance used to pick a new site from where it stood -- the
@@ -70,6 +79,8 @@ public class EndermanShelterTask extends Task {
 
     private final Predicate<Entity> accept;
     private BlockPos base;
+    private BlockPos roof;
+    private BlockPos lastSearch;
     private final Set<BlockPos> rejected = new HashSet<>();
     /** A failed site search is thousands of block reads; do not repeat it every tick. */
     private long noSiteUntilMs;
@@ -130,13 +141,22 @@ public class EndermanShelterTask extends Task {
     protected void onStart() {
         AltoClef mod = AltoClef.getInstance();
         BlockPos b = lastBase;
+        roof = null;
         BlockPos feet = mod.getPlayer().getBlockPos();
+        // Resume only on actual rungs. After returning to the same floor cell
+        // the headroom may have changed. Reusing an empty base under a low
+        // ceiling made the failed tower blacklist the one usable shelter.
         base = b != null && feet.getX() == b.getX() && feet.getZ() == b.getZ()
-                && feet.getY() >= b.getY() && feet.getY() <= b.getY() + HEIGHT ? b : null;
+                && feet.getY() > b.getY() && feet.getY() <= b.getY() + HEIGHT
+                && solid(mod.getWorld(), b) && solid(mod.getWorld(), feet.down()) ? b : null;
+        if (base == null) lastBase = null;
+        pillarStarts = 0;
+        lastSearch = null;
         lastInRangeMs = System.currentTimeMillis();
         lastReachableMs = System.currentTimeMillis();
         relocate = false;
         holding = false;
+        fighting = false;
     }
 
     @Override
@@ -144,8 +164,23 @@ public class EndermanShelterTask extends Task {
         AltoClef mod = AltoClef.getInstance();
         World world = mod.getWorld();
         holding = false;
+        fighting = false;
         BlockPos feet = mod.getPlayer().getBlockPos();
 
+        if (roof != null) {
+            if (relocate || !covered(world, roof)) {
+                rejected.add(roof);
+                roof = null;
+            } else if (!feet.equals(roof)) {
+                setDebugState("Going under a low ceiling");
+                return new GetToBlockTask(roof);
+            } else if (mod.getPlayer().isOnGround()) {
+                holding = true;
+                return fight(mod);
+            } else {
+                return null;
+            }
+        }
         if (base != null && onTop(mod, base) && !relocate) {
             holding = true;
             pillarStarts = 0;
@@ -167,9 +202,8 @@ public class EndermanShelterTask extends Task {
             lastBase = null;
             lastInRangeMs = System.currentTimeMillis();
         }
-        if (base != null && (PillarTask.isActive() || pillarStarts > 0)
-                && feet.getY() <= base.getY() && System.currentTimeMillis() - pillarStartMs > PILLAR_STALL_MS
-                || pillarStarts > 3) {
+        if (base != null && (pillarStarts > 3 || ((PillarTask.isActive() || pillarStarts > 0)
+                && feet.getY() <= base.getY() && System.currentTimeMillis() - pillarStartMs > PILLAR_STALL_MS))) {
             // A pillar that does not rise: the same site twice (n47, n49) had the body bobbing on
             // the spot for ten minutes, the pillar restarted every few ticks. Give the site up.
             Debug.logMessage("Enderman pillar: " + base.toShortString() + " does not rise, giving it up");
@@ -190,10 +224,21 @@ public class EndermanShelterTask extends Task {
             rejected.add(base);
             base = null;
         }
-        if (base == null && System.currentTimeMillis() >= noSiteUntilMs) {
+        if (base == null && (System.currentTimeMillis() >= noSiteUntilMs
+                || lastSearch == null || lastSearch.getSquaredDistance(feet) > 25)) {
+            lastSearch = feet;
             base = pickSite(world, searchFrom != null ? searchFrom : feet);
             searchFrom = null;
             if (base == null) {
+                // Baritone Avoidance.java:78 distinguishes calm endermen from angry ones.
+                // Before starting a pursuit, check for existing cover. At dec15-step-foodD
+                // the hunting ground has only three blocks of air, too little for a pillar.
+                roof = pickRoof(mod, feet);
+                if (roof != null) {
+                    lastInRangeMs = lastReachableMs = System.currentTimeMillis();
+                    Debug.logMessage("Enderman shelter: low ceiling at " + roof.toShortString());
+                    return new GetToBlockTask(roof);
+                }
                 noSiteUntilMs = System.currentTimeMillis() + 5000;
             } else {
                 Debug.logMessage("Enderman pillar: site " + base.toShortString());
@@ -258,7 +303,8 @@ public class EndermanShelterTask extends Task {
                 calmD = d; calm = e;
             }
         }
-        if (angry != null || calm != null) lastInRangeMs = System.currentTimeMillis();
+        fighting = angry != null || calm != null;
+        if (fighting) lastInRangeMs = System.currentTimeMillis();
         // Reachable means it is actually being hurt. canHitEntity alone said yes for ten minutes on
         // n57 while every swing met the pillar's own edge and the enderman stood at full health.
         if (angry == null) {
@@ -280,7 +326,8 @@ public class EndermanShelterTask extends Task {
             // can: next to it. Fighting it on the ground instead was tried and is what put n48 in
             // the lava sea, knocked off a rim in the melee.
             searchFrom = angry.getBlockPos();
-            rejected.add(base);
+            rejected.add(roof != null ? roof : base);
+            roof = null;
             lastReachableMs = System.currentTimeMillis();
             base = null;
             lastBase = null;
@@ -294,25 +341,65 @@ public class EndermanShelterTask extends Task {
             if (LookHelper.canHitEntity(mod, angry)) {
                 // Its head: from the top of the pillar the rest of an enderman at the foot hides
                 // behind the pillar's own edge. Staring freezes it, which is welcome once in reach.
-                LookHelper.lookAt(mod, angry.getEyePos());
+                LookHelper.lookAt(mod, roof == null ? angry.getEyePos() : LookHelper.getOptimalAimPoint(mod, angry));
                 if (mod.getPlayer().getAttackCooldownProgress(0) >= 1) {
                     mod.getControllerExtras().attack(angry);
+                    if (roof != null) roofTargets.add(angry.getId());
                 }
-                setDebugState("Hitting the enderman from the pillar");
+                setDebugState("Hitting the enderman from cover");
             } else {
                 LookHelper.lookAt(mod, angry.getPos());
-                setDebugState("Waiting on the pillar for the enderman to come in reach");
+                setDebugState("Waiting in cover for the enderman to come in reach");
             }
             return null;
         }
         if (calm != null && healthyEnoughToProvoke(mod)) {
             LookHelper.lookAt(mod, calm.getEyePos());
-            setDebugState("Provoking an enderman from the pillar");
+            setDebugState("Provoking an enderman from cover");
             return null;
         }
-        setDebugState(healthyEnoughToProvoke(mod) ? "Waiting on the pillar for an enderman"
-                : "Healing on the pillar before provoking the next enderman");
+        setDebugState(healthyEnoughToProvoke(mod) ? "Waiting in cover for an enderman"
+                : "Healing in cover before provoking the next enderman");
         return null;
+    }
+
+    /** A 2.9-block enderman cannot enter a two-block gap. Require a solid floor
+     * throughout the same footprint so it cannot stand one level lower inside it. */
+    private static boolean covered(World world, BlockPos feet) {
+        BlockPos ceiling = feet.up(2);
+        if (!world.getBlockState(ceiling).isFullCube(world, ceiling)) return false;
+        if (!PlayerFit.standable(world, feet) || RouteHazards.lethalColumn(world, feet.getX(),
+                feet.getY(), feet.getZ(), new BlockPos.Mutable())) return false;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                BlockPos top = feet.add(dx, 2, dz);
+                BlockPos floor = feet.add(dx, -1, dz);
+                if (!world.getBlockState(top).isFullCube(world, top)
+                        || !world.getBlockState(floor).isFullCube(world, floor)) return false;
+            }
+        }
+        return true;
+    }
+
+    private BlockPos pickRoof(AltoClef mod, BlockPos feet) {
+        World world = mod.getWorld();
+        BlockPos nearest = null;
+        double best = Double.POSITIVE_INFINITY;
+        var targets = mod.getEntityTracker().getTrackedEntities(EndermanEntity.class);
+        for (BlockPos cell : BlockPos.iterate(feet.add(-SITE_SEARCH_RADIUS, -1, -SITE_SEARCH_RADIUS),
+                feet.add(SITE_SEARCH_RADIUS, 1, SITE_SEARCH_RADIUS))) {
+            double cost = cell.getSquaredDistance(feet);
+            if (cost >= best || rejected.contains(cell) || !covered(world, cell)) continue;
+            Vec3d eye = Vec3d.ofBottomCenter(cell).add(0, 1.62, 0);
+            for (EndermanEntity e : targets) {
+                if (!e.isAlive() || !accept.test(e) || e.squaredDistanceTo(eye) > PROVOKE_RANGE * PROVOKE_RANGE) continue;
+                if (LookHelper.raycast(mod.getPlayer(), eye, e.getEyePos(), PROVOKE_RANGE).getType() != HitResult.Type.MISS) continue;
+                nearest = cell.toImmutable();
+                best = cost;
+                break;
+            }
+        }
+        return nearest;
     }
 
     /** The nearest acceptable site, the feet cell first. */
@@ -385,6 +472,7 @@ public class EndermanShelterTask extends Task {
     @Override
     protected void onStop(Task interruptTask) {
         holding = false;
+        fighting = false;
         if (PillarTask.isActive()) PillarTask.stop();
     }
 

@@ -3,12 +3,63 @@ from pathlib import Path
 import sys
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from uctest.scenarios_mob import MobMelee
+from uctest.scenarios_mob import MobEndermenHurt, MobMelee, _pearls_in_inventory, _unhurt_under_cover
 from uctest.scenario import Scenario
 import run_suite
+
+
+class PearlInventoryTests(unittest.TestCase):
+    def setUp(self):
+        self.slots = [dict(index=i, empty=True) for i in range(43)]
+        self.inv = dict(ok=True, slots=self.slots, heldItem=self.slots[2])
+
+    def test_exact_id_and_no_hotbar_double_count(self):
+        self.slots[1].update(empty=False, item="mod:ender_pearl", count=9)
+        self.assertEqual(_pearls_in_inventory(self.inv), 0)
+        self.slots[2].update(empty=False, item="minecraft:ender_pearl", count=1)
+        self.assertEqual(_pearls_in_inventory(self.inv), 1)
+        self.slots[40].update(empty=False, item="minecraft:ender_pearl", count=3)
+        self.assertEqual(_pearls_in_inventory(self.inv), 4)
+
+    def test_missing_or_corrupt_snapshot_is_unknown(self):
+        for inv in (None, {}, dict(self.inv, ok=False), dict(self.inv, slots=self.slots[:-1])):
+            self.assertIsNone(_pearls_in_inventory(inv))
+        self.slots[2].update(empty=False, item="minecraft:ender_pearl")
+        self.assertIsNone(_pearls_in_inventory(self.inv))
+        self.slots[2] = self.slots[1]
+        self.assertIsNone(_pearls_in_inventory(self.inv))
+
+
+class EndermanPreparationTests(unittest.TestCase):
+    def test_damage_ledgers_must_agree(self):
+        clean = "0/0.0/0.00/0.00/0/0"
+        self.assertTrue(_unhurt_under_cover("0.0", clean))
+        for chain, client in (("4.7", clean), ("0.0", "1/4.7/2.0/2.0/0/0"),
+                              ("0.0", None), (None, clean), ("0.0", "invalid")):
+            self.assertFalse(_unhurt_under_cover(chain, client))
+
+    def stage(self, after):
+        self.ctx = Mock(geo={})
+        self.ctx.bot.health.side_effect = [20, after]
+        with patch("uctest.scenarios_mob.time.sleep"), patch("uctest.scenarios_mob._count", return_value=2):
+            MobEndermenHurt().spawn_pair(self.ctx, [(6, 0), (-5, 3)])
+
+    def test_setup_damage_excluded_before_first_spawn(self):
+        self.stage(10)
+        calls = [str(c) for c in self.ctx.mock_calls]
+        order = [next(i for i, c in enumerate(calls) if needle in c)
+                 for needle in ("damage ", "resetRunCounters", "summon enderman", "regeneration true")]
+        self.assertEqual(order, sorted(order))
+        self.assertEqual(self.ctx.geo["prepared_hp"], 10)
+
+    def test_failed_damage_restores_regeneration_without_starting(self):
+        with self.assertRaisesRegex(RuntimeError, "Expected 10 HP"):
+            self.stage(20)
+        self.ctx.rcon.cmd.assert_called_with("gamerule minecraft:natural_health_regeneration true")
+        self.ctx.bot.py.call.assert_not_called()
 
 
 class PreparationTests(unittest.TestCase):

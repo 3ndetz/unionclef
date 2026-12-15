@@ -1318,6 +1318,29 @@ def _count(ctx, etype):
         return -1
 
 
+def _pearls_in_inventory(inv):
+    """Count the player's slots once. heldItem mirrors the selected hotbar slot."""
+    if not isinstance(inv, dict) or inv.get("ok") is not True:
+        return None
+    slots = inv.get("slots")
+    # 1.21.11 returns 43 slots including the two extra equipment indices.
+    if not isinstance(slots, list) or len(slots) != 43:
+        return None
+    total = 0
+    for index, slot in enumerate(slots):
+        if not isinstance(slot, dict) or slot.get("index") != index:
+            return None
+        if slot.get("empty") is True:
+            continue
+        item, count = slot.get("item"), slot.get("count")
+        if (slot.get("empty") is not False or not isinstance(item, str) or not item
+                or type(count) is not int or count < 1):
+            return None
+        if item == "minecraft:ender_pearl":
+            total += count
+    return total
+
+
 class MobEndermen(MobMelee):
     """TWO ENDERMEN, THE NETHER'S KILLER, ON FLAT GROUND (2026-09-25).
 
@@ -1348,12 +1371,15 @@ class MobEndermen(MobMelee):
         time.sleep(0.5)
         ok, st = ctx.bot.py.try_call("lavaEntryStats")
         ctx.geo["deaths0"] = int(st.get("deaths", 0)) if ok and isinstance(st, dict) else None
-        ctx.bot.py.try_call("resetRunCounters")
-        for x, z in ((6.5, 0.5), (-5.5, 3.5)):
+        self.spawn_pair(ctx, ((6.5, 0.5), (-5.5, 3.5)))
+        ctx.bot.cmd("@test killender")
+
+    def spawn_pair(self, ctx, positions):
+        ctx.bot.py.call("resetRunCounters")
+        for x, z in positions:
             ctx.rcon.cmd(f"summon enderman {x} {STAND_Y} {z}")
         ctx.geo["spawned"] = _count(ctx, "enderman")
         time.sleep(2)
-        ctx.bot.cmd("@test killender")
 
     def early_stop(self, ctx):
         return _count(ctx, "enderman") == 0
@@ -1369,8 +1395,12 @@ class MobEndermen(MobMelee):
         yield Criterion("two endermen were spawned", ctx.geo.get("spawned") == 2,
                         f"count_at_spawn={ctx.geo.get('spawned')}")
         yield Criterion("both endermen are dead", left == 0, f"remaining={left}")
+        read, inventory = ctx.bot.py.try_call("getInventoryFull")
+        pearls = _pearls_in_inventory(inventory) if read else None
+        yield Criterion("pearl inventory at judgement", pearls is not None,
+                        f"enderPearls={pearls if pearls is not None else 'unavailable'}", gate=False)
         yield Criterion("the bot did not die", died == 0,
-                        f"deaths={died} min_hp={low} dmgTaken={_stat(ctx, 'dmgTaken')} "
+                        f"deaths={died} min_hp={low} dmgTaken={_stat(ctx, 'dmgTaken')} dw={_stat(ctx, 'dw')} "
                         f"dealt={_stat(ctx, 'dealt')} swingHits={_stat(ctx, 'swingHits')} "
                         f"ctl={_stat(ctx, 'ctl')} mdTung={_stat(ctx, 'mdTung')} hits={_stat(ctx, 'hits')}")
 
@@ -1385,17 +1415,32 @@ class MobEndermenHurt(MobEndermen):
     """
     id = "mob_endermen_hurt"
 
-    def drive_start(self, ctx):
-        super().drive_start(ctx)
-        ctx.rcon.cmd(f"data merge entity {ctx.bot.name} {{Health:10.0f}}", allow_reject=True)
+    def spawn_pair(self, ctx, positions):
+        # Vanilla rejects player NBT writes. Measure the actual starting HP
+        # and exclude setup damage from the per-tick combat counters.
+        rule = "gamerule minecraft:natural_health_regeneration"
+        try:
+            ctx.rcon.cmd(f"{rule} false")
+            full = ctx.bot.health()
+            if full != 20:
+                raise RuntimeError(f"Expected a healthy player before staging, got {full}")
+            ctx.rcon.cmd(f"damage {ctx.bot.name} 10 minecraft:generic")
+            time.sleep(1)
+            hp = ctx.bot.health()
+            if hp != 10:
+                raise RuntimeError(f"Expected 10 HP after staging, got {hp}")
+            super().spawn_pair(ctx, positions)
+            ctx.geo["prepared_hp"] = hp
+            ctx.log(f"  pre-fight HP={hp}, counters reset after staging")
+        finally:
+            ctx.rcon.cmd(f"{rule} true")
 
 
 class MobEndermenShelter(MobEndermenHurt):
     """THE HURT FIGHT WITH BLOCKS IN THE PACK: THE SHELTER TACTIC (2026-09-25).
 
-    The pearl hunt fights from under a 3x3 roof at feet + 2 when it carries blocks for one
-    (EndermanShelterTask): an enderman is 2.9 tall and must be within ~1.43 blocks to hit, and every
-    such cell is under the roof. The nether kit carries netherrack, so this gives it 32. Endermen are
+    The pearl hunt builds a three-block pillar in the open or uses a low roof when
+    headroom is limited. The Nether kit carries netherrack, so this gives it 32. Endermen are
     summoned further out and calm, so the bot has to build, provoke and let them come. The
     fight is the pearl hunt itself (`@test huntender` = KillEndermanTask), not a bare kill task. Same gates as
     mob_endermen; min_hp and damage are the numbers to compare with mob_endermen_hurt.
@@ -1415,16 +1460,54 @@ class MobEndermenShelter(MobEndermenHurt):
         # The previous run's pillars stay in the arena otherwise, and an enderman standing on one
         # is level with the next pillar's top (measured: "placed 2", hit from the side).
         ctx.rcon.cmd(f"fill -16 {STAND_Y} -16 16 {STAND_Y + 8} 16 air", allow_reject=True)
+        self.build_cover(ctx)
         time.sleep(0.5)
         ok, st = ctx.bot.py.try_call("lavaEntryStats")
         ctx.geo["deaths0"] = int(st.get("deaths", 0)) if ok and isinstance(st, dict) else None
-        ctx.bot.py.try_call("resetRunCounters")
-        for x, z in ((12.5, 0.5), (-10.5, 6.5)):
-            ctx.rcon.cmd(f"summon enderman {x} {STAND_Y} {z}")
-        ctx.geo["spawned"] = _count(ctx, "enderman")
-        ctx.rcon.cmd(f"data merge entity {ctx.bot.name} {{Health:10.0f}}", allow_reject=True)
-        time.sleep(2)
+        self.spawn_pair(ctx, ((12.5, 0.5), (-10.5, 6.5)))
         ctx.bot.cmd("@test huntender")
+
+    def build_cover(self, ctx):
+        pass
+
+
+def _unhurt_under_cover(damage, ledger):
+    """Require the chain and the independent client tick ledger to agree."""
+    try:
+        hits, lost, *_ = (ledger or "").split("/")
+        return float(damage) == 0 and int(hits) == 0 and float(lost) == 0
+    except (TypeError, ValueError):
+        return False
+
+
+class MobEndermenLowRoof(MobEndermenShelter):
+    """No pillar fits. An existing low roof offers a protected place to stand."""
+
+    id = "mob_endermen_low_roof"
+
+    def build_cover(self, ctx):
+        ctx.rcon.cmd(f"fill -16 {STAND_Y + 4} -16 16 {STAND_Y + 4} 16 netherrack")
+        ctx.rcon.cmd(f"fill -1 {STAND_Y + 2} -1 1 {STAND_Y + 2} 1 netherrack")
+        ctx.geo["roof"] = True
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        # Pickup is allowed to leave the shelter after the fight. Observe
+        # where attacks happened, even when both kills fall between polls.
+        targets = _stat(ctx, "roofTargets")
+        damage = _stat(ctx, "dmgTaken")
+        ledger = _stat(ctx, "dw")
+        yield Criterion("both targets were attacked under cover", targets == "2",
+                        f"roofTargets={targets} finalPosition={ctx.bot.pos()}")
+        yield Criterion("no damage taken", _unhurt_under_cover(damage, ledger),
+                        f"dmgTaken={damage} dw={ledger}")
+
+    def cleanup(self, ctx):
+        if ctx.geo.get("roof"):
+            for h, r in ((4, 16), (2, 1)):
+                ctx.rcon.cmd(f"fill {-r} {STAND_Y + h} {-r} {r} {STAND_Y + h} {r} air replace netherrack",
+                             allow_reject=True)
+        super().cleanup(ctx)
 
 
 class MobPigs(Scenario):
@@ -1779,4 +1862,4 @@ class ArrowDodgeLedge(ArrowDodge):
 
 
 SCENARIOS = [MobMelee, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
-             MobEndermenShelter, MobHungry, NightShelterFlat, MobPigs, NightShelterExit, DrownTunnel, ArrowDodge, ArrowDodgeOff, ArrowDodgeLedge]
+             MobEndermenShelter, MobEndermenLowRoof, MobHungry, NightShelterFlat, MobPigs, NightShelterExit, DrownTunnel, ArrowDodge, ArrowDodgeOff, ArrowDodgeLedge]
