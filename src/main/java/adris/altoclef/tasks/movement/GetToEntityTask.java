@@ -954,6 +954,8 @@ boolean walkDrove = kaptainwutax.tungsten.TungstenConfig.get().closeWalkKeepsKey
 
     @Override
     protected void onStop(Task interruptTask) {
+        // Moving drops can be collected before switching to GetToDropTask.
+        if (_entity instanceof net.minecraft.entity.ItemEntity && !_entity.isAlive()) Nav.cancelAll();
         Nav.cancel();
         TungstenHelper.stop();
     }

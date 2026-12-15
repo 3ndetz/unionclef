@@ -1,5 +1,30 @@
 # Progress
 
+## 2026-12-15 — A recess in the Nether wall
+
+- Investigate. On the reduced 640 by 360 client, the dec15-step-foodD
+  replay reached the natural roof with no deaths at 11 FPS median.
+  The bot kept moving between adjacent sites at Y=39 while the angry
+  enderman with 11.97 HP was at Y=49 to 51. A raw resume from the
+  resulting dec15-step-shelterE with visibility checks reached two pearls
+  but died at 172 seconds on the upper floor. The terrain there had
+  neither a suitable pillar site nor a ready roof.
+- Plan. Use sight lines to distinguish floors. Keep nearby attackers in
+  consideration when they move behind the entrance. Check for a wall
+  that can safely be opened into a two-deep recess. Preserve the floor
+  and ceiling and apply break restrictions to each cut.
+- Implement. The first recorded recess trial lost sight of both targets
+  and took 7.6 damage outside. In a later retry the player continued
+  walking after collection and fell out of the arena. Cancel the route
+  when its item disappears. The stair and pillar variants of
+  drop_ledge_test.py both collected the iron in under ten seconds.
+  Recorded mob_endermen_alcove passed at 24.1 FPS with two targets
+  attacked from cover, intact roof, zero damage and one pearl held.
+  A separate ordered run passed shelter, low roof and alcove at 28.3,
+  28.9 and 28.7 FPS. The pillar fight cost 11.3 HP. Both roof fights
+  cost zero on both counters and ended with zero and two pearls
+  respectively. These arena results do not establish survival success.
+
 ## 2026-12-15 — Endermen under a low ceiling
 
 - Investigate. In dec15-step-foodD the player chased endermen in a low

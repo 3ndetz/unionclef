@@ -1447,6 +1447,7 @@ class MobEndermenShelter(MobEndermenHurt):
     """
     id = "mob_endermen_shelter"
     duration = 180
+    spawn_positions = ((12.5, 0.5), (-10.5, 6.5))
     bot_kit = MobEndermen.bot_kit + ["give {name} netherrack 32"]
 
     def drive_start(self, ctx):
@@ -1464,7 +1465,7 @@ class MobEndermenShelter(MobEndermenHurt):
         time.sleep(0.5)
         ok, st = ctx.bot.py.try_call("lavaEntryStats")
         ctx.geo["deaths0"] = int(st.get("deaths", 0)) if ok and isinstance(st, dict) else None
-        self.spawn_pair(ctx, ((12.5, 0.5), (-10.5, 6.5)))
+        self.spawn_pair(ctx, self.spawn_positions)
         ctx.bot.cmd("@test huntender")
 
     def build_cover(self, ctx):
@@ -1507,6 +1508,36 @@ class MobEndermenLowRoof(MobEndermenShelter):
             for h, r in ((4, 16), (2, 1)):
                 ctx.rcon.cmd(f"fill {-r} {STAND_Y + h} {-r} {r} {STAND_Y + h} {r} air replace netherrack",
                              allow_reject=True)
+        super().cleanup(ctx)
+
+
+class MobEndermenAlcove(MobEndermenLowRoof):
+    """A low cavern with no ready shelter. Open the wall and keep the roof."""
+
+    id = "mob_endermen_alcove"
+    spawn_positions = ((12.5, 2.5), (10.5, -1.5))
+    bot_kit = MobEndermenShelter.bot_kit + ["give {name} iron_pickaxe"]
+
+    def build_cover(self, ctx):
+        ctx.geo["wall"] = True
+        ctx.rcon.cmd(f"fill -16 {STAND_Y + 4} -16 16 {STAND_Y + 4} 16 netherrack")
+        ctx.rcon.cmd(f"fill -3 {STAND_Y} -1 -1 {STAND_Y + 2} 1 netherrack")
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        checks = [f"if block {x} {STAND_Y + h} 0 minecraft:air"
+                  for x in (-1, -2) for h in (0, 1)]
+        checks += [f"if block {x} {STAND_Y + 2} {z} minecraft:netherrack"
+                   for x in (-3, -2, -1) for z in (-1, 0, 1)]
+        result = ctx.rcon.cmd("execute " + " ".join(checks), allow_reject=True)
+        yield Criterion("two blocks deep with the roof intact", "Test passed" in result, result)
+
+    def cleanup(self, ctx):
+        if ctx.geo.get("wall"):
+            ctx.rcon.cmd(f"fill -3 {STAND_Y} -1 -1 {STAND_Y + 2} 1 air replace netherrack",
+                         allow_reject=True)
+            ctx.rcon.cmd(f"fill -16 {STAND_Y + 4} -16 16 {STAND_Y + 4} 16 air replace netherrack",
+                         allow_reject=True)
         super().cleanup(ctx)
 
 
@@ -1862,4 +1893,4 @@ class ArrowDodgeLedge(ArrowDodge):
 
 
 SCENARIOS = [MobMelee, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
-             MobEndermenShelter, MobEndermenLowRoof, MobHungry, NightShelterFlat, MobPigs, NightShelterExit, DrownTunnel, ArrowDodge, ArrowDodgeOff, ArrowDodgeLedge]
+             MobEndermenShelter, MobEndermenLowRoof, MobEndermenAlcove, MobHungry, NightShelterFlat, MobPigs, NightShelterExit, DrownTunnel, ArrowDodge, ArrowDodgeOff, ArrowDodgeLedge]

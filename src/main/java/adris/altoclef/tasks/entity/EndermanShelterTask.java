@@ -6,6 +6,7 @@ import adris.altoclef.tasks.movement.GetToBlockTask;
 import adris.altoclef.tasksystem.Task;
 import adris.altoclef.util.helpers.LookHelper;
 import kaptainwutax.tungsten.helpers.PlayerFit;
+import kaptainwutax.tungsten.path.BreakRules;
 import kaptainwutax.tungsten.path.RouteHazards;
 import kaptainwutax.tungsten.task.PillarTask;
 import net.minecraft.entity.Entity;
@@ -13,6 +14,7 @@ import net.minecraft.entity.mob.EndermanEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.world.World;
@@ -80,6 +82,8 @@ public class EndermanShelterTask extends Task {
     private final Predicate<Entity> accept;
     private BlockPos base;
     private BlockPos roof;
+    private Alcove alcove;
+    private BlockPos excavated;
     private BlockPos lastSearch;
     private final Set<BlockPos> rejected = new HashSet<>();
     /** A failed site search is thousands of block reads; do not repeat it every tick. */
@@ -142,6 +146,8 @@ public class EndermanShelterTask extends Task {
         AltoClef mod = AltoClef.getInstance();
         BlockPos b = lastBase;
         roof = null;
+        alcove = null;
+        excavated = null;
         BlockPos feet = mod.getPlayer().getBlockPos();
         // Resume only on actual rungs. After returning to the same floor cell
         // the headroom may have changed. Reusing an empty base under a low
@@ -167,6 +173,29 @@ public class EndermanShelterTask extends Task {
         fighting = false;
         BlockPos feet = mod.getPlayer().getBlockPos();
 
+        if (alcove != null) {
+            BlockPos stand = alcove.stand();
+            if (covered(world, stand) && PlayerFit.standable(world, alcove.entry())) {
+                roof = stand;
+                excavated = stand;
+                lastInRangeMs = lastReachableMs = System.currentTimeMillis();
+            } else if (alcove.safe(mod)) {
+                if (!feet.equals(alcove.outside()) && !feet.equals(alcove.entry())) {
+                    setDebugState("Approaching the shelter entrance");
+                    return new GetToBlockTask(alcove.outside());
+                }
+                for (BlockPos cut : alcove.cuts()) {
+                    if (!world.getBlockState(cut).isAir()) {
+                        setDebugState("Opening a two-block-high shelter");
+                        return new adris.altoclef.tasks.construction.DestroyBlockTask(cut);
+                    }
+                }
+                rejected.add(stand);
+            } else {
+                rejected.add(stand);
+            }
+            alcove = null;
+        }
         if (roof != null) {
             if (relocate || !covered(world, roof)) {
                 rejected.add(roof);
@@ -239,6 +268,11 @@ public class EndermanShelterTask extends Task {
                     Debug.logMessage("Enderman shelter: low ceiling at " + roof.toShortString());
                     return new GetToBlockTask(roof);
                 }
+                alcove = pickAlcove(mod, feet);
+                if (alcove != null) {
+                    Debug.logMessage("Enderman shelter: recess at " + alcove.stand().toShortString());
+                    return new GetToBlockTask(alcove.outside());
+                }
                 noSiteUntilMs = System.currentTimeMillis() + 5000;
             } else {
                 Debug.logMessage("Enderman pillar: site " + base.toShortString());
@@ -295,12 +329,26 @@ public class EndermanShelterTask extends Task {
             if (!e.isAlive() || !accept.test(e)) continue;
             double d = e.squaredDistanceTo(mod.getPlayer());
             if (e.isAngry()) {
+                // A close attacker can briefly move behind the jamb. Do not
+                // leave for a drop while it can walk straight back around it.
+                // A hidden attacker on a different floor is another matter.
+                if (roof != null && Math.abs(e.getY() - roof.getY()) > 1
+                        && !visibleFromRoof(mod, mod.getPlayer().getEyePos(), e)) continue;
                 if (d < angryD) { angryD = d; angry = e; }
             } else if (d < calmD && d < PROVOKE_RANGE * PROVOKE_RANGE && mod.getPlayer().canSee(e)) {
                 // Vanilla angers an enderman only when the player sees it and looks within about
                 // 0.025/distance of its eyes; one behind a fungus cannot be provoked (n44 spent most
                 // of its samples "provoking" and got 3 pearls in 16 minutes).
                 calmD = d; calm = e;
+            }
+        }
+        if (angry == null && calm == null && roof != null && roof.equals(excavated)) {
+            BlockPos opening = sightOpening(mod);
+            if (opening != null) {
+                fighting = true;
+                lastInRangeMs = System.currentTimeMillis();
+                setDebugState("Opening a sight line from cover");
+                return new adris.altoclef.tasks.construction.DestroyBlockTask(opening);
             }
         }
         fighting = angry != null || calm != null;
@@ -370,6 +418,10 @@ public class EndermanShelterTask extends Task {
         if (!world.getBlockState(ceiling).isFullCube(world, ceiling)) return false;
         if (!PlayerFit.standable(world, feet) || RouteHazards.lethalColumn(world, feet.getX(),
                 feet.getY(), feet.getZ(), new BlockPos.Mutable())) return false;
+        return hasCoverFootprint(world, feet);
+    }
+
+    private static boolean hasCoverFootprint(World world, BlockPos feet) {
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 BlockPos top = feet.add(dx, 2, dz);
@@ -379,6 +431,103 @@ public class EndermanShelterTask extends Task {
             }
         }
         return true;
+    }
+
+    // At Y=51 in dec15-step-shelterE there is no pillar site or existing
+    // shelter. A two-deep recess in the wall retains the same roof and floor.
+    private record Alcove(BlockPos outside, Direction inward) {
+        BlockPos entry() { return outside.offset(inward); }
+        BlockPos stand() { return outside.offset(inward, 2); }
+        List<BlockPos> cuts() { return List.of(entry().up(), entry(), stand().up(), stand()); }
+
+        boolean safe(AltoClef mod) {
+            World world = mod.getWorld();
+            if (!PlayerFit.standable(world, outside) || !hasCoverFootprint(world, stand())) return false;
+            if (RouteHazards.lethalColumn(world, outside.getX(), outside.getY(), outside.getZ(),
+                    new BlockPos.Mutable())) return false;
+            // Baritone MovementHelper.java:96-113. Recheck every cut before
+            // mining, including protection and fluids revealed by a prior cut.
+            for (BlockPos cut : cuts()) if (!safeCut(mod, cut)) return false;
+            return true;
+        }
+
+        static boolean safeCut(AltoClef mod, BlockPos cut) {
+            World world = mod.getWorld();
+            var state = world.getBlockState(cut);
+            if (state.isAir()) return true;
+            if (!state.isFullCube(world, cut) || !BreakRules.canBreak(world, cut, state)
+                    || mod.getExtraBaritoneSettings().shouldAvoidBreaking(cut)
+                    || world.getBlockState(cut.up()).getBlock() instanceof net.minecraft.block.FallingBlock)
+                return false;
+            for (Direction side : Direction.values()) {
+                if (side != Direction.DOWN && !world.getFluidState(cut.offset(side)).isEmpty()) return false;
+            }
+            return true;
+        }
+    }
+
+    // Both rays must hit the same wall block. A wandering target can move
+    // behind the side of the recess, but never dig through a second wall
+    // or into another storey to pursue it (dec15-step-shelterE).
+    private BlockPos sightOpening(AltoClef mod) {
+        Vec3d eye = mod.getPlayer().getEyePos();
+        for (EndermanEntity e : mod.getEntityTracker().getTrackedEntities(EndermanEntity.class)) {
+            if (!e.isAlive() || !accept.test(e) || e.getEyePos().squaredDistanceTo(eye) > PROVOKE_RANGE * PROVOKE_RANGE)
+                continue;
+            var hit = LookHelper.raycast(mod.getPlayer(), eye, e.getEyePos(), PROVOKE_RANGE);
+            BlockPos wall = hit.getBlockPos();
+            if (hit.getType() != HitResult.Type.BLOCK || wall.getY() != roof.getY() + 1
+                    || wall.getSquaredDistance(roof.up()) > 2) continue;
+            var reverse = LookHelper.raycast(mod.getPlayer(), e.getEyePos(), eye, PROVOKE_RANGE);
+            if (reverse.getType() == HitResult.Type.BLOCK && wall.equals(reverse.getBlockPos())
+                    && Alcove.safeCut(mod, wall)) return wall;
+        }
+        return null;
+    }
+
+    private Alcove pickAlcove(AltoClef mod, BlockPos feet) {
+        World world = mod.getWorld();
+        Alcove best = null;
+        double cost = Double.POSITIVE_INFINITY;
+        var targets = mod.getEntityTracker().getTrackedEntities(EndermanEntity.class);
+        for (BlockPos cell : BlockPos.iterate(feet.add(-SITE_SEARCH_RADIUS, -1, -SITE_SEARCH_RADIUS),
+                feet.add(SITE_SEARCH_RADIUS, 1, SITE_SEARCH_RADIUS))) {
+            if (cell.getSquaredDistance(feet) >= cost || !world.getBlockState(cell).isAir()
+                    || !world.getBlockState(cell.up()).isAir() || !solid(world, cell.down())) continue;
+            for (Direction dir : Direction.Type.HORIZONTAL) {
+                if (!solid(world, cell.offset(dir))) continue;
+                Alcove plan = new Alcove(cell.toImmutable(), dir);
+                if (rejected.contains(plan.stand()) || !plan.safe(mod)) continue;
+                Vec3d eye = Vec3d.ofBottomCenter(cell).add(0, 1.62, 0);
+                for (EndermanEntity e : targets) {
+                    if (!e.isAlive() || !accept.test(e) || !visibleFromRoof(mod, eye, e)) continue;
+                    // The view down a one-block-wide opening must pass both
+                    // side walls and the underside of the lip at the entrance.
+                    Vec3d delta = e.getEyePos().subtract(Vec3d.ofBottomCenter(plan.stand()).add(0, 1.62, 0));
+                    double depth = -delta.x * dir.getOffsetX() - delta.z * dir.getOffsetZ();
+                    double cross = delta.x * dir.getOffsetZ() - delta.z * dir.getOffsetX();
+                    if (depth <= 1.5 || 3 * Math.abs(cross) >= depth || 1.5 * delta.y >= 0.38 * depth) continue;
+                    cost = cell.getSquaredDistance(feet);
+                    best = plan;
+                    break;
+                }
+            }
+        }
+        return best;
+    }
+
+    // Baritone RotationUtils.java:237 checks the actual ray before accepting
+    // a reachable target. In dec15-step-shelterE the injured enderman moved
+    // from Y=39 to Y=51. Its anger kept every shelter on the lower floor
+    // occupied even though a different enderman was visible there.
+    private static boolean visibleFromRoof(AltoClef mod, Vec3d eye, EndermanEntity target) {
+        if (target.squaredDistanceTo(eye) > PROVOKE_RANGE * PROVOKE_RANGE) return false;
+        if (LookHelper.raycast(mod.getPlayer(), eye, target.getEyePos(), PROVOKE_RANGE)
+                .getType() == HitResult.Type.MISS) return true;
+        // Provocation needs eye contact. An already angry enderman can stand
+        // with its head hidden by the lip of the roof and its body exposed.
+        return target.isAngry() && LookHelper.raycast(mod.getPlayer(), eye,
+                target.getBoundingBox().getCenter(), PROVOKE_RANGE).getType() == HitResult.Type.MISS;
     }
 
     private BlockPos pickRoof(AltoClef mod, BlockPos feet) {
@@ -392,8 +541,7 @@ public class EndermanShelterTask extends Task {
             if (cost >= best || rejected.contains(cell) || !covered(world, cell)) continue;
             Vec3d eye = Vec3d.ofBottomCenter(cell).add(0, 1.62, 0);
             for (EndermanEntity e : targets) {
-                if (!e.isAlive() || !accept.test(e) || e.squaredDistanceTo(eye) > PROVOKE_RANGE * PROVOKE_RANGE) continue;
-                if (LookHelper.raycast(mod.getPlayer(), eye, e.getEyePos(), PROVOKE_RANGE).getType() != HitResult.Type.MISS) continue;
+                if (!e.isAlive() || !accept.test(e) || !visibleFromRoof(mod, eye, e)) continue;
                 nearest = cell.toImmutable();
                 best = cost;
                 break;

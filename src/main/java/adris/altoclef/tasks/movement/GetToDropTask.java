@@ -90,6 +90,16 @@ public class GetToDropTask extends CustomBaritoneGoalTask implements ITaskRequir
     }
 
     @Override
+    protected void onStop(Task interruptTask) {
+        // Baritone PathExecutor.java:583-590 clears movement on a path change.
+        // Unlike a transient parent interruption, collection permanently
+        // removes this destination. In the alcove trial the old route carried
+        // the waiting player over the edge three seconds after pickup.
+        if (!drop.isAlive()) adris.altoclef.control.Nav.cancelAll();
+        super.onStop(interruptTask);
+    }
+
+    @Override
     public boolean isFinished() {
         AltoClef mod = AltoClef.getInstance();
         if (!drop.isAlive()) return true;
