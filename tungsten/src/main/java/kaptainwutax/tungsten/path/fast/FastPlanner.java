@@ -1879,6 +1879,12 @@ public final class FastPlanner {
 
         for (int gap = 1; gap <= MAX_JUMP_GAP; gap++) {
             int gx = from.x + dx * gap, gz = from.z + dz * gap;
+            // MovementParkour.java:76-82 rejects a hazardous gap floor.
+            // Check every exposed column: nav_lava_bridge stopped laying
+            // blocks after two and repeatedly aimed a five-block jump over
+            // lava four blocks below. Leave crossing to the bridge move.
+            if (kaptainwutax.tungsten.path.RouteHazards.lethalColumn(
+                    world, gx, from.y, gz, scratch)) return;
             scratch.set(gx, from.y, gz);
             // the gap cells must be free at flight height
             if (!PlayerFit.passableAt(world, scratch, support + 0.5)) return;

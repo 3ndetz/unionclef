@@ -753,6 +753,30 @@ class NavLavaBend(NavLava):
                         f"unsafe hops held={held}")
 
 
+class NavLavaBridge(NavLava):
+    """Leave an isolated pillar above lava via the same @goto drive as shelterK."""
+    id = "nav_lava_bridge"
+    start_y = STAND_Y + 4
+    bot_kit = NavBridge.bot_kit
+    settings = NavBridge.settings
+
+    def course(self, arena, ctx):
+        arena._fill(-4, FLOOR_Y, -5, 14, FLOOR_Y, 5, "lava")
+        arena._fill(0, STAND_Y, 0, 0, self.start_y - 1, 0, "netherrack")
+        arena._fill(7, self.start_y - 1, -2, 14, self.start_y - 1, 2, "warped_nylium")
+        return (12, self.start_y, 0)
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        state = ctx.bot.py.call("getGameState")["self"]
+        # A partial bridge and a jump are exactly the failed intermediate
+        # build. Verify the floor on the server as well as material spent.
+        paved = [x for x in range(1, 7) if "passed" in ctx.rcon.cmd(
+            f"execute if block {x} {self.start_y - 1} 0 cobblestone").lower()]
+        yield Criterion("continuous bridge over lava", len(paved) == 6 and state["blocks"] <= 58,
+                        f"paved={paved} remaining={state['blocks']}")
+
+
 class NavPowder(NavCourse):
     """A POWDER SNOW PATCH ACROSS THE CORRIDOR, WITH A CLEAN WALKWAY PAST IT (2026-09-24).
 
@@ -861,4 +885,4 @@ class NavTunnel(NavCourse):
 
 SCENARIOS = [NavFlat, NavStaircase, NavSteep, NavGaps, NavDescend, NavCliff,
              NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavBridge, NavHazard,
-             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavPowder, NavPowderPit, NavTunnel]
+             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBridge, NavPowder, NavPowderPit, NavTunnel]

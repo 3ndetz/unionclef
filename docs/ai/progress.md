@@ -1,5 +1,27 @@
 # Progress
 
+## 2026-12-16 - Backplacing from an isolated pillar
+
+- Investigate. Raw dec15-step-shelterJ replay shelterK fell off the
+  pillar at (152,36,121) after starting a bridge. On nav_lava_bridge
+  the b71c93b0 walker twice waited for the player to stand back on the
+  source while already hanging over the destination. Both attempts
+  finished 10.8 blocks short with 11 freezes.
+- Plan. Keep the placer in control while the bounding box still rests
+  on the source. Stop moving backwards once the side face is exposed.
+  Check each gap column before planning a jump.
+- Implement. The placement change alone paved two cells, then the
+  planner repeatedly selected a five-block jump across lava. Both
+  attempts entered lava. After excluding lethal parkour columns the
+  recorded crossing took 16.3 s (27 FPS), followed by 14.1 and 14.5 s
+  (28.8 and 29.8 FPS). Both repeats verified all six cobblestone cells
+  server-side and 58 of 64 blocks left. All three kept 20 HP and zero
+  lava entries. nav_bridge, nav_lava_bend and nav_lava passed as well.
+  Runner tests passed with one skip in 104.
+- Earlier audit on b71c93b0. Three further nav_steep passes at 28.7
+  to 30 FPS. The recorded lava lake cast lit at 99.6 s with no deaths
+  at 27.8 FPS and showed the Nether transition.
+
 ## 2026-12-16 - Reaching a smoker from an icy pool
 
 - Investigate. foodD showed three stuck pillar attempts at Y=71 with

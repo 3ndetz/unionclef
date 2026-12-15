@@ -370,6 +370,11 @@ public class BlockPathWalker {
         }
         if (!active) return;
 
+        // MovementTraverse.java:365-369. stop() releases sneak, so yield
+        // before any stop or waypoint completion while a backplace owns it.
+        var placer = TungstenModDataContainer.EXECUTOR;
+        if (placer != null && placer.ownsPlaceInputs()) return;
+
         // auto-stop when executor takes over (NON-live only). In live-steer the walker
         // OWNS movement — FollowEntityTask has explicitly stopped the executor — so a
         // 1-tick transient "executor still running" must not yank the walker off.
@@ -761,7 +766,7 @@ public class BlockPathWalker {
         // its target while this method holds MOVE_FORWARD toward a waypoint in the same tick.
         // Two writers, last one wins, every tick. Reported from a recording rather than a counter,
         // which is why it survived a whole session of reading numbers.
-        boolean placerOwnsAim = (execAim != null && execAim.placingNow)
+        boolean placerOwnsAim = (execAim != null && execAim.ownsPlaceInputs())
                 || (TungstenConfig.get().walkerYieldsToMiner
                     && TungstenModDataContainer.minerOwnsAim());
         if (TungstenConfig.get().walkerYieldsToMiner && TungstenModDataContainer.minerOwnsAim()) {

@@ -154,6 +154,11 @@ public class PathExecutor {
      * camera entirely; now that it goes through the real ray trace, the aim must converge.
      */
     public volatile boolean placingNow = false;
+
+    /** Only the active click owns movement. A queued cell still needs its approach. */
+    public boolean ownsPlaceInputs() {
+        return placingNow && isPlacingNow() && isRunning();
+    }
     public static volatile int placeCalled=0, placeDeferred=0, placeInRange=0, placeClicked=0;
     /** Ticks the place path found NO clickable neighbour, split by which check refused. */
     public static volatile int placeNoSupport=0, placeDeniedPolicy=0, placeDeniedShape=0;
@@ -454,7 +459,7 @@ public class PathExecutor {
     			TungstenModRenderContainer.BREAK_PLAN.clear();
     			breakQueue = null; breakingTicks = 0; breakBudgetTarget = null; settleTicks = 0;
     		}
-    		if (placeQueue != null) { placeQueue = null; placingTicks = 0; }
+            if (placeQueue != null) { placeQueue = null; placingTicks = 0; placingNow = false; }
     		// A stop mid-mine must release the attack key and the aim immediately —
     		// otherwise the bot keeps swinging and the camera stays locked on the
     		// block until the stale-aim timeout (part of the #29 frozen-camera fix).
@@ -1452,8 +1457,16 @@ public class PathExecutor {
         net.minecraft.util.math.BlockPos feetCell = player.getBlockPos();
         boolean onAgainst = feetCell.getX() == against.getX() && feetCell.getZ() == against.getZ()
                 && feetCell.getY() == against.getY() + 1;
-        placingNow = onAgainst;
-        if (!onAgainst) {
+        // MovementTraverse.java:330-350,365-369 keeps the backplace running
+        // over dest until it has a floor. A sneaking player's centre crosses
+        // the edge before its bounding box loses support. In shelterK we
+        // released the body at X=153 and fell from 36 to 31 over lava.
+        boolean overLip = sneakToPlace && feetCell.equals(target.up())
+                && against.getY() == target.getY() && player.isOnGround()
+                && player.getBoundingBox().offset(0, -0.01, 0)
+                        .intersects(new net.minecraft.util.math.Box(against));
+        placingNow = onAgainst || overLip;
+        if (!placingNow) {
             if (kaptainwutax.tungsten.TungstenConfig.get().verboseDebugLogging
                     && (placingTicks % 20 == 0)) {
                 Debug.logMessage(String.format(
@@ -1466,12 +1479,17 @@ public class PathExecutor {
         }
 
         if (sneakToPlace) {
-            Vec3d destCentre = Vec3d.ofCenter(target);
-            // yaw FROM the cell being paved TOWARDS the head — i.e. facing back up the bridge.
-            Vec3d back = eye.subtract(destCentre);
-            wantYaw = (float) Math.toDegrees(-Math.atan2(back.x, back.z));
+            // Once far enough over the edge, stop backing up and aim at
+            // the actual face (MovementTraverse.java:340-348).
+            double fromFace = Math.max(Math.abs(eye.x - faceCenter.x), Math.abs(eye.z - faceCenter.z));
+            boolean backUp = !overLip || fromFace < 0.29;
+            if (backUp) {
+                Vec3d back = eye.subtract(Vec3d.ofCenter(target));
+                wantYaw = (float) Math.toDegrees(-Math.atan2(back.x, back.z));
+            }
             releaseMovementKeys(options);
-            options.backKey.setPressed(true);     // MOVE_BACK: forward in world, facing back
+            options.backKey.setPressed(backUp && player.isInSneakingPose()
+                    && Math.abs(net.minecraft.util.math.MathHelper.wrapDegrees(wantYaw - player.getYaw())) < 25);
             options.sneakKey.setPressed(true);
         } else {
             releaseMovementKeys(options);

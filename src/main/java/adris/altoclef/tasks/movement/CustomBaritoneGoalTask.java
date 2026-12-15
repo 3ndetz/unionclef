@@ -752,6 +752,14 @@ public abstract class CustomBaritoneGoalTask extends Task implements ITaskRequir
             setDebugState("Routing to reachable safety");
             return true;
         }
+        // MovementTraverse.java:365-369. A replan can start a walker or
+        // queue that releases sneak over an unfinished bridge (shelterK).
+        var placer = kaptainwutax.tungsten.TungstenModDataContainer.EXECUTOR;
+        if (placer != null && placer.ownsPlaceInputs()) {
+            checker.reset();
+            setDebugState("Placing bridge support");
+            return true;
+        }
         if (goal instanceof AltoGoal.AnyBlock any) {
             lastGoalVec = null;
             lastGoalReachBlock = null;
