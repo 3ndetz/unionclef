@@ -2,7 +2,36 @@
 import unittest
 from types import SimpleNamespace
 
-from uctest.survival import disconnect_before_stop, disconnect_gateway, GATEWAY_SOURCE, NetherEntry
+from uctest.survival import disconnect_before_stop, disconnect_gateway, GATEWAY_SOURCE, NetherEntry, DeathCounters, watchdog_crashed
+
+
+class DeathCounterTests(unittest.TestCase):
+    def test_disconnect_and_recovery_preserve_the_score(self):
+        counts = DeathCounters()
+        self.assertFalse(counts.observe(0, "tester1 has 9 [ucDeaths]"))
+        self.assertFalse(counts.observe(0, ""))
+        self.assertFalse(counts.observe(None, "connection refused"))
+        self.assertFalse(counts.observe(0, "tester1 has 9 [ucDeaths]"))
+        self.assertFalse(counts.observe(0, ""))
+        self.assertTrue(counts.observe(0, "tester1 has 10 [ucDeaths]"))
+
+    def test_first_server_death_without_client_tick(self):
+        counts = DeathCounters()
+        self.assertFalse(counts.observe(0, "Can't get value of ucDeaths for tester1; none is set"))
+        self.assertTrue(counts.observe(0, "tester1 has 1 [ucDeaths]"))
+
+    def test_reset_and_independent_client_signal(self):
+        counts = DeathCounters()
+        self.assertFalse(counts.observe("3", "tester1 has 9 [ucDeaths]"))
+        self.assertFalse(counts.observe(0, "tester1 has 0 [ucDeaths]"))
+        self.assertTrue(counts.observe(1, ""))
+        self.assertFalse(counts.observe(None, "tester1 has 0 [ucDeaths]"))
+
+    def test_watchdog_requires_server_shutdown(self):
+        self.assertFalse(watchdog_crashed(["[Server thread/WARN]: Can't keep up!"]))
+        self.assertFalse(watchdog_crashed(["[Server thread/INFO]: <tester1> server will forcibly shutdown"]))
+        self.assertTrue(watchdog_crashed([
+            "[15:08:10] [Server Watchdog/ERROR]: Considering it to be crashed, server will forcibly shutdown."]))
 
 
 class NetherEntryTests(unittest.TestCase):

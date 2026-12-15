@@ -6,8 +6,38 @@ No container, server, inventory, health or game rules are changed.
 """
 import inspect
 import json
+import re
 
 from . import process
+
+
+class DeathCounters:
+    """Compare each death source with its last available reading."""
+
+    def __init__(self):
+        self.client = None
+        self.server = None
+
+    def observe(self, client, reply):
+        match = re.search(r"has (\d+) \[", reply or "")
+        server = int(match.group(1)) if match else None
+        if (reply or "").endswith("none is set"):
+            server = 0  # A fresh scoreboard before the first death.
+        if client is not None:
+            client = int(client)
+        died = ((client is not None and self.client is not None and client > self.client)
+                or (server is not None and self.server is not None and server > self.server))
+        # A timed-out RCON request is a gap. A counter reset starts a new baseline.
+        if client is not None:
+            self.client = client
+        if server is not None:
+            self.server = server
+        return died
+
+
+def watchdog_crashed(lines):
+    return any("Server Watchdog/ERROR" in line and "server will forcibly shutdown" in line
+               for line in lines)
 
 
 class NetherEntry:

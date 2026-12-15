@@ -13,7 +13,7 @@ responsive and survived the observation window.
 import atexit, functools, json, os, pathlib, re, sys, time
 from uctest import process as subprocess
 from uctest.recording import finish_recording
-from uctest.survival import GATEWAY_SOURCE, NetherEntry
+from uctest.survival import GATEWAY_SOURCE, NetherEntry, DeathCounters, watchdog_crashed
 import checkpoint as _cp
 print = functools.partial(print, flush=True)
 SPAWN_FILE=pathlib.Path(__file__).with_name("gamer_spawn.txt")
@@ -1275,14 +1275,17 @@ def _run():
     # bedfix1 died to a zombie with deaths unchanged, so no LAVA/DEATH line and no pinned save.
     grcon("scoreboard objectives add ucDeaths deathCount")
 
+    _deaths = DeathCounters()
+
     def _server_deaths():
-        m = re.search(r"has (\d+) \[", grcon(f"scoreboard players get {BOT} ucDeaths"))
-        return int(m.group(1)) if m else 0
+        return grcon(f"scoreboard players get {BOT} ucDeaths")
+
     # The baseline is taken NOW, not at the first poll: a death in the first twenty seconds (a
     # resumed bot next to a cave-spider spawner, 2026-09-29) otherwise became the baseline itself.
     try:
         _lv0 = py4j("lava")
-        _lava_last[0] = (_lv0.get("entries"), int(_lv0.get("deaths") or 0) + 1000 * _server_deaths())
+        _deaths.observe(_lv0.get("deaths"), _server_deaths())
+        _lava_last[0] = _lv0.get("entries")
     except Exception:
         pass
     # CAPTURE THE NETHER ENTRY THE MOMENT IT HAPPENS. The one-run underground->nether entry is proven
@@ -1404,9 +1407,10 @@ def _run():
             # logs for an hour had its whole route geometry sitting in lavaEntryStats all along.
             try:
                 _lv = py4j("lava")
-                _sig = (_lv.get("entries"), int(_lv.get("deaths") or 0) + 1000 * _server_deaths())
-                if _sig != _lava_last[0]:
-                    if _lava_last[0] is not None and _sig[1] != _lava_last[0][1]:
+                _death = _deaths.observe(_lv.get("deaths"), _server_deaths())
+                _sig = _lv.get("entries")
+                if _death or _sig != _lava_last[0]:
+                    if _death:
                         _lava_died[0] = True
                         # ⛔ KEEP THE CHECKPOINTS BEFORE A DEATH (2026-09-28). The periodic series
                         # rotates (CP_KEEP), so by the end of a 90-minute run the save from before a
@@ -1602,6 +1606,10 @@ def _run():
         # a failed playthrough is the one worth watching.
         rec_stop(str(pathlib.Path(__file__).parent / 'artifacts' /
                      f'gamer_run{RUN_SEQ[0]}.mp4'))
+    if watchdog_crashed(all_lines):
+        # Keep the recording and pre-crash checkpoints. A restarted server
+        # can already be answering RCON by the time the run ends.
+        raise StandDown("server watchdog terminated the world during observation")
     if SAVE_END:
         # THE END OF A RUN IS WHERE THE NEXT TEST STARTS. Frozen after the recording stops so the
         # clip ends with the run, not with a minute of the copy.

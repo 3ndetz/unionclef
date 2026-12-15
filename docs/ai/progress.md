@@ -1,5 +1,22 @@
 # Progress
 
+## 2026-12-15 ? A disconnect during the Nether save
+
+- Investigate. From cp1215-1622-t319 the player reached nine cooked
+  porkchops at 219 seconds and returned through the portal. The harness
+  healed the player and removed nearby hostiles on entry. The save took
+  65.8 seconds and the server watchdog terminated the server. With RCON
+  unavailable the previous score of nine was read as zero and logged
+  as a death. Both saved players had 20 HP, nine cooked porkchops and
+  one pearl. All 5,292 region entries in each Nether save decompressed.
+  The subsequent run from dec15-step-foodD did die to an enderman.
+  The server score rose to ten and the client reported one death.
+- Plan. Keep each death count across gaps. Detect increases independently
+  and distinguish a new scoreboard from a failed read.
+- Implement. Mark watchdog shutdowns invalid after saving the recording.
+  The check matched the actual Docker log. The 99 runner tests included
+  one platform skip. The watchdog itself still needs investigation.
+
 ## 2026-12-15 ? Cooking after the return from the Nether
 
 - Investigate. At cp1215-1622-t319 the bot had four cooked porkchops
