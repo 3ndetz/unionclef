@@ -721,6 +721,38 @@ class NavLavaStep(NavLava):
         return (19, STAND_Y + 1, 0)
 
 
+class NavLavaBend(NavLava):
+    """Turn on a one-block-wide canopy six blocks above lava (shelterI)."""
+    id = "nav_lava_bend"
+    start_y = STAND_Y + 6
+    goal_tolerance = 1.5
+
+    def course(self, arena, ctx):
+        y = self.start_y - 1
+        arena._fill(-3, y, -3, 6, y, 3, "stone")
+        arena._fill(7, FLOOR_Y, -3, 19, FLOOR_Y, 16, "lava")
+        arena._fill(7, y, 0, 14, y, 0, "warped_wart_block")
+        arena._fill(14, y, 1, 14, y, 9, "warped_wart_block")
+        arena._fill(13, y, 10, 15, y, 14, "warped_wart_block")
+        return (14, self.start_y, 12)
+
+    # Exercise the walker that drove the original fall. Otherwise the queue
+    # accepts every edge and this test never reaches the hop decision.
+    settings = {"navUsesQueue": "false"}
+
+    def drive_start(self, ctx):
+        ctx.geo["held0"] = ctx.bot.py.call("lavaEntryStats").get("unsafeHopsHeld")
+        super().drive_start(ctx)
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        before = ctx.geo.get("held0")
+        after = ctx.bot.py.call("lavaEntryStats").get("unsafeHopsHeld")
+        held = None if before is None or after is None else int(after) - int(before)
+        yield Criterion("walker declined an unsafe hop", held is not None and held > 0,
+                        f"unsafe hops held={held}")
+
+
 class NavPowder(NavCourse):
     """A POWDER SNOW PATCH ACROSS THE CORRIDOR, WITH A CLEAN WALKWAY PAST IT (2026-09-24).
 
@@ -829,4 +861,4 @@ class NavTunnel(NavCourse):
 
 SCENARIOS = [NavFlat, NavStaircase, NavSteep, NavGaps, NavDescend, NavCliff,
              NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavBridge, NavHazard,
-             NavNotch, NavLava, NavLavaStep, NavPowder, NavPowderPit, NavTunnel]
+             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavPowder, NavPowderPit, NavTunnel]

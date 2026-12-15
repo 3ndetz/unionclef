@@ -1,5 +1,24 @@
 # Progress
 
+## 2026-12-15 - Walking a bend over lava
+
+- Investigate. The shelterI replay of cp1215-2232-t315 jumped sideways
+  off a warped wart canopy at 1:49 and died at 2:04. From rest the
+  velocity-only landing check accepted any direction. The stale route
+  remained above the swimmer.
+- Plan. Check support on both sides of the intended four-block carry
+  before optional hops. Keep ascent and liquid inputs separate. Discard
+  a route entirely above a player in lava. Exercise the walker explicitly
+  because the queue otherwise takes the whole synthetic bend.
+- Implement. The old walker cleared the artificial course twice. The
+  first guard alone exposed an early waypoint skip, stopping at X=13.42
+  on both attempts. Finish the current edge when the shortcut would
+  cross a lethal column. With that change alone in BlockPathWalker,
+  nav_lava_bend passed in 7.5 and 6.9 s (25 and 29 FPS), 51 ticks of
+  withheld hops each, minimum HP 20 and no lava entries. nav_lava_step
+  and nav_lava also passed. The arena verifies the mechanism, not the
+  outcome of another natural encounter.
+
 ## 2026-12-15 - Endermen on another floor
 
 - Investigate. In shelterG the fallback chase dug towards an enderman

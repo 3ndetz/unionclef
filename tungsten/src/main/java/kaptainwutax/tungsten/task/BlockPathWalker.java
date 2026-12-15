@@ -311,6 +311,8 @@ public class BlockPathWalker {
 
     /** Ticks sprint was withheld because the cell one past the waypoint is dangerous. */
     public static volatile int walkerNoSprintOvershoot = 0;
+    /** Optional jumps declined because the intended carry lacks safe shoulders. */
+    public static volatile int walkerUnsafeHop = 0;
 
     /**
      * Is the cell one past {@code wp}, continuing the direction from the body to it, safe to be
@@ -323,11 +325,33 @@ public class BlockPathWalker {
         int ix = wp.getX() + (int) Math.signum(Math.round(dx / h));
         int iz = wp.getZ() + (int) Math.signum(Math.round(dz / h));
         if (ix == wp.getX() && iz == wp.getZ()) return true;
-        BlockPos.Mutable s = new BlockPos.Mutable();
-        if (kaptainwutax.tungsten.path.RouteHazards.lethalColumn(world, ix, wp.getY(), iz, s)) return false;
-        int fall = kaptainwutax.tungsten.combat.VoidDetector.fallHeight(
-                new Vec3d(ix + 0.5, wp.getY(), iz + 0.5), world);
-        return fall <= 3;
+        return safeCarryColumn(world, ix, wp.getY(), iz, new BlockPos.Mutable());
+    }
+
+    private static boolean safeCarryColumn(WorldView world, int x, int y, int z, BlockPos.Mutable scratch) {
+        return !kaptainwutax.tungsten.path.RouteHazards.lethalColumn(world, x, y, z, scratch)
+                && kaptainwutax.tungsten.combat.VoidDetector.fallHeight(
+                        new Vec3d(x + 0.5, y, z + 0.5), world) <= 3;
+    }
+
+    // MovementTraverse.java:272-277 checks the carry before sprinting. Tungsten can
+    // also hop from rest while turning. At (157,39,131) in shelterI the velocity
+    // ray was empty at takeoff and the player drifted a full cell sideways into
+    // lava. Check the intended four-block carry and its shoulders before a hop.
+    private static boolean hopCorridorSafe(WorldView world, Vec3d body, Vec3d target) {
+        double length = horizontalDist(body, target);
+        if (length < 0.3) return false;
+        double dx = (target.x - body.x) / length, dz = (target.z - body.z) / length;
+        int y = (int) Math.floor(body.y);
+        BlockPos.Mutable scratch = new BlockPos.Mutable();
+        for (int step = 0; step <= 4; step++) {
+            for (int side = -1; side <= 1; side++) {
+                int x = (int) Math.floor(body.x + step * dx - side * dz);
+                int z = (int) Math.floor(body.z + step * dz + side * dx);
+                if (!safeCarryColumn(world, x, y, z, scratch)) return false;
+            }
+        }
+        return true;
     }
 
     // ── tick ─────────────────────────────────────────────────────────────────
@@ -595,6 +619,14 @@ public class BlockPathWalker {
         // consume the whole climb before a single rung is gained. On a ladder, arrival is a
         // VERTICAL question. (Only ladders are affected — off a ladder this is unchanged.)
         boolean onLadderNow = player.isClimbing();
+        // PathExecutor.java:141-144,305-311. A planned descent can start far
+        // above its target. A swimmer below the entire route has missed it.
+        if (player.isInLava() && wp.getY() - playerPos.y > 3
+                && path.subList(Math.max(0, waypointIdx - 1), path.size()).stream()
+                        .allMatch(cell -> cell.getY() - player.getY() > 3)) {
+            stop();
+            return;
+        }
         // FALLING PAST A LANDING IS NOT ARRIVING AT IT. Waypoints advance on horizontal
         // distance, so while airborne above a landing the walker ticked straight through it
         // and steered at the waypoints BEYOND. Arrival, while we are in the air and the
@@ -650,7 +682,18 @@ public class BlockPathWalker {
         boolean finalStandNotReached = TungstenConfig.get().walkerFinalStandArrival
                 && waypointIdx == path.size() - 1 && dist > 0.35
                 && kaptainwutax.tungsten.helpers.PlayerFit.standable(player.getEntityWorld(), wp);
-        if (dist < 1.5 && (!onLadderNow || Math.abs(playerPos.y - wpPos.y) < 0.4)
+        // MovementTraverse.java:259 checks feet at the destination. The 1.5
+        // radius is only a shortcut: on nav_lava_bend it skipped the corner
+        // from X=13.42, then segmentLethal quite correctly rejected the
+        // diagonal across lava. Finish the safe edge before taking the turn.
+        boolean holdCorner = dist < 1.5 && player.isOnGround()
+                && waypointIdx + 1 < path.size()
+                && !player.getBlockPos().equals(wp)
+                && wp.getY() == player.getBlockPos().getY()
+                && path.get(waypointIdx + 1).getY() == wp.getY()
+                && kaptainwutax.tungsten.path.RouteHazards.segmentLethal(
+                        player.getEntityWorld(), playerPos, Vec3d.ofBottomCenter(path.get(waypointIdx + 1)));
+        if (!holdCorner && dist < 1.5 && (!onLadderNow || Math.abs(playerPos.y - wpPos.y) < 0.4)
                 && !fallingToward && !standingAbove && !ascentNotReached && !finalStandNotReached) {
             waypointIdx++;
             if (waypointIdx >= path.size()) {
@@ -890,7 +933,11 @@ public class BlockPathWalker {
         // baritone's does not, so the overshoot cell must be neither lethal (RouteHazards) nor the lip
         // of a drop deeper than 3.
         boolean overshootSafe = overshootSafe(player.getEntityWorld(), playerPos, wp);
-        if (!overshootSafe && move) walkerNoSprintOvershoot++;
+        if (!overshootSafe && move) {
+            walkerNoSprintOvershoot++;
+            // Releasing the key alone leaves an existing sprint latched.
+            if (holdCorner) player.setSprinting(false);
+        }
         mc.options.sprintKey.setPressed(move && !climbing && !intoHole && overshootSafe);   // sprint-jump overshoots a ledge, and a hole
         mc.options.backKey.setPressed(false);
         mc.options.leftKey.setPressed(false);
@@ -918,8 +965,12 @@ public class BlockPathWalker {
         boolean droppingTo = wp.getY() < player.getBlockPos().getY() - 2;
         boolean canJump = (facing || climbing) && TungstenConfig.get().followJumpingEnabled
                 && onGround && !droppingTo && !intoHole
-                && (needJumpUp || SafetySystem.isJumpLandingSafe(
-                        playerPos, player.getVelocity(), player.getEntityWorld()));
+                && (needJumpUp || (move && overshootSafe && SafetySystem.isJumpLandingSafe(
+                        playerPos, player.getVelocity(), player.getEntityWorld())));
+        if (canJump && !needJumpUp && !hopCorridorSafe(player.getEntityWorld(), playerPos, wpPos)) {
+            walkerUnsafeHop++;
+            canJump = false;
+        }
         // ⛔ IN A LIQUID THERE IS NO GROUND TO JUMP FROM (2026-10-27). canJump needs onGround, which
         // is false while floating, so a waypoint one block up from a lava pool was walked into face
         // first with no jump: measured on 0.95.65 from repro-lava-stuck-cell, "wlk i1/2 d0.9
