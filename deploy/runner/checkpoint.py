@@ -20,7 +20,7 @@ about a minute, the bot keeps playing in memory meanwhile. `restore` kicks the b
 server, replaces /data/world, fixes the ownership (docker cp writes as root, the server runs as
 the `minecraft` user), starts the server and waits for rcon; the caller reconnects the bot.
 """
-import functools, json, os, pathlib, shutil, sys, time
+import functools, json, os, pathlib, re, shutil, sys, time
 from uctest import process as subprocess
 print = functools.partial(print, flush=True)
 
@@ -56,6 +56,20 @@ def wait_rcon(timeout=240):
     return False
 
 
+def inventory_ids(body):
+    """Read stack ids from the outer inventory list, skipping nested components."""
+    # SNBT strings can contain braces or even an item description.
+    tokens = r'''\bid\s*:\s*["']([\w.-]+:[\w./-]+)["']|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[{}]'''
+    depth = 0
+    for token in re.finditer(tokens, body):
+        if token[0] == "{":
+            depth += 1
+        elif token[0] == "}":
+            depth -= 1
+        elif depth == 1 and token[1]:
+            yield token[1]
+
+
 def bot_summary():
     """What rcon can say about the bot right now (only while it is online)."""
     out = {}
@@ -64,10 +78,10 @@ def bot_summary():
         if v and "No entity" not in v and "has the following" in v:
             out[key] = v.split("has the following entity data:", 1)[1].strip()
     inv = rcon(f"data get entity {BOT} Inventory", 60)
-    if inv and "has the following" in inv:
+    if inv and "has the following entity data:" in inv:
         body = inv.split("has the following entity data:", 1)[1]
         # count the stacks and name the item ids, enough to read a checkpoint at a glance
-        ids = [seg.split('"')[1] for seg in body.split('id: "')[1:]]
+        ids = list(inventory_ids(body))
         out["inventory_stacks"] = len(ids)
         out["inventory_ids"] = sorted(set(ids))
     return out
