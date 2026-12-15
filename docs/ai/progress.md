@@ -1,5 +1,23 @@
 # Progress
 
+## 2026-12-15 — A Nether step over lava
+
+- Investigate. On rung-ender, the walker kept rejecting the ascent from
+  (43, 53, 142). The first sample in column x=44 was inside a solid block.
+  The downward scan skipped that support and saw lava at y=49. A recording
+  showed the same route appearing and disappearing for minutes. That first
+  run was invalid at 5 FPS.
+- Plan. Use the actual support height for a full cube at the destination of
+  an ascent. Retain the corner checks and the check on the support itself.
+- Implement. Two clean builds differed only in RouteHazards among 2,095
+  class files. On cp1215-1532-t321 the recorded control stayed in one spot
+  for all six polls (19 FPS median). With the change, six polls gave six
+  positions (10 FPS median). At 27 seconds the player was nine blocks east.
+  It reached the hunt, then returned through a portal for food. Both runs
+  had zero deaths and failed the inventory ladder. No speed claim.
+  nav_lava_step and nav_lava passed in 7.7 and 8.6 seconds with no lava
+  entries, falls or damage. The next survival checkpoint is dec15-step-candidate.
+
 ## 2026-12-15 — Nether checkpoint integrity
 
 - Investigate. A light Nether restore regenerated Overworld spawn in 294 seconds.

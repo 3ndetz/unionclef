@@ -705,6 +705,22 @@ class NavLava(NavCourse):
         yield Criterion("took no damage", low is not None and low >= 19.5, f"min_hp={low}")
 
 
+class NavLavaStep(NavLava):
+    """Ascend an intact step over a sealed lava pocket, as on rung-ender."""
+    id = "nav_lava_step"
+
+    def course(self, arena, ctx):
+        # A low tunnel forces the approach from the lower cell. A high jump
+        # from the pad would miss the first crossing of the step face.
+        arena._fill(7, FLOOR_Y - 1, -1, 21, STAND_Y + 3, 1, "barrier")
+        arena._fill(7, STAND_Y, 0, 10, STAND_Y + 1, 0, "air")
+        arena._fill(10, STAND_Y + 2, 0, 21, STAND_Y + 2, 0, "air")
+        arena._fill(11, STAND_Y + 1, 0, 21, STAND_Y + 1, 0, "air")
+        arena._fill(11, STAND_Y, 0, 21, STAND_Y, 0, "netherrack")
+        arena._fill(11, FLOOR_Y, 0, 11, FLOOR_Y, 0, "lava")
+        return (19, STAND_Y + 1, 0)
+
+
 class NavPowder(NavCourse):
     """A POWDER SNOW PATCH ACROSS THE CORRIDOR, WITH A CLEAN WALKWAY PAST IT (2026-09-24).
 
@@ -813,4 +829,4 @@ class NavTunnel(NavCourse):
 
 SCENARIOS = [NavFlat, NavStaircase, NavSteep, NavGaps, NavDescend, NavCliff,
              NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavBridge, NavHazard,
-             NavNotch, NavLava, NavPowder, NavPowderPit, NavTunnel]
+             NavNotch, NavLava, NavLavaStep, NavPowder, NavPowderPit, NavTunnel]

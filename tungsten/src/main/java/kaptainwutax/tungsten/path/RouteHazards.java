@@ -181,7 +181,18 @@ public final class RouteHazards {
             int x = MathHelper.floor(a.x + dx * t), z = MathHelper.floor(a.z + dz * t);
             int y = MathHelper.floor(a.y + (b.y - a.y) * t + 0.01);
             if (x == px && z == pz) continue;
-            if (lethalColumn(w, x, Math.max(y, feetY), z, s)) return true;
+            int columnY = Math.max(y, feetY);
+            // MovementAscend.java:68-70 checks the block at the old foot height as
+            // the new support. On a one-block ascent the interpolated feet can
+            // still be inside that cube at the first sample in the destination
+            // column. Starting the floor scan below it saw lava through intact
+            // netherrack on rung-ender. Keep corner samples at the crossing height.
+            if (b.y > a.y && MathHelper.floor(b.y + 0.01) == columnY + 1
+                    && x == MathHelper.floor(b.x) && z == MathHelper.floor(b.z)
+                    && w.getBlockState(s.set(x, columnY, z)).isFullCube(w, s)) {
+                columnY++;
+            }
+            if (lethalColumn(w, x, columnY, z, s)) return true;
             if (x != px && z != pz) {                                 // a diagonal cell change
                 if (lethalColumn(w, x, Math.max(y, feetY), pz, s)) return true;
                 if (lethalColumn(w, px, Math.max(y, feetY), z, s)) return true;
