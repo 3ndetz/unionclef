@@ -23,17 +23,64 @@ import java.util.Map;
  * Elytra flight to a point: equip the elytra, jump, open the wings, climb on fireworks to a
  * cruise height above the terrain, hold course, glide down and land near the target.
  *
- * <p>The pathfinder (tungsten) has no flight at all, and baritone's ElytraBehavior is not
- * compiled and is built around a native nether pathfinder. This is a small open-air controller
- * for the overworld. Flying itself is ElytraPilot: flight-path angle held like a plane, rate-
- * limited controls, rockets as throttle, a glide slope and a flare. It does not route around
- * mountains; it looks 120 blocks ahead and climbs over them.
+ * <p>Open-air travel uses Tungsten's trajectory solver and ElytraPilot for take-off and approach.
+ * Explicit agent flights can select the pilot independently.
  */
 public final class ElytraFlight {
 
     public enum Phase { IDLE, EQUIP, TAKEOFF, FLYING, DONE, FAILED }
 
     private static volatile Phase phase = Phase.IDLE;
+    private static Object travelOwner;
+
+    private static boolean active() {
+        return phase == Phase.EQUIP || phase == Phase.TAKEOFF || phase == Phase.FLYING;
+    }
+
+    // Baritone ElytraProcess.java:211-214,360-376 and Settings.java:1474-1479.
+    // Keep a landing reserve and never swap out armour on an ordinary walking request.
+    private static boolean travelKit(ClientPlayerEntity p, boolean equipped) {
+        var wings = p.getEquippedStack(EquipmentSlot.CHEST);
+        if (!equipped && wings.isEmpty()) {
+            int slot = findItem(p, Items.ELYTRA);
+            if (slot < 0) return false;
+            wings = p.getInventory().getStack(slot);
+        }
+        if (!wings.isOf(Items.ELYTRA) || wings.getMaxDamage() - wings.getDamage() <= 5) return false;
+        int rockets = 0;
+        for (int i = 0; i < 36; i++) {
+            var stack = p.getInventory().getStack(i);
+            if (stack.isOf(Items.FIREWORK_ROCKET)) rockets += stack.getCount();
+        }
+        return rockets > 5;
+    }
+
+    /** Start a long open-air leg. The caller retains its exact walking goal after landing. */
+    public static synchronized boolean tryTravel(Object owner, net.minecraft.util.math.BlockPos target) {
+        var client = MinecraftClient.getInstance();
+        var p = client.player;
+        if (p == null || client.world == null || active() || CreativeWingman.active()
+                || !p.isOnGround() || p.isTouchingWater() || p.isInLava() || p.hasVehicle()
+                || client.currentScreen != null || p.isUsingItem() || manualInput(client)
+                || Math.hypot(target.getX() + 0.5 - p.getX(), target.getZ() + 0.5 - p.getZ()) < 120
+                || !travelKit(p, false) || !client.world.isSkyVisible(p.getBlockPos().up())
+                || !client.world.isSpaceEmpty(p, p.getBoundingBox().stretch(0, 4, 0))) return false;
+        kaptainwutax.tungsten.TungstenMod.stopNavigation();
+        start(target.getX() + 0.5, target.getY(), target.getZ() + 0.5);
+        travelOwner = owner;
+        agentSeen();
+        return true;
+    }
+
+    public static synchronized boolean travelling(Object owner) {
+        return travelOwner == owner && active();
+    }
+
+    public static synchronized void endTravel(Object owner) {
+        if (travelOwner != owner) return;
+        travelOwner = null;
+        if (active()) stop();
+    }
     private static volatile String reason = "";
     private static double tx, ty, tz;
     private static int ticks, takeoffTicks, boostCooldown, rocketsUsed;
@@ -243,6 +290,7 @@ public final class ElytraFlight {
     }
 
     private static Map<String, Object> begin(double x, double y, double z, boolean low, int tricks) {
+        travelOwner = null;
         register();
         // A creative hover left on (hoverTo, hoverFollow) turns creative flight back on every tick,
         // and the take-off turns it off every tick: the wings never opened (01.11, after the agent
@@ -601,6 +649,18 @@ public final class ElytraFlight {
         if (p == null || client.world == null || client.interactionManager == null) {
             fail("not in game");
             return;
+        }
+        if (travelOwner != null) {
+            agentSeen();
+            // ElytraProcess.java:130-147. A depleted flight must land before walking resumes.
+            if (ph != Phase.EQUIP && !rescue && !travelKit(p, true)) {
+                if (adris.altoclef.multiversion.entity.LivingEntityVer.isGliding(p)) {
+                    startRescue(client, p, p.getY() - top(client, p.getX(), p.getZ()));
+                } else {
+                    fail("landing reserve");
+                }
+                return;
+            }
         }
         // A wingman flies as long as the leader does. Out of time in the air: glide down rather
         // than let go (that is a fall).
@@ -1772,6 +1832,7 @@ public final class ElytraFlight {
     }
 
     private static boolean solverOn() {
+        if (travelOwner != null && active()) return true;
         if (solverOverride != null) return solverOverride;
         var mod = adris.altoclef.AltoClef.getInstance();
         return mod != null && mod.getModSettings().isElytraSolver();

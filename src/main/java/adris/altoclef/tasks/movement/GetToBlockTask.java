@@ -5,6 +5,7 @@ import adris.altoclef.Debug;
 import adris.altoclef.tasksystem.ITaskRequiresGrounded;
 import adris.altoclef.tasksystem.Task;
 import adris.altoclef.util.Dimension;
+import adris.altoclef.util.agent.ElytraFlight;
 import adris.altoclef.util.goals.AltoGoal;
 import adris.altoclef.util.helpers.WorldHelper;
 import adris.altoclef.util.time.TimerGame;
@@ -16,6 +17,7 @@ public class GetToBlockTask extends CustomBaritoneGoalTask implements ITaskRequi
     private final boolean _preferStairs;
     private final Dimension _dimension;
     private int finishedTicks = 0;
+    private boolean triedFlight;
     private final TimerGame wanderTimer = new TimerGame(2);
 
     public GetToBlockTask(BlockPos position, boolean preferStairs) {
@@ -39,7 +41,14 @@ public class GetToBlockTask extends CustomBaritoneGoalTask implements ITaskRequi
     @Override
     protected Task onTick() {
         if (_dimension != null && WorldHelper.getCurrentDimension() != _dimension) {
+            ElytraFlight.endTravel(this);
             return new DefaultGoToDimensionTask(_dimension);
+        }
+
+        if (ElytraFlight.travelling(this)) return null;
+        if (!triedFlight && !_preferStairs && WorldHelper.getCurrentDimension() == Dimension.OVERWORLD) {
+            triedFlight = true;
+            if (ElytraFlight.tryTravel(this, _position)) return null;
         }
 
         // Tungsten-primary drop-in swap: drive tungsten BEFORE the stuck/wander
@@ -68,6 +77,7 @@ public class GetToBlockTask extends CustomBaritoneGoalTask implements ITaskRequi
     @Override
     protected void onStart() {
         super.onStart();
+        triedFlight = false;
         if (_preferStairs) {
             AltoClef.getInstance().getBehaviour().push();
             AltoClef.getInstance().getBehaviour().setPreferredStairs(true);
@@ -77,6 +87,7 @@ public class GetToBlockTask extends CustomBaritoneGoalTask implements ITaskRequi
 
     @Override
     protected void onStop(Task interruptTask) {
+        ElytraFlight.endTravel(this);
         super.onStop(interruptTask);
         if (_preferStairs) {
             AltoClef.getInstance().getBehaviour().pop();
@@ -93,7 +104,8 @@ public class GetToBlockTask extends CustomBaritoneGoalTask implements ITaskRequi
 
     @Override
     public boolean isFinished() {
-        return super.isFinished() && (_dimension == null || _dimension == WorldHelper.getCurrentDimension());
+        return !ElytraFlight.travelling(this) && super.isFinished()
+                && (_dimension == null || _dimension == WorldHelper.getCurrentDimension());
     }
 
     @Override

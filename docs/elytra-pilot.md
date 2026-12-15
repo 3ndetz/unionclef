@@ -1,5 +1,23 @@
 # Elytra pilot
 
+## Travel to a block
+
+Try `@goto 500 -60 0` from the origin of a flat Overworld. On an ordinary
+three-coordinate trip at least 120 blocks away horizontally, the bot can
+equip wings, take off and use the Tungsten solver. It keeps the original
+block goal and walks the last few blocks after touchdown.
+
+Start on dry ground with clear sky and room to jump. Wear the elytra or
+leave the chest slot empty. Carry at least six rockets and leave more than
+five durability on the wings. Reaching the reserve in flight initiates a
+landing. The bot keeps a chestplate on and walks if one is equipped.
+It also walks for shorter trips and tasks that request stairs.
+
+The flight decision is made once at the start of a leg. It does not collect
+gear or promise a flight from inside a building. Use `@stop` to cancel.
+The fall watch can finish landing after cancellation. Explicit flight
+commands and ring courses retain their own flight settings.
+
 How the bot flies: `ElytraFlight` (the controller in the game: kit, take-off, sensors, waypoints,
 watchdogs) drives `ElytraPilot` (pure flight logic, no Minecraft classes, so the offline bench in
 `tools/elytra` runs the very same code against a copy of vanilla glide physics).

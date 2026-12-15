@@ -1,5 +1,23 @@
 # Progress
 
+## 2026-12-15 — Native elytra travel
+
+- Investigate. PR 35 supplied an agent flight controller and a Tungsten
+  trajectory solver. Ordinary GetToBlockTask requests never selected them.
+- Plan. Let long Overworld block goals own an open-air flight leg, keeping
+  the original ground destination. Check wings and rockets before take-off
+  and while flying. Leave explicit flights alone.
+- Implement. On a flat server with an elytra and rockets, the recorded
+  `@goto 500 -60 0` used three rockets and finished at (500.785, -60, 0.299)
+  with 21.2 FPS and pdLegacy=0. The repeat also reached the target block.
+  Five rockets, four durability or an equipped iron chestplate each kept
+  the player walking. Stopping while gliding landed the player at 20 HP
+  with the task inactive and no further movement over 12 seconds.
+  The explicit 500-block course landed 4.6 blocks off target. Six rings
+  cleared with a maximum offset of 2.1 blocks. The repeat and rings ran at
+  12.0 and 12.3 FPS, below the speed comparison floor. The attempted client
+  refresh failed and the deployed jar hash remained unchanged.
+
 ## 2026-12-15 — A Nether step over lava
 
 - Investigate. On rung-ender, the walker kept rejecting the ascent from

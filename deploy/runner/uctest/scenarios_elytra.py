@@ -5,6 +5,7 @@ Three courses, each one thing the elytra work claims (docs/features/ELYTRA_TUNGS
   elytra_rings    six 7x7 rings 60 blocks apart, heights and sides varied: through all of them in
                   order, none touched: at most 3.2 off centre (the opening's half 3.5, less the body's 0.3)
   elytra_500      take-off from the pad, 500 blocks east, land within 30 of the target
+  elytra_goto     ordinary @goto, observed glide and arrival in the exact target cell
   elytra_follow   the victim flies a five-point route on the elytra, the bot follows it: how far
                   behind it stays and how many rockets that costs against the leader's
 
@@ -121,6 +122,40 @@ class Elytra500(ElytraCourse):
         yield Criterion("rockets", True, f"rocketsUsed={st.get('rocketsUsed')}", gate=False)
 
 
+class ElytraGoto(ElytraCourse):
+    """Only request a block. Walking all the way or just flying nearby both fail."""
+    id = "elytra_goto"
+
+    def drive_start(self, ctx):
+        ctx.bot.cmd(f"@goto 500 {STAND_Y} 0")
+
+    def drive_tick(self, ctx, elapsed):
+        st = self._status(ctx)
+        if st.get("phase") == "flying" and st.get("gliding"):
+            ctx.geo["glided"] = True
+        if ctx.geo.get("glided") and st.get("phase") == "done":
+            ctx.geo["landed"] = st.get("reason") == "landed"
+        if ctx.geo.get("landed") and self.at_goal(ctx.bot.pos()):
+            ctx.geo["over_at"] = elapsed
+
+    @staticmethod
+    def at_goal(pos):
+        return bool(pos and 500 <= pos[0] < 501 and STAND_Y <= pos[1] < STAND_Y + 1
+                    and 0 <= pos[2] < 1)
+
+    def arrived(self, ctx):
+        return bool(ctx.geo.get("landed") and self.at_goal(ctx.bot.pos()))
+
+    def judge(self, ctx):
+        yield Criterion("glided under @goto", bool(ctx.geo.get("glided")), load_sensitive=False)
+        yield Criterion("landed", bool(ctx.geo.get("landed")), load_sensitive=False)
+        pos = ctx.bot.pos()
+        yield Criterion("reached target cell", self.at_goal(pos), f"pos={pos}", load_sensitive=False)
+
+    def drive_stop(self, ctx):
+        ctx.bot.cmd("@stop")
+
+
 class ElytraFollow(ElytraCourse):
     """The victim leads a five-point route on the plain pilot; the bot follows it on the solver.
 
@@ -186,4 +221,4 @@ class ElytraFollow(ElytraCourse):
                         f"seen={st.get('leaderRockets')} leader={theirs}", gate=False)
 
 
-SCENARIOS = {c.id: c for c in (ElytraRings, Elytra500, ElytraFollow)}
+SCENARIOS = {c.id: c for c in (ElytraRings, Elytra500, ElytraGoto, ElytraFollow)}
