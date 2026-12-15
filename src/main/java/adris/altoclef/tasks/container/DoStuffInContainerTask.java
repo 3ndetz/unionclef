@@ -14,6 +14,7 @@ import adris.altoclef.util.helpers.StorageHelper;
 import adris.altoclef.util.helpers.WorldHelper;
 import adris.altoclef.util.slots.Slot;
 import adris.altoclef.util.time.TimerGame;
+import kaptainwutax.tungsten.task.FastNavigator;
 import net.minecraft.block.Block;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.util.math.BlockPos;
@@ -74,6 +75,13 @@ public abstract class DoStuffInContainerTask extends Task {
         }
 
         if (isContainerOpen(mod)) {
+            // Baritone GetToBlockProcess.java:218-220 ends the approach on
+            // screen open. A jump can expose the smoker before we land.
+            BlockPos approach = FastNavigator.reachBlock();
+            if (approach != null && mod.getBlockScanner().isBlockAtPosition(approach, containerBlocks)) {
+                adris.altoclef.Debug.logMessage("Container opened during approach to " + approach.toShortString());
+                FastNavigator.stop();
+            }
             return containerSubTask(mod);
         }
 

@@ -25,6 +25,7 @@ import net.minecraft.world.WorldView;
 public class PillarTask {
 
     private static boolean active = false;
+    private static boolean fromReachRoute;
     private static int targetY;
     private static int climbGoalY;   // the FINAL height this climb is heading to (for the visual);
                                      // the tower is built in chunks, but the whole column is drawn.
@@ -147,6 +148,7 @@ public class PillarTask {
     public static synchronized boolean startTo(int ty, String structureBlockName, int tx, int tz) {
         ClientPlayerEntity p = MinecraftClient.getInstance().player;
         if (p == null) return false;
+        fromReachRoute = false;
         structureBlock = structureBlockName;
         targetX = tx;
         targetZ = tz;
@@ -173,6 +175,14 @@ public class PillarTask {
     public static void setClimbGoal(int y) { if (y > climbGoalY) climbGoalY = y; }
 
     public static boolean isActive() { return active; }
+
+    static synchronized void startForReach(int ty) {
+        if (startTo(ty)) fromReachRoute = true;
+    }
+
+    static synchronized void stopForReach() {
+        if (active && fromReachRoute) stop();
+    }
     public static int getPlaced() { return placed; }
 
     public static void stop() {

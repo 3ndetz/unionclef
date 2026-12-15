@@ -177,12 +177,20 @@ public final class FastNavigator {
         return true;
     }
 
-    /** Water in the feet cell AND the one above: a column there is something to swim up in.
-     *  baritone's MovementPillar condition for "ascend by swimming" (MovementPillar.java:86-90). */
+    /** MovementPillar.java:86-90 swims up a column. At its surface :103-107
+     * also refuses to pillar from liquid without a block to place against.
+     * smokerG bobbed twice for 101 ticks with air above and water below.
+     * Keep shallow bucket runoff and waterlogged supports available for building.
+     */
     private static boolean inWaterColumn(net.minecraft.world.WorldView world, ClientPlayerEntity player) {
-        BlockPos feet = kaptainwutax.tungsten.path.movements.RotationHelper.playerFeet(player);
-        return world.getFluidState(feet).isIn(net.minecraft.registry.tag.FluidTags.WATER)
-                && world.getFluidState(feet.up()).isIn(net.minecraft.registry.tag.FluidTags.WATER);
+        // Use the actual fluid cell. RotationHelper adds 0.1251 for ground
+        // navigation and would round the swimmer at Y=55.9 into the air.
+        BlockPos feet = player.getBlockPos();
+        if (!world.getFluidState(feet).isIn(net.minecraft.registry.tag.FluidTags.WATER)) return false;
+        if (world.getFluidState(feet.up()).isIn(net.minecraft.registry.tag.FluidTags.WATER)) return true;
+        BlockPos below = feet.down();
+        return world.getFluidState(below).isIn(net.minecraft.registry.tag.FluidTags.WATER)
+                && world.getBlockState(below).getCollisionShape(world, below).isEmpty();
     }
 
     /** Releasing input does not remove momentum. Do not finish an exact goal if
@@ -609,6 +617,9 @@ public final class FastNavigator {
         if (pillarSteerTicks > 0) releaseSteer();
         pillarSteerTicks = 0;
         handoffSettleTicks = 0;
+        // A reach route can finish on a click midway through a jump. Release
+        // only its own climb, never a builder or shelter that took over.
+        if (reachBlock != null) PillarTask.stopForReach();
         reachBlock = null;
         nextBreakCells = null;
         pendingBreakCells = null;
@@ -1228,13 +1239,14 @@ public final class FastNavigator {
                         // true ankle-deep in the run-off of a bucket cast, where there is nothing to
                         // swim up: portal_lava_lake bobbed at the foot of a two-high mould column
                         // for three minutes, "swimming out" of water a few pixels deep. baritone
-                        // swims up only where the water goes on above (MovementPillar.java:86-90)
+                        // swims in a continuous column (MovementPillar.java:86-90)
                         // and pillars from water on a floor it can place against (:103-107).
                         Debug.logMessage("At a bank in water — swimming out to y=" + jump.getY());
                         kaptainwutax.tungsten.task.SwimOutTask.startTo(jump);
                     } else {
                         Debug.logMessage("Wall too high to jump — pillaring to y=" + jump.getY());
-                        kaptainwutax.tungsten.task.PillarTask.startTo(jump.getY());
+                        if (reachBlock != null) PillarTask.startForReach(jump.getY());
+                        else PillarTask.startTo(jump.getY());
                         // The climb is built in chunks to leg waypoints, but the tower really goes up
                         // to the goal — tell the visual so the WHOLE green column shows, not one chunk.
                         if (goal != null) kaptainwutax.tungsten.task.PillarTask.setClimbGoal(
