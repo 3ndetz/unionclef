@@ -3,6 +3,7 @@ package adris.altoclef.tasks.entity;
 import adris.altoclef.AltoClef;
 import adris.altoclef.Debug;
 import adris.altoclef.tasks.movement.GetToBlockTask;
+import adris.altoclef.tasks.movement.GetToAnyBlockTask;
 import adris.altoclef.tasksystem.Task;
 import adris.altoclef.util.helpers.LookHelper;
 import kaptainwutax.tungsten.helpers.PlayerFit;
@@ -10,6 +11,7 @@ import kaptainwutax.tungsten.path.BreakRules;
 import kaptainwutax.tungsten.path.RouteHazards;
 import kaptainwutax.tungsten.task.PillarTask;
 import net.minecraft.entity.Entity;
+import net.minecraft.block.Blocks;
 import net.minecraft.entity.mob.EndermanEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
@@ -85,6 +87,11 @@ public class EndermanShelterTask extends Task {
     private Alcove alcove;
     private BlockPos excavated;
     private BlockPos lastSearch;
+    private GetToAnyBlockTask huntingGround;
+    private BlockPos groundOrigin;
+    private static volatile boolean watchingGround;
+
+    public static boolean watchingGround() { return watchingGround; }
     private final Set<BlockPos> rejected = new HashSet<>();
     /** A failed site search is thousands of block reads; do not repeat it every tick. */
     private long noSiteUntilMs;
@@ -158,6 +165,8 @@ public class EndermanShelterTask extends Task {
         if (base == null) lastBase = null;
         pillarStarts = 0;
         lastSearch = null;
+        huntingGround = null;
+        watchingGround = false;
         lastInRangeMs = System.currentTimeMillis();
         lastReachableMs = System.currentTimeMillis();
         relocate = false;
@@ -172,6 +181,34 @@ public class EndermanShelterTask extends Task {
         holding = false;
         fighting = false;
         BlockPos feet = mod.getPlayer().getBlockPos();
+
+        if (watchingGround) {
+            if (!localTarget(mod) && System.currentTimeMillis() - lastInRangeMs < EMPTY_PILLAR_MS) {
+                setDebugState("Watching the new hunting ground");
+                return null;
+            }
+            watchingGround = false;
+        }
+        if (huntingGround != null) {
+            boolean local = localTarget(mod);
+            // A forest patch is a region. A sprint jump can pass over the
+            // chosen cell and land on the very next block of the same patch.
+            boolean arrived = huntingGround.contains(feet) || (groundOrigin.getSquaredDistance(feet) >= 24 * 24
+                    && world.getBlockState(feet.down()).isOf(Blocks.WARPED_NYLIUM));
+            if (!local && !(arrived && mod.getPlayer().isOnGround())) {
+                setDebugState("Looking for endermen on open warped nylium");
+                return huntingGround;
+            }
+            huntingGround = null;
+            lastSearch = null;
+            if (!local) {
+                // Give this ground the same observation period as a pillar.
+                // Re-selecting immediately bounced between two empty patches.
+                watchingGround = true;
+                lastInRangeMs = System.currentTimeMillis();
+                return null;
+            }
+        }
 
         if (alcove != null) {
             BlockPos stand = alcove.stand();
@@ -219,7 +256,7 @@ public class EndermanShelterTask extends Task {
             // An unused pillar: walk to within 16 of the nearest enderman, then build again there.
             EndermanEntity near = null;
             for (EndermanEntity e : mod.getEntityTracker().getTrackedEntities(EndermanEntity.class)) {
-                if (e.isAlive() && accept.test(e) && (near == null
+                if (sameEncounter(mod, e) && (near == null
                         || e.squaredDistanceTo(mod.getPlayer()) < near.squaredDistanceTo(mod.getPlayer()))) near = e;
             }
             if (near != null && near.distanceTo(mod.getPlayer()) > 16) {
@@ -253,10 +290,12 @@ public class EndermanShelterTask extends Task {
             rejected.add(base);
             base = null;
         }
+        boolean searched = false;
         if (base == null && (System.currentTimeMillis() >= noSiteUntilMs
                 || lastSearch == null || lastSearch.getSquaredDistance(feet) > 25)) {
+            searched = true;
             lastSearch = feet;
-            base = pickSite(world, searchFrom != null ? searchFrom : feet);
+            if (localTarget(mod)) base = pickSite(world, searchFrom != null ? searchFrom : feet);
             searchFrom = null;
             if (base == null) {
                 // Baritone Avoidance.java:78 distinguishes calm endermen from angry ones.
@@ -279,9 +318,20 @@ public class EndermanShelterTask extends Task {
             }
         }
         if (base == null) {
-            // Standing still is the one wrong answer: fight as before and look again later.
-            setDebugState("No site for a pillar here: fighting on the ground");
-            return new KillEntitiesTask(accept, EndermanEntity.class);
+            if (!localTarget(mod)) {
+                // Change hunting ground instead of mining into an invisible
+                // group. Leave enough distance for fresh spawns back here.
+                if (searched) {
+                    huntingGround = huntingGround(mod, feet);
+                    groundOrigin = feet;
+                    if (huntingGround != null) return huntingGround;
+                }
+                setDebugState("No exposed enderman on this floor");
+                return null;
+            }
+            setDebugState("Approaching a local enderman");
+            return new KillEntitiesTask(e -> e instanceof EndermanEntity enderman
+                    && sameEncounter(mod, enderman), EndermanEntity.class);
         }
         if (!feet.equals(base)) {
             setDebugState("Going to the pillar site " + base.toShortString());
@@ -315,6 +365,45 @@ public class EndermanShelterTask extends Task {
         BlockPos feet = mod.getPlayer().getBlockPos();
         return mod.getPlayer().isOnGround() && feet.getX() == base.getX() && feet.getZ() == base.getZ()
                 && feet.getY() >= base.getY() + HEIGHT;
+    }
+
+    // BlockScanner.java:653-658 retains only the nearest 40 positions per
+    // block. In a warped forest all 40 can be inside the spawn exclusion
+    // radius. Search the loaded ring and give Tungsten a choice of routes.
+    private static GetToAnyBlockTask huntingGround(AltoClef mod, BlockPos feet) {
+        World world = mod.getWorld();
+        BlockPos.Mutable scratch = new BlockPos.Mutable();
+        var sites = new java.util.HashMap<Long, BlockPos>();
+        for (BlockPos stand : BlockPos.iterate(feet.add(-32, -3, -32), feet.add(32, 3, 32))) {
+            int dx = stand.getX() - feet.getX(), dz = stand.getZ() - feet.getZ();
+            int d = dx * dx + dz * dz;
+            if (d < 24 * 24 || d > 32 * 32) continue;
+            if (!world.getBlockState(scratch.set(stand).move(Direction.DOWN)).isOf(Blocks.WARPED_NYLIUM)
+                    || !PlayerFit.standable(world, stand) || solid(world, stand.up(2))
+                    || RouteHazards.lethalColumn(world, stand.getX(), stand.getY(), stand.getZ(), scratch)) continue;
+            // One representative per eight-block square bounds the cost of
+            // evaluating the minimum heuristic at each expanded node.
+            long key = BlockPos.asLong(stand.getX() >> 3, 0, stand.getZ() >> 3);
+            BlockPos old = sites.get(key);
+            if (old == null || stand.getSquaredDistance(feet) < old.getSquaredDistance(feet))
+                sites.put(key, stand.toImmutable());
+        }
+        return sites.isEmpty() ? null : new GetToAnyBlockTask(sites.values());
+    }
+
+    // Baritone Avoidance.java:78 treats angry endermen as threats. A threat
+    // behind another floor should not become a dig goal. In shelterG the
+    // fallback chase mined up seven blocks and took six hits in the shaft.
+    private boolean sameEncounter(AltoClef mod, EndermanEntity e) {
+        return e.isAlive() && accept.test(e) && (Math.abs(e.getY() - mod.getPlayer().getY()) <= 1
+                || visibleFromRoof(mod, mod.getPlayer().getEyePos(), e));
+    }
+
+    private boolean localTarget(AltoClef mod) {
+        for (EndermanEntity e : mod.getEntityTracker().getTrackedEntities(EndermanEntity.class)) {
+            if (sameEncounter(mod, e)) return true;
+        }
+        return false;
     }
 
     private Task fight(AltoClef mod) {
@@ -619,6 +708,7 @@ public class EndermanShelterTask extends Task {
 
     @Override
     protected void onStop(Task interruptTask) {
+        watchingGround = false;
         holding = false;
         fighting = false;
         if (PillarTask.isActive()) PillarTask.stop();
@@ -631,6 +721,6 @@ public class EndermanShelterTask extends Task {
 
     @Override
     protected String toDebugString() {
-        return "Fighting endermen from a pillar";
+        return "Fighting endermen from cover";
     }
 }

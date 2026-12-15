@@ -1541,6 +1541,64 @@ class MobEndermenAlcove(MobEndermenLowRoof):
         super().cleanup(ctx)
 
 
+class MobEndermenSeparateFloor(MobEndermenShelter):
+    """A hidden enderman upstairs must not draw the hunt into a vertical shaft."""
+
+    id = "mob_endermen_separate_floor"
+    duration = 80
+    bot_kit = MobEndermenShelter.bot_kit + ["give {name} iron_pickaxe"]
+
+    def build(self, arena, ctx):
+        arena.flat_field(half=32, grass=False)
+        ctx.geo["bot_spawn"] = f"0.5 {STAND_Y} 0.5 -90 0"
+        ctx.geo["fps"] = []
+
+    def drive_start(self, ctx):
+        ctx.rcon.cmd("time set midnight")
+        ctx.rcon.cmd("difficulty normal")
+        ctx.rcon.cmd("kill @e[type=enderman]")
+        ctx.rcon.cmd(f"fill -30 {STAND_Y} -10 30 {STAND_Y + 9} 10 air", allow_reject=True)
+        ctx.rcon.cmd(f"fill -30 {STAND_Y + 4} -10 30 {STAND_Y + 5} 10 netherrack")
+        # More nearby blocks than the scanner's 40-entry cache can retain.
+        ctx.rcon.cmd(f"fill -4 {STAND_Y - 1} -4 4 {STAND_Y - 1} 4 warped_nylium")
+        ctx.rcon.cmd(f"fill 25 {STAND_Y - 1} -2 28 {STAND_Y - 1} 2 warped_nylium")
+        ctx.rcon.cmd(f"summon enderman 3.5 {STAND_Y + 6} 0.5 {{NoAI:1b}}")
+        ctx.geo["spawned"] = _count(ctx, "enderman")
+        ctx.bot.py.call("resetRunCounters")
+        time.sleep(2)
+        ctx.bot.cmd("@test huntender")
+
+    def early_stop(self, ctx):
+        # A single poll also passed a bot running back and forth at full
+        # speed. Require it to settle and stay at the far patch.
+        if len(ctx.samples) < 2:
+            return False
+        a, b = [s.get("bot") for s in ctx.samples[-2:]]
+        return (a is not None and b is not None
+                and all(p[0] >= 24 and abs(p[1] - STAND_Y) < 0.5 for p in (a, b))
+                and (a[0] - b[0]) ** 2 + (a[2] - b[2]) ** 2 < 1)
+
+    def judge(self, ctx):
+        yield Criterion("upstairs target left alone", ctx.geo["spawned"] == 1
+                        and _count(ctx, "enderman") == 1, f"spawned={ctx.geo['spawned']}")
+        yield Criterion("reached the open ground on the same floor", bool(self.early_stop(ctx)),
+                        f"position={ctx.bot.pos()}")
+        stalls = _stat(ctx, "navStall")
+        yield Criterion("no progress watchdog replans on the flat route", stalls == "0/0",
+                        f"navStall={stalls}")
+        # A fill with the same block changes only missing ceiling cells.
+        check = ctx.rcon.cmd(f"fill -30 {STAND_Y + 4} -10 30 {STAND_Y + 5} 10 netherrack",
+                             allow_reject=True)
+        yield Criterion("no ceiling blocks missing", "no blocks were filled" in check.lower(), check)
+
+    def cleanup(self, ctx):
+        ctx.rcon.cmd("kill @e[type=enderman]", allow_reject=True)
+        ctx.rcon.cmd(f"fill -30 {STAND_Y + 4} -10 30 {STAND_Y + 5} 10 air", allow_reject=True)
+        ctx.rcon.cmd(f"fill -4 {STAND_Y - 1} -4 4 {STAND_Y - 1} 4 stone", allow_reject=True)
+        ctx.rcon.cmd(f"fill 25 {STAND_Y - 1} -2 28 {STAND_Y - 1} 2 stone", allow_reject=True)
+        super().cleanup(ctx)
+
+
 class MobPigs(Scenario):
     """THREE PIGS ON A FIELD, GET THREE PORKCHOPS (full53, 2026-09-29).
 
@@ -1893,4 +1951,5 @@ class ArrowDodgeLedge(ArrowDodge):
 
 
 SCENARIOS = [MobMelee, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
-             MobEndermenShelter, MobEndermenLowRoof, MobEndermenAlcove, MobHungry, NightShelterFlat, MobPigs, NightShelterExit, DrownTunnel, ArrowDodge, ArrowDodgeOff, ArrowDodgeLedge]
+             MobEndermenShelter, MobEndermenLowRoof, MobEndermenAlcove, MobEndermenSeparateFloor,
+             MobHungry, NightShelterFlat, MobPigs, NightShelterExit, DrownTunnel, ArrowDodge, ArrowDodgeOff, ArrowDodgeLedge]

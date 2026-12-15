@@ -1,5 +1,22 @@
 # Progress
 
+## 2026-12-15 - Endermen on another floor
+
+- Investigate. In shelterG the fallback chase dug towards an enderman
+  overhead. After rejecting that target, shelterH waited at (111,42,112)
+  for over five minutes. Nearby nylium exhausted the scanner result cap.
+- Plan. Search loaded spawning ground 24 to 32 blocks away. Keep one
+  candidate per 8 by 8 area and let the pathfinder select the destination.
+  Give the bot time to watch after arrival.
+- Implement. Ignore hidden targets on other floors and reset progress
+  when nearest-goal search replaces its placeholder. On the separate
+  floor course with 81 nearby nylium blocks, floorB replanned seven
+  times. In floorC the bot reached X=26.92 by 4.7 s, held X=27.05 at
+  8.9 s, left the ceiling intact and recorded no navigation stalls
+  (25.3 FPS). Iron smelting, protected smoker and coal mining passed.
+  Raw cp1215-2232-t315 replay shelterI acquired a target within 50 s
+  but died in lava after a hop off the canopy. Survival remains open.
+
 ## 2026-12-15 — A recess in the Nether wall
 
 - Investigate. On the reduced 640 by 360 client, the dec15-step-foodD

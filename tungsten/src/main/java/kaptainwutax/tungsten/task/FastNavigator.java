@@ -1625,8 +1625,17 @@ public final class FastNavigator {
                                 nearestPartialWalked++;
                             }
                             resolvedGoal = result.path.get(result.path.size() - 1).pos;
-                            goal = new Vec3d(resolvedGoal.getX() + 0.5,
+                            Vec3d resolved = new Vec3d(resolvedGoal.getX() + 0.5,
                                     resolvedGoal.getY(), resolvedGoal.getZ() + 0.5);
+                            // Baritone PathExecutor.java:583-585 resets progress
+                            // on path changes. The initial nearest-search goal
+                            // is the player itself, so its zero distance can
+                            // never be beaten on a 25-block walk (floorB).
+                            if (!resolved.equals(goal)) {
+                                lastDist = Double.MAX_VALUE;
+                                stallTicks = 0;
+                                goal = resolved;
+                            }
                         }
                         applyPlan(world, start, resolvedGoal, budgetMs, result);
                     } catch (Exception e) {
