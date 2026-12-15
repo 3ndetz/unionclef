@@ -217,19 +217,26 @@ public abstract class ResourceTask extends Task implements ITaskCanForce {
         if (mineIfPresent != null) {
             ArrayList<Block> satisfiedReqs = new ArrayList<>(Arrays.asList(mineIfPresent));
             satisfiedReqs.removeIf(block -> !StorageHelper.miningRequirementMet(MiningRequirement.getMinimumRequirementForBlock(block)));
-            if (!satisfiedReqs.isEmpty()) {
-                if (mod.getBlockScanner().anyFound(satisfiedReqs.toArray(Block[]::new))) {
-                    Optional<BlockPos> closest = mod.getBlockScanner().getNearestBlock(mineIfPresent);
-                    if (closest.isPresent() && closest.get().isWithinDistance(mod.getPlayer().getPos(), mod.getModSettings().getResourceMineRange())) {
-                        mineLastClosest = closest.get();
-                    }
-                    if (mineLastClosest != null) {
-                        if (mineLastClosest.isWithinDistance(mod.getPlayer().getPos(), mod.getModSettings().getResourceMineRange() * 1.5 + 20)) {
-                            return new MineAndCollectTask(itemTargets, mineIfPresent, MiningRequirement.HAND);
-                        }
+            // Baritone MineProcess.java:454-469 prunes implausible and blacklisted
+            // targets before committing to mining. Use the child's selector here too.
+            // A smoker in use is visible but protected by SmeltInSmokerTask. Sending
+            // the miner after it replaces crafting with an endless search.
+            Block[] eligible = satisfiedReqs.toArray(Block[]::new);
+            if (eligible.length > 0 && mod.getBlockScanner().anyFound(eligible)) {
+                var pos = mod.getPlayer().getPos();
+                Optional<BlockPos> closest = MineAndCollectTask.MineOrCollectTask
+                        .getClosestBlock(mod, pos, eligible).getRight();
+                if (closest.isPresent()) {
+                    BlockPos target = closest.get();
+                    double range = mod.getModSettings().getResourceMineRange();
+                    if (target.equals(mineLastClosest)) range = range * 1.5 + 20;
+                    if (target.isWithinDistance(pos, range)) {
+                        mineLastClosest = target;
+                        return new MineAndCollectTask(itemTargets, eligible, MiningRequirement.HAND);
                     }
                 }
             }
+            mineLastClosest = null;
         }
         // Make sure that items don't get stuck in the player crafting grid. May be an issue if a future task isn't a resource task.
         if (StorageHelper.isPlayerInventoryOpen()) {

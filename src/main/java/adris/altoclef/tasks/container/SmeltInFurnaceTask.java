@@ -196,22 +196,15 @@ public class SmeltInFurnaceTask extends ResourceTask {
             // Include both regular + optional items
             ItemTarget materialTarget = allMaterials;
             ItemTarget outputTarget = target.getItem();
-            // Materials needed = (mat_target (- 0*mat_in_inventory) - out_in_inventory - mat_in_furnace - out_in_furnace)
-            // ^ 0 * mat_in_inventory because we always care aobut the TARGET materials, not how many LEFT there are.
-            int materialsNeeded = materialTarget.getTargetCount()
-                    /*- mod.getItemStorage().getItemCountInventoryOnly(materialTarget.getMatches())*/ // See comment above
+            int remaining = materialTarget.getTargetCount()
                     - mod.getItemStorage().getItemCountInventoryOnly(outputTarget.getMatches())
-                    - (materialTarget.matches(furnaceCache.materialSlot.getItem()) ? furnaceCache.materialSlot.getCount() : 0)
                     - (outputTarget.matches(furnaceCache.outputSlot.getItem()) ? furnaceCache.outputSlot.getCount() : 0);
-            double totalFuelInFurnace = ItemHelper.getFuelAmount(furnaceCache.fuelSlot) + furnaceCache.burningFuelCount + furnaceCache.burnPercentage;
-            // Fuel needed = (mat_target - out_in_inventory - out_in_furnace - totalFuelInFurnace)
-            double fuelNeeded = ignoreMaterials
-                    ? Math.min(materialTarget.matches(furnaceCache.materialSlot.getItem()) ? furnaceCache.materialSlot.getCount() : 0, materialTarget.getTargetCount())
-                    : materialTarget.getTargetCount()
-                    /* - mod.getItemStorage().getItemCountInventoryOnly(materialTarget.getMatches()) */
-                    - mod.getItemStorage().getItemCountInventoryOnly(outputTarget.getMatches())
-                    - (outputTarget.matches(furnaceCache.outputSlot.getItem()) ? furnaceCache.outputSlot.getCount() : 0)
-                    - totalFuelInFurnace;
+            int loaded = materialTarget.matches(furnaceCache.materialSlot.getItem())
+                    ? furnaceCache.materialSlot.getCount() : 0;
+            int materialsNeeded = remaining - loaded;
+            double supplied = ItemHelper.getFuelAmount(furnaceCache.fuelSlot)
+                    + furnaceCache.burningFuelCount + furnaceCache.burnPercentage;
+            double fuelNeeded = SmeltFuel.missing(remaining, loaded, ignoreMaterials, supplied);
 
             // We don't have enough materials...
             if (mod.getItemStorage().getItemCountInventoryOnly(materialTarget.getMatches()) < materialsNeeded) {

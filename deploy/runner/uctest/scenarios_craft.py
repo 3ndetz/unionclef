@@ -393,6 +393,60 @@ class SmeltIron(CraftTable):
                         f"furnace={_has(ctx, 'furnace')} rawIron={_count(ctx, 'raw_iron')}")
 
 
+class CookProtectedSmoker(CraftTable):
+    """The survival cooking task must leave its protected smoker alone and craft locally."""
+
+    id = "cook_protected_smoker"
+    duration = 120
+    station_x = 42
+    bot_kit = ["give {name} oak_log 12", "give {name} furnace", "give {name} coal 4",
+               "give {name} porkchop 3", "give {name} stone_pickaxe"]
+
+    def build(self, arena, ctx):
+        arena.flat_field(half=45, grass=False)
+        ctx.geo["bot_spawn"] = f"0.5 {STAND_Y} 0.5 -90 0"
+
+    def station_present(self, ctx):
+        probe = ctx.rcon.cmd(f"execute if block {self.station_x} {STAND_Y} 0 minecraft:smoker",
+                             allow_reject=True)
+        return "passed" in probe.lower()
+
+    def drive_start(self, ctx):
+        ctx.rcon.cmd("time set day")
+        ctx.rcon.cmd("gamerule spawn_monsters false", allow_reject=True)
+        ctx.rcon.cmd(f"clear {ctx.bot.name}", allow_reject=True)
+        # Within CookFood's scan radius but farther than the cost of one craft.
+        ctx.rcon.cmd(f"setblock {self.station_x} {STAND_Y} 0 minecraft:smoker", allow_reject=True)
+        ctx.geo["station_placed"] = True
+        for line in self.bot_kit:
+            ctx.rcon.cmd(line.format(name=ctx.bot.name))
+        time.sleep(2)
+        ctx.geo["kit"] = (self.station_present(ctx) and _has(ctx, "stone_pickaxe")
+                          and _count(ctx, "oak_log") == 12 and _count(ctx, "coal") == 4
+                          and _count(ctx, "furnace") == 1 and _count(ctx, "porkchop") == 3
+                          and not _has(ctx, "smoker") and not _has(ctx, "cooked_porkchop"))
+        ctx.bot.py.try_call("resetRunCounters")
+        ctx.bot.cmd("@meat 16")
+
+    def early_stop(self, ctx):
+        return _count(ctx, "cooked_porkchop") >= 2
+
+    def judge(self, ctx):
+        yield Criterion("the smoker and starting kit were present", ctx.geo["kit"], str(ctx.geo["kit"]))
+        yield Criterion("the original smoker remains in place", self.station_present(ctx),
+                        f"x={self.station_x}")
+        yield Criterion("the carried furnace went into a new smoker", not _has(ctx, "furnace"),
+                        f"furnaces={_count(ctx, 'furnace')}")
+        yield Criterion("the bot cooked at least two porkchops", self.early_stop(ctx),
+                        f"cooked={_count(ctx, 'cooked_porkchop')}")
+
+    def cleanup(self, ctx):
+        if ctx.geo.get("station_placed"):
+            ctx.rcon.cmd(f"execute if block {self.station_x} {STAND_Y} 0 minecraft:smoker "
+                         f"run setblock {self.station_x} {STAND_Y} 0 air", allow_reject=True)
+        super().cleanup(ctx)
+
+
 class CraftIronPickaxe(CraftTable):
     """The fifth rung, and the first that needs TWO subsystems to work in sequence.
 
@@ -1956,7 +2010,7 @@ class LavaBoxedSource(LavaFarLake):
         ctx.geo["bot_spawn"] = f"0.5 {STAND_Y} 0.5 -90 0"
 
 
-SCENARIOS = [CraftTable, CraftWoodPickaxe, CraftPickaxeMixedWood, CraftFullInventory, CraftStonePickaxe, MineStone, SmeltIron,
+SCENARIOS = [CraftTable, CraftWoodPickaxe, CraftPickaxeMixedWood, CraftFullInventory, CraftStonePickaxe, MineStone, SmeltIron, CookProtectedSmoker,
              CraftIronPickaxe, WanderRecovery, CraftAtDistantTable,
              ChopTree, ChopCanopy, MineDiamond, MineCoal, GotoThenMine, EscapeLava, EscapeLavaPool, EscapeLavaStep, EscapeLavaDeep, EscapeLavaDeepKit, EscapeLavaDeepFed,
              PickupDrop, PickupDropSide, PickupDropLedge, PickupDropPit,

@@ -1,5 +1,39 @@
 # Progress
 
+## 2026-12-15 ? Cooking after the return from the Nether
+
+- Investigate. At cp1215-1622-t319 the bot had four cooked porkchops
+  and five raw ones. The smelting task protected the old smoker. Its
+  recipe still sent a miner after that block. The miner rejected it
+  and wandered. The replay still had five raw porkchops after 189 s
+  and was invalid at 5 FPS. A first candidate replay never started
+  at 9 FPS. Both restores used the bench's usual safety settings.
+- Plan. Select opportunistic mining targets with the miner's own
+  eligibility checks. Keep the extended range only for the same
+  eligible target. Reproduce the conflict with a distant smoker, a
+  pickaxe and enough material to craft locally. The ordinary furnace
+  recipe already disables opportunistic mining and passed on both jars.
+- Implement. On cook_protected_smoker the original jar kept its furnace
+  and produced zero cooked porkchops in 120 seconds at 15.8 FPS. The
+  automatic retry was interrupted during a jar change. Only the first
+  completed control counts. With ResourceTask changed, the furnace was
+  consumed and three porkchops were cooked at 12.7 FPS. The distant
+  smoker survived both runs. No speed comparison. Smelt_iron, craft_table
+  and mine_stone passed at 22.3, 25.0 and 16.0 FPS.
+- Follow-up. On repeat, the smoker was lit at 00:20 but the bot left
+  for coal and collected no cooked meat (14.9 FPS). A retry passed at
+  5.5 FPS. The meat command cooks loaded inputs only. In this mode
+  the fuel check ignored fuel in the slot until the burn timer updated.
+  The same expression occurs in both furnace tasks. The survival
+  priority task uses the full batch mode.
+- Fuel fix. Subtract the supplied fuel after selecting the batch size.
+  All ten SmeltFuelContract checks passed. The clean 1.21.11 build
+  cooked all three porkchops at 10.5 FPS and produced an iron ingot at
+  11.0 FPS. Both are inventory results only. The attempted refresh
+  failed. The blast furnace shares the calculation but has no live
+  result yet. Runner tests passed with one skip out of 95. Survival
+  confirmation is still outstanding.
+
 ## 2026-12-15 — Native elytra travel
 
 - Investigate. PR 35 supplied an agent flight controller and a Tungsten
