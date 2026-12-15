@@ -12,11 +12,11 @@ Exit 1 if anything resumed or the body kept moving after the ack.
 """
 import json
 import os
-import subprocess
 import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from uctest import process as subprocess  # noqa: E402
 from uctest.actors import Bot  # noqa: E402
 from uctest.arena import STAND_Y  # noqa: E402
 from uctest.harness import Rcon  # noqa: E402
