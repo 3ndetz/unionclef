@@ -644,6 +644,12 @@ collision with their own natural next step is more likely here than almost anywh
 codebase right now. Left as a precise pointer: if the new logging catches another NPE from either
 of these two sites, this note already has the fix's shape.
 
+- [x] [#36](https://github.com/3ndetz/unionclef/issues/36#issuecomment-7779670665)
+  (2026-12-16). Checked all 141 published releases. No assets target
+  Minecraft 26.2 or 26.3. Identified the Minecraft and mod versions in
+  the 1.21.11 JAR name, linked the version request thread and verified
+  the answer and closed state.
+
 <!-- GITHUB-ISSUES-STALE-CANDIDATES-2026-09-18 -->
 ## GitHub issues worth a closing pass -- this sandbox has no `gh` and no API write token, so this is a recommendation, not an action (2026-09-18)
 
