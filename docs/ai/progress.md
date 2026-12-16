@@ -1,5 +1,18 @@
 # Progress
 
+## 2026-12-16 - Detecting a reconnect between survival polls
+
+- Investigate. The shelterR client timed out at 07:37:44 UTC and rejoined
+  at 07:38:01. Its 54.9 s periodic save has both portal positions, but
+  logout cleared them and the end save has neither. The old PASS cannot
+  establish uninterrupted play. Both saves still have two pearls.
+- Plan. Check the server's own join messages since task activation. Exclude
+  the initial login, chat, other players and the deliberate logout.
+- Implement. An intervening join invalidates the run before overwriting
+  the end save. Two real Docker log windows around the 12:09:22 login
+  detected the join only when it was inside the window. Both include
+  logout. Runner tests ran 111 cases with one skip.
+
 ## 2026-12-16 - Keeping the Nether crossing raw
 
 - Investigate. The smokerH log showed a raw restore followed by automatic

@@ -40,6 +40,12 @@ def watchdog_crashed(lines):
                for line in lines)
 
 
+def rejoined_during_run(lines, bot):
+    """Match the server's own join after activation, even between two online polls."""
+    marker = re.compile(r"\[Server thread/INFO\]: " + re.escape(bot) + r" joined the game\s*$")
+    return any(marker.search(line) for line in lines)
+
+
 class NetherEntry:
     """Report one observed Overworld to Nether transition per playthrough."""
     def __init__(self, saved_dimension=""):

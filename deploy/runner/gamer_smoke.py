@@ -11,10 +11,11 @@ Exit 0 = the bot started @gamer and climbed a new ladder rung, stayed
 responsive and survived the observation window.
 """
 import atexit, functools, json, os, pathlib, re, sys, time
+from datetime import datetime, timezone
 from uctest import process as subprocess
 from uctest.recording import finish_recording
 from uctest.survival import (GATEWAY_SOURCE, INVENTORY_SOURCE, NetherEntry, DeathCounters,
-                             watchdog_crashed, save_nether_entry)
+                             watchdog_crashed, save_nether_entry, rejoined_during_run)
 import checkpoint as _cp
 print = functools.partial(print, flush=True)
 SPAWN_FILE=pathlib.Path(__file__).with_name("gamer_spawn.txt")
@@ -1210,7 +1211,9 @@ def _run():
         rec_start(None)
         print("GAMER_CAPTURE_START", json.dumps({"epochMs": int(time.time()*1000)}))
     inv0 = py4j("inv"); print("  start inv:", inv0)
-    log_since = time.time()
+    # The initial join can fall inside a rounded look-back window. Start
+    # after the inventory read, immediately before dispatching the task.
+    log_since = datetime.now(timezone.utc).isoformat()
     py4j("cmd", c="@gamer")
 
     # WHAT THE RUN ACHIEVED, NOT JUST HOW MUCH IT CARRIED.
@@ -1558,8 +1561,8 @@ def _run():
     # and counting it put the figure at twenty-two a run when sixty-one of some eighty-nine log
     # entries were simply the reset. Drop it, and report the rest BY CAUSE -- because the split
     # is the finding: falls outnumber any single mob, and a fall is a movement failure.
-    _elapsed = max(1, int(time.time() - log_since) + 5)
-    all_lines = sh(["docker", "logs", "--since", f"{_elapsed}s", GSERVER]).stdout.splitlines()
+    server_log = sh(["docker", "logs", "--since", log_since, GSERVER])
+    all_lines = server_log.stdout.splitlines()
     # ⛔ VANILLA HAS MORE DEATH WORDS THAN "was/died/fell". "tried to swim in lava", "drowned",
     # "froze to death", "burned to death", "hit the ground too hard"... were all invisible here, so
     # three runs on 2026-09-24 printed "deaths this run: 0" over a lava death and a freeze.
@@ -1597,10 +1600,17 @@ def _run():
         # a failed playthrough is the one worth watching.
         rec_stop(str(pathlib.Path(__file__).parent / 'artifacts' /
                      f'gamer_run{RUN_SEQ[0]}.mp4'))
+    if server_log.returncode != 0:
+        raise StandDown("server log unavailable for the observation window")
     if watchdog_crashed(all_lines):
         # Keep the recording and pre-crash checkpoints. A restarted server
         # can already be answering RCON by the time the run ends.
         raise StandDown("server watchdog terminated the world during observation")
+    if rejoined_during_run(all_lines, BOT):
+        # shelterR reconnected during a 55 s periodic save. No poll saw the
+        # menu, but TrackerManager had already cleared the portal positions.
+        # Keep the pre-disconnect checkpoint and do not replace the end save.
+        raise StandDown("client rejoined during observation, preserving the previous end save")
     if SAVE_END:
         # THE END OF A RUN IS WHERE THE NEXT TEST STARTS. Frozen after the recording stops so the
         # clip ends with the run, not with a minute of the copy.

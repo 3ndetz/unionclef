@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 from uctest.survival import (disconnect_before_stop, disconnect_gateway, GATEWAY_SOURCE,
                              INVENTORY_SOURCE, NetherEntry, DeathCounters, watchdog_crashed,
-                             save_nether_entry)
+                             save_nether_entry, rejoined_during_run)
 
 
 class DeathCounterTests(unittest.TestCase):
@@ -34,6 +34,21 @@ class DeathCounterTests(unittest.TestCase):
         self.assertFalse(watchdog_crashed(["[Server thread/INFO]: <tester1> server will forcibly shutdown"]))
         self.assertTrue(watchdog_crashed([
             "[15:08:10] [Server Watchdog/ERROR]: Considering it to be crashed, server will forcibly shutdown."]))
+
+
+class ObservationWindowTests(unittest.TestCase):
+    def test_server_join_between_online_polls_invalidates_run(self):
+        lines = ["[07:37:44] [Server thread/INFO]: tester1 lost connection: Timed out",
+                 "[07:38:01] [Server thread/INFO]: tester1 joined the game"]
+        self.assertTrue(rejoined_during_run(lines, "tester1"))
+        self.assertFalse(rejoined_during_run(lines, "tester"))
+
+    def test_ignore_chat_other_players_and_deliberate_logout(self):
+        lines = ["[12:08:15] [Server thread/INFO]: <tester2> tester1 joined the game",
+                 "[12:08:16] [Server thread/INFO]: tester12 joined the game",
+                 "[12:11:20] [Server thread/INFO]: tester1 lost connection: Disconnected",
+                 "[12:11:20] [Server thread/INFO]: tester1 left the game"]
+        self.assertFalse(rejoined_during_run(lines, "tester1"))
 
 
 class ObjectiveCountTests(unittest.TestCase):
