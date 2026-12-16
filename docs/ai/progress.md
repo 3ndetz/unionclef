@@ -1,5 +1,70 @@
 # Progress
 
+## 2026-12-17 - Shorter observations with one client
+
+- Investigate. A command that finished on the client in 4.4 s was first
+  observed at 8.7 s in the gateway fixture. Each read launched Docker
+  and Python. Even a solo test asked the idle second client to reset.
+- Plan. Leave one-shot calls as the default. Keep a private pipe per
+  participating container for one suite on request. Never resend an
+  uncertain command. Use the same switch on both arms when timing.
+- Implement. Run with `--reuse-bridge` to opt in. Ten totalHits calls
+  in two interleaved batches per mode took 3,010 ms with fresh processes
+  and 633 ms with reuse, including both cold starts. The median fell
+  from 287 ms to 3.2 ms. Each call still closes its gateway.
+  porchWorn exercised the live option at 28.7 FPS, counted five coal
+  ore and one spare pick, and exposed a separate mining stall. A second
+  instrumentation client only read the same tester1. Tests cover two
+  pipes, Java errors, timeouts, truncated or invalid replies, and scope
+  exit. The runner suite ran 154 tests with one skip.
+
+## 2026-12-16 - Occupied terraces in the warped forest
+
+- Investigate. In dec15-step-campRaw, the two nearest endermen were
+  14 and 15 blocks above the player. The existing search looked at
+  three blocks either side of the player's height. In hillA, it did
+  get up to the forest but started chasing at 137.8 s without a shelter.
+  The server recorded death by enderman at about 165 s of the clip.
+- Plan. Offer Tungsten open observation sites near groups with a sight
+  line. Remember empty patches. Let the player defend against an angry
+  enderman, and require cover before provoking a calm one. Do not count
+  ticks spent intentionally holding position against the next movement.
+- Implement. Clean build fbfc2eb3aaa5 differed from control 94a2598a59b2
+  in five classes. Both observations restored the same raw player.
+  In hillB the first poll saw Y=49, the roof went up at Y=76 and the
+  server save cp1216-2158-t300 contained eight pearls, up from six.
+  The player's enderman kills rose from 31 to 34 and pearl pickups
+  from 16 to 18. Health stayed at 20 with no new damage or deaths in
+  the saved statistics. All 9,601 region entries decoded.
+  At the end, dec15-step-hillB had nine pearls, 37 endermen killed,
+  and 19 pearls collected over the player's history. Starting health
+  was restored after 4.4 HP of damage. The control client saw 20 HP
+  lost while the damage_taken statistic rose by 220 tenths. Use the
+  server total when comparing damage. Field Notes 08 uses no total.
+
+## 2026-12-17 - Thirteen pearls and an exposed descent
+
+- Investigate. The end save of foodA had eleven pearls. Two drops
+  were loaded on the earlier raw save cp1216-2245-t688.
+- Plan. Resume that player and compare the pickup and kill totals at
+  each peak. Check the first change of position during the fight.
+- Implement. The clean gate JAR b66c6b2eb66e ran gateA. The HUD
+  changed from 11 to 12 at 14 s and from 12 to 13 by 65.25 s.
+  death272-1216-2347-t27 and death272-1216-2347-t87 confirm both
+  gains. Player data for the latter shows 20 HP and 15 hunger.
+  Through it the server recorded two pearl pickups, no new enderman
+  kills and no damage. The old pick broke and a new one was crafted.
+  After a hit from cover at 224.5 s, the player left the pillar at
+  242.1 s and alternated between moving to a new site and defending
+  on the ground. Death followed at 263 s. In the next world save
+  the dropped stack of 13 was at (193.2, 71.35, 63.7).
+  dec15-step-gateA confirmed the loss and the recovery. The server
+  recorded one death, 245 tenths of damage, three iron ingots, a new
+  iron pick and three cooked porkchops. Retain the failed verdict.
+  The client measured 22.5 HP lost, so do not equate that to the
+  server total. The same run dropped a wooden pick six times and
+  picked it up five times. Follow up in the mining chamber.
+
 ## 2026-12-17 - A gap with twisting vines
 
 - Investigate. In hillC a walking route ran off the lip of a gap.

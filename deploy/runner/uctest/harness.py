@@ -5,8 +5,11 @@ generic call-by-name executed inside the bot's container (py4j listens on the
 container loopback). This replaces the per-test PY4J_SNIPPET copies (RW-5).
 No host-side dependencies beyond python3 + docker CLI.
 """
+from contextlib import contextmanager
 import json
 import os
+import queue
+import threading
 from . import process as subprocess
 import time
 
@@ -17,10 +20,6 @@ SERVER_CONTAINER = "uctest-server"
 _PY4J_SNIPPET = r"""
 import json, sys
 from py4j.java_gateway import JavaGateway, GatewayParameters
-req = json.loads(sys.argv[1])
-gw = JavaGateway(gateway_parameters=GatewayParameters(
-    address="127.0.0.1", port=req.get("port", 25333), auto_convert=True))
-mc = gw.entry_point
 def conv(v):
     try:
         from py4j.java_collections import JavaMap, JavaList, JavaSet, JavaArray
@@ -31,19 +30,32 @@ def conv(v):
     except Exception:
         pass
     return v
-out = []
-for call in req["calls"]:
+
+def run(req):
+    gw = JavaGateway(gateway_parameters=GatewayParameters(
+        address="127.0.0.1", port=req.get("port", 25333), auto_convert=True))
+    mc = gw.entry_point
     try:
-        r = getattr(mc, call["m"])(*call.get("a", []))
-        if isinstance(r, (bytes, bytearray)):
-            path = call.get("bytes_to", "/tmp/py4j_bytes.bin")
-            open(path, "wb").write(bytes(r))
-            r = {"bytes": len(r), "path": path}
-        out.append({"ok": True, "r": conv(r)})
-    except Exception as e:
-        out.append({"ok": False, "e": str(e)[-400:]})
-print(json.dumps(out, default=str))
-gw.close()
+        out = []
+        for call in req["calls"]:
+            try:
+                r = getattr(mc, call["m"])(*call.get("a", []))
+                if isinstance(r, (bytes, bytearray)):
+                    path = call.get("bytes_to", "/tmp/py4j_bytes.bin")
+                    open(path, "wb").write(bytes(r))
+                    r = {"bytes": len(r), "path": path}
+                out.append({"ok": True, "r": conv(r)})
+            except Exception as e:
+                out.append({"ok": False, "e": str(e)[-400:]})
+        print(json.dumps(out, default=str), flush=True)
+    finally:
+        gw.close()
+
+if len(sys.argv) > 1:
+    run(json.loads(sys.argv[1]))
+else:
+    for line in sys.stdin:
+        run(json.loads(line))
 """
 
 
@@ -53,6 +65,92 @@ def sh(args, timeout=30):
 
 class Py4jError(RuntimeError):
     pass
+
+
+class _Bridge:
+    """One line at a time on a private docker exec pipe. No listening port."""
+
+    def __init__(self, container):
+        self.container = container
+        self.proc = subprocess.Popen(
+            ["docker", "exec", "-i", container, "python3", "-u", "-c", _PY4J_SNIPPET],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            encoding="utf-8", errors="replace")
+        self.replies = queue.Queue()
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
+
+    def _read(self):
+        try:
+            for line in self.proc.stdout:
+                self.replies.put(line)
+        finally:
+            self.replies.put(None)
+
+    def call(self, request, timeout):
+        self.proc.stdin.write(request + "\n")
+        self.proc.stdin.flush()
+        try:
+            line = self.replies.get(timeout=timeout)
+        except queue.Empty:
+            raise Py4jError(f"{self.container}: bridge timed out after {timeout} s") from None
+        if line is None:
+            raise Py4jError(f"{self.container}: bridge closed before replying")
+        try:
+            return json.loads(line)
+        except ValueError:
+            raise Py4jError(f"{self.container}: invalid bridge reply") from None
+
+    def close(self):
+        try:
+            self.proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            self.proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait(timeout=2)
+        self.reader.join(timeout=2)
+        self.proc.stdout.close()
+
+
+# A suite is serial. Container names outlive Bot instances during invalid-run
+# recovery. Discard the pipe after any transport error and never replay a
+# failed batch, which might have already sent a command to the game.
+_pipes = None
+
+
+@contextmanager
+def reuse_bridges(enabled=True):
+    global _pipes
+    if not enabled or _pipes is not None:
+        yield
+        return
+    active = {}
+    _pipes = active
+    try:
+        yield
+    finally:
+        _pipes = None
+        for bridge in active.values():
+            bridge.close()
+
+
+def _bridge_batch(container, request, timeout, count):
+    if container not in _pipes:
+        _pipes[container] = _Bridge(container)
+    try:
+        reply = _pipes[container].call(request, timeout)
+        # A stray JSON line could otherwise shift every subsequent answer
+        # on this pipe by one, including commands that modify the game.
+        if (not isinstance(reply, list) or len(reply) != count
+                or any(not isinstance(item, dict) or type(item.get("ok")) is not bool for item in reply)):
+            raise Py4jError(f"{container}: incomplete bridge reply")
+        return reply
+    except Exception:
+        _pipes.pop(container).close()
+        raise
 
 
 class Py4jClient:
@@ -69,11 +167,16 @@ class Py4jClient:
             "port": self.port,
             "calls": [{"m": c[0], "a": list(c[1:])} for c in calls],
         })
-        r = sh(["docker", "exec", self.container, "python3", "-c", _PY4J_SNIPPET, req],
-               timeout)
-        if r.returncode != 0:
-            raise Py4jError(f"{self.container}: {r.stderr.strip()[-300:]}")
-        out = json.loads(r.stdout.strip().splitlines()[-1])
+        if _pipes is not None:
+            out = _bridge_batch(self.container, req, timeout, len(calls))
+        else:
+            r = sh(["docker", "exec", self.container, "python3", "-c", _PY4J_SNIPPET, req],
+                   timeout)
+            if r.returncode != 0:
+                raise Py4jError(f"{self.container}: {r.stderr.strip()[-300:]}")
+            out = json.loads(r.stdout.strip().splitlines()[-1])
+        if not isinstance(out, list) or len(out) != len(calls):
+            raise Py4jError(f"{self.container}: incomplete batch reply")
         results = []
         for c, item in zip(calls, out):
             if not item.get("ok"):

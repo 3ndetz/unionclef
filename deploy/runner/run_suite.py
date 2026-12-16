@@ -131,7 +131,7 @@ def _jar_fingerprint():
 import uctest.scenario                             # noqa: E402
 from uctest.actors import Bot                       # noqa: E402
 from uctest.arena import ArenaBuilder, STAND_Y      # noqa: E402
-from uctest.harness import Artifacts, Rcon, wait_for  # noqa: E402
+from uctest.harness import Artifacts, Rcon, reuse_bridges, wait_for  # noqa: E402
 from uctest.scenario import Ctx, Scenario, is_flake           # noqa: E402
 from uctest.scenarios_nav import SCENARIOS as NAV   # noqa: E402
 from uctest.scenarios_pvp import SCENARIOS as PVP   # noqa: E402
@@ -312,7 +312,8 @@ def run_scenario(cls, rcons, bot, victim, art_root, record=False):
         # so the recording SHOWS the planned path / trajectories, then the
         # scenario's own pins.
         bot.reset_config()
-        victim.reset_config()
+        if scn.needs_victim:
+            victim.reset_config()
         # DRAWING FOR NOBODY IS COST WITHOUT BENEFIT.
         # Visualisation belongs ON for a recording -- that is what the clip is for -- and it is a
         # pure cost for every other run, so unrecorded runs turn it off.
@@ -719,7 +720,8 @@ def main():
     if not _take_lock():
         return 2
     try:
-        return _main()
+        with reuse_bridges("--reuse-bridge" in sys.argv):
+            return _main()
     finally:
         _release_lock()
 
@@ -752,6 +754,9 @@ def _main():
     ap.add_argument("--no-early-stop", action="store_true",
                     help="always run the full duration (needed for usable clips "
                          "and for movement stats with enough samples)")
+    ap.add_argument("--reuse-bridge", action="store_true",
+                    help="Reuse the in-container Python process for Py4J calls in this invocation. "
+                         "Use the same mode on both sides of any timing comparison.")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--pin", action="append", default=[], metavar="NAME=VALUE",
                     help="pin a tungsten setting for every scenario (applied AFTER the "
