@@ -55,10 +55,12 @@ where the trouble is. So:
 
 5. **⛔ DISK HYGIENE (operator, 2026-09-25: checkpoints filled ~190 GB and took the host disk to 98%).**
    A checkpoint is LIGHT: seed and time (level.dat), the player (position, inventory, health, hunger),
-   stats/advancements/data, the nether when small, and only the 3x3 region files around the bot --
-   the rest regenerates from the seed. ~20-120 MB, never the 2 GB world. The folder is capped at
-   15 GB (`checkpoint.py` drops the oldest periodic ones first after every save; `last`,
-   `nether-fresh`, `nether-raw` and `rung-ender` are protected), and no save happens with under 40 GB free on the disk.
+   stats, advancements and data. Dimensions up to 200 MiB keep their terrain. Larger ones keep
+   3x3 regions around the player and known portals. Other terrain regenerates from the seed.
+   The 15 GB cap drops the oldest periodic saves first. It protects `last`, `nether-fresh`,
+   `nether-raw` and `rung-ender`. Saves require 40 GB of free space. A failed flush or copy
+   leaves the previous checkpoint in place. If the client rejoins during an observation,
+   resume from the last checkpoint taken before the interruption.
    Check `python deploy/runner/checkpoint.py list` (prints folder size and free disk) at the start of a
    session and after long runs; clean up recordings and artifacts you no longer need as well.
 

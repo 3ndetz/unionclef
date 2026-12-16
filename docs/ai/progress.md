@@ -1,5 +1,24 @@
 # Progress
 
+## 2026-12-16 - Keeping a usable checkpoint during a slow flush
+
+- Investigate. Restoring dec15-pre-shelterW regenerated spawn at 96, -32.
+  Its region was absent and the Nether save before it had no Overworld
+  regions at all. The server watchdog fired during the first flush. Its
+  main thread waited on a future while the I/O worker was in pwrite.
+  The old save path removed the prior checkpoint before issuing the flush.
+- Plan. Keep small dimensions together, plus known portal regions in larger
+  worlds. Stage the archive and metadata before replacing a checkpoint.
+  Re-enable saving even when RCON times out.
+- Implement. With the same player and the 60 s watchdog unchanged, the
+  temporary bench override SYNC_CHUNK_WRITES=false and an explicit
+  save-all flush completed a 60 MiB checkpoint in 33.6 s. The player
+  SHA-256 matched. All 9,439 region entries decompressed, including
+  the regenerated spawn area. The deployment default is unchanged.
+  The folder used 4,372 MiB before the new save, below the 15 GiB cap.
+  Runner tests ran 120 cases with one skip, including flush, copy and
+  rename failures, an incomplete archive and rollback of the end save.
+
 ## 2026-12-16 - Detecting a reconnect between survival polls
 
 - Investigate. The shelterR client timed out at 07:37:44 UTC and rejoined

@@ -1,3 +1,8 @@
+import io
+from pathlib import Path
+import tarfile
+import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -44,3 +49,119 @@ class InventoryTests(unittest.TestCase):
 
     def test_empty(self):
         self.assertEqual(self.summary("[]"), {"inventory_stacks": 0, "inventory_ids": []})
+
+
+class TerrainTests(unittest.TestCase):
+    def test_small_overworld_survives_nether_save(self):
+        sizes = dict(region=12, entities=3, poi=4, DIM1=1)
+        sizes["DIM-1"] = 20
+        picks = checkpoint._terrain_files("minecraft:the_nether", (80, 90), {}, sizes)
+        self.assertEqual(set(picks), set(sizes))
+
+    def test_large_world_keeps_player_and_known_portal_regions_once(self):
+        sizes = dict(region=checkpoint.SMALL_DIM_BYTES, entities=1, poi=1)
+        portals = {"OVERWORLD": "-15,54,1024", "NETHER": "87,38,90"}
+        picks = checkpoint._terrain_files("minecraft:the_nether", (80, 90), portals, sizes)
+        self.assertEqual(len(picks), 54)
+        self.assertIn("region/r.-1.2.mca", picks)
+        self.assertIn("DIM-1/entities/r.0.0.mca", picks)
+        self.assertNotIn("region", picks)
+
+    def test_missing_size_and_malformed_portal_keep_nearby_terrain(self):
+        picks = checkpoint._terrain_files("minecraft:overworld", (513, -1), {"NETHER": "bad"}, {})
+        self.assertEqual(len(picks), 27)
+        self.assertIn("poi/r.1.-1.mca", picks)
+
+
+class CheckpointWriteTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.old = self.root / "last"
+        self.old.mkdir()
+        (self.old / "marker").write_text("good")
+        self.commands = []
+        self.failure = None
+        self.include_playerdata = True
+        self.enterContext(patch.object(checkpoint, "ROOT", self.root))
+        self.enterContext(patch.object(checkpoint, "disk_free_gb", return_value=80))
+        self.enterContext(patch.object(checkpoint, "bot_summary", return_value={
+            "Pos": "[1.0d, 70.0d, 0.0d]", "Dimension": '"minecraft:overworld"'}))
+        self.enterContext(patch.object(checkpoint, "rcon", side_effect=self.rcon))
+        self.enterContext(patch.object(checkpoint, "sh", side_effect=self.sh))
+        self.enterContext(patch.object(checkpoint.time, "sleep"))
+
+    def rcon(self, command, *args):
+        self.commands.append(command)
+        if self.failure == "watchdog" and command in ("save-all flush", "save-on"):
+            return ""
+        if command == self.failure:
+            raise TimeoutError("slow server")
+        if command == "save-all flush":
+            return "" if self.failure == "no confirmation" else "Saved the game"
+        return "ok"
+
+    def sh(self, args, *unused, **kwargs):
+        if args[:2] == ["docker", "cp"]:
+            if self.failure == "copy":
+                raise OSError("copy failed")
+            with tarfile.open(args[-1], "w") as archive:
+                level = tarfile.TarInfo("level.dat")
+                level.size = 3
+                archive.addfile(level, io.BytesIO(b"abc"))
+                if self.include_playerdata:
+                    data = tarfile.TarInfo("playerdata")
+                    data.type = tarfile.DIRTYPE
+                    archive.addfile(data)
+        return SimpleNamespace(stdout="")
+
+    def test_failed_flush_and_copy_preserve_last_and_resume_saving(self):
+        for self.failure in ("save-off", "save-all flush", "no confirmation", "copy", "save-on"):
+            with self.subTest(self.failure):
+                self.commands.clear()
+                with self.assertRaises((OSError, RuntimeError)):
+                    checkpoint.save("last")
+                self.assertEqual(self.commands[-1], "save-on")
+                self.assertEqual((self.old / "marker").read_text(), "good")
+                self.assertEqual(list(self.root.iterdir()), [self.old])
+
+    def test_watchdog_preserves_original_flush_error(self):
+        self.failure = "watchdog"
+        with self.assertRaisesRegex(RuntimeError, "confirm the world flush"):
+            checkpoint.save("last")
+        self.assertEqual(self.commands[-1], "save-on")
+        self.assertTrue((self.old / "marker").exists())
+
+    def test_incomplete_archive_cannot_displace_last(self):
+        self.include_playerdata = False
+        with self.assertRaisesRegex(RuntimeError, "missing"):
+            checkpoint.save("last")
+        self.assertTrue((self.old / "marker").is_file())
+
+    def test_install_failure_rolls_back_original(self):
+        rename = Path.rename
+
+        def fail_install(src, dst):
+            if src.name == "new":
+                raise OSError("destination busy")
+            return rename(src, dst)
+        with patch.object(Path, "rename", fail_install):
+            with self.assertRaisesRegex(OSError, "busy"):
+                checkpoint.save("last")
+        self.assertTrue((self.old / "marker").is_file())
+        self.assertEqual(list(self.root.iterdir()), [self.old])
+
+    def test_replacement_publishes_only_complete_snapshot(self):
+        meta = checkpoint.save("last", extra={"portals": {"NETHER": "1,2,3"}})
+        self.assertEqual(meta["portals"], {"NETHER": "1,2,3"})
+        self.assertEqual((self.old / "world" / "level.dat").read_bytes(), b"abc")
+        self.assertTrue((self.old / "meta.json").is_file())
+        self.assertFalse((self.old / "marker").exists())
+        self.assertEqual(list(self.root.iterdir()), [self.old])
+
+    def test_name_must_stay_inside_checkpoint_directory(self):
+        for name in ("..", "../outside", "dir/last", ".previous-last"):
+            with self.assertRaises(ValueError):
+                checkpoint.save(name)
+        self.assertFalse(self.commands)

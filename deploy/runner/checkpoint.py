@@ -4,9 +4,10 @@ A sixty-minute playthrough reaches diamonds at minute thirty and its next wall a
 starting every test from an empty inventory spends thirty minutes to look at ten. A checkpoint is
 LIGHT (2026-09-25; it used to be the whole 2 GB world, and 96 of them filled ~190 GB): the seed and
 time (level.dat), the bot's position, inventory, armour, health and hunger (playerdata), stats,
-advancements and data/, the nether when it is small, and the 3x3 region files around the bot --
-what it dug and built. Everything else regenerates from the seed on restore. 15-120 MB each; the
-folder is capped at BUDGET_GB and no save happens with less than MIN_FREE_GB free.
+advancements and data/. Keep small dimensions together, including the Overworld spawn and the
+return portal. Large dimensions keep the player's 3x3 regions and those around known portals.
+Other terrain regenerates from the seed. The folder is capped at BUDGET_GB and no save happens
+with less than MIN_FREE_GB free.
 
     python deploy/runner/checkpoint.py save NAME [--note "..."]   # freeze the live world as NAME
     python deploy/runner/checkpoint.py restore NAME               # put NAME back and restart the server
@@ -20,7 +21,7 @@ about a minute, the bot keeps playing in memory meanwhile. `restore` kicks the b
 server, replaces /data/world, fixes the ownership (docker cp writes as root, the server runs as
 the `minecraft` user), starts the server and waits for rcon; the caller reconnects the bot.
 """
-import functools, json, os, pathlib, re, shutil, sys, time
+import functools, json, os, pathlib, re, shutil, sys, tempfile, time
 from uctest import process as subprocess
 print = functools.partial(print, flush=True)
 
@@ -95,9 +96,8 @@ def bot_summary():
 # used to be the WHOLE world folder, 2.1 GB, and the periodic series pruned only within one run, so 96
 # of them piled up to about 190 GB and the host disk hit 98%. Now:
 #   * a checkpoint is LIGHT: level.dat (seed, time, spawn), playerdata (position, inventory, health,
-#     hunger), stats, advancements, data/, the whole nether when it is small, and only the 3x3 region
-#     files around the bot in its dimension (what it dug and built). Everything else regenerates from
-#     the seed on restore. A few MB to ~100 MB instead of 2.1 GB.
+#     hunger), stats, advancements, data/, small dimensions and 3x3 regions around the player
+#     and known portals for larger dimensions. Other terrain regenerates from the seed.
 #   * the checkpoints folder is capped at BUDGET_GB; after every save the oldest periodic ones go
 #     first, then the oldest of the rest, never the PROTECTED names.
 #   * no save at all when the disk has less than MIN_FREE_GB free.
@@ -122,7 +122,7 @@ def enforce_budget(keep=()):
     def mtime(d):
         m = d / "meta.json"
         return m.stat().st_mtime if m.exists() else d.stat().st_mtime
-    dirs = [d for d in ROOT.iterdir() if d.is_dir()]
+    dirs = [d for d in ROOT.iterdir() if d.is_dir() and not d.name.startswith((".saving-", ".previous-"))]
     total = sum(_dir_bytes(d) for d in dirs)
     victims = sorted([d for d in dirs if d.name.startswith("cp")], key=mtime) +         sorted([d for d in dirs if not d.name.startswith("cp")], key=mtime)
     for d in victims:
@@ -181,10 +181,71 @@ def save(name, note="", extra=None):
     if free < MIN_FREE_GB:
         print(f"[checkpoint] NOT saving {name}: only {free:.0f} GB free on the disk (< {MIN_FREE_GB})")
         return {}
+    if (not name or name in (".", "..") or name.startswith((".saving-", ".previous-"))
+            or pathlib.Path(name).name != name):
+        raise ValueError(f"expected a checkpoint name, got {name!r}")
+    ROOT.mkdir(parents=True, exist_ok=True)
     dst = ROOT / name
-    if dst.exists():
-        shutil.rmtree(dst)
-    (dst / "world").mkdir(parents=True)
+    backup = ROOT / (".previous-" + name)
+    if backup.exists():
+        raise FileExistsError(f"previous checkpoint needs recovery at {backup}")
+    # A slow flush or a failed copy must leave the previous playable save
+    # intact. Keep the replacement on the same filesystem for the rename.
+    with tempfile.TemporaryDirectory(dir=ROOT, prefix=".saving-") as tmp:
+        staged = pathlib.Path(tmp) / "new"
+        (staged / "world").mkdir(parents=True)
+        meta = _write_snapshot(staged, name, note, extra)
+        replacing = dst.exists()
+        if replacing:
+            dst.rename(backup)
+        try:
+            staged.rename(dst)
+        except OSError:
+            if replacing:
+                backup.rename(dst)
+            raise
+        if replacing:
+            shutil.rmtree(backup)
+    print(f"[checkpoint] saved {name}: {meta['world_bytes'] // (1 << 20)} MB in {meta['copy_seconds']} s; "
+          f"bot: {meta['bot'].get('Pos', '(offline)')} hp={meta['bot'].get('Health', '?')} "
+          f"stacks={meta['bot'].get('inventory_stacks', '?')}")
+    enforce_budget(keep=(name,))
+    return meta
+
+
+REGION_DIRS = ("region", "entities", "poi")
+DIM_DIRS = {"minecraft:overworld": "", "minecraft:the_nether": "DIM-1/", "minecraft:the_end": "DIM1/"}
+
+
+def _terrain_files(dim, xz, portals, sizes):
+    """Keep routes back through a portal even when saving in the other dimension."""
+    picks = set()
+    for prefix in DIM_DIRS.values():
+        parts = [prefix.rstrip("/")] if prefix else REGION_DIRS
+        if all(part in sizes for part in parts) and sum(sizes[part] for part in parts) <= SMALL_DIM_BYTES:
+            picks.update(parts)
+
+    def nearby(prefix, x, z):
+        if prefix.rstrip("/") in picks or prefix + "region" in picks:
+            return
+        rx, rz = int(x // 512), int(z // 512)
+        for sub in REGION_DIRS:
+            for dx in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    picks.add(f"{prefix}{sub}/r.{rx + dx}.{rz + dz}.mca")
+
+    if xz is not None:
+        nearby(DIM_DIRS.get(dim, ""), *xz)
+    for key, prefix in (("OVERWORLD", ""), ("NETHER", "DIM-1/")):
+        try:
+            x, _, z = map(int, str(portals.get(key, "")).split(","))
+        except ValueError:
+            continue
+        nearby(prefix, x, z)
+    return sorted(picks)
+
+
+def _write_snapshot(dst, name, note, extra):
     t0 = time.time()
     meta = {"name": name, "note": note, "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             "seed": rcon("seed").replace("Seed: ", "").strip("[]"),
@@ -197,45 +258,51 @@ def save(name, note="", extra=None):
         dim, xz = _pos_from_playerdata()
         meta["bot_offline_pos"] = [dim, xz]
     print(f"[checkpoint] saving {name} (light): dim={dim or '?'} pos={xz}")
-    rcon("save-off")
-    rcon("save-all flush", 120)
-    time.sleep(2)
     W = WORLD_IN_CONTAINER
     picks = ["level.dat", "playerdata", "stats", "advancements", "data"]
     try:
-        # whole small dimensions (the nether is tens of MB; the end is empty until reached)
-        for d in ("DIM-1", "DIM1"):
-            r = sh(["docker", "exec", SERVER, "sh", "-c", f"du -sb {W}/{d} 2>/dev/null | cut -f1"], 60)
-            if r.stdout.strip().isdigit() and int(r.stdout.strip()) <= SMALL_DIM_BYTES:
-                picks.append(d)
-        # the 3x3 regions around the bot in its dimension, for what it dug and built
-        if xz is not None:
-            base = {"minecraft:the_nether": "DIM-1", "minecraft:the_end": "DIM1"}.get(dim, "")
-            if base == "" or base not in picks:
-                rx, rz = int(xz[0] // 512), int(xz[1] // 512)
-                for sub in ("region", "entities", "poi"):
-                    for dx in (-1, 0, 1):
-                        for dz in (-1, 0, 1):
-                            picks.append(f"{base + '/' if base else ''}{sub}/r.{rx + dx}.{rz + dz}.mca")
+        # A timed-out RCON request may already have disabled autosaving.
+        if not rcon("save-off"):
+            raise RuntimeError("server did not acknowledge save-off")
+        if "Saved the game" not in rcon("save-all flush", 120):
+            raise RuntimeError("server did not confirm the world flush")
+        time.sleep(2)
+        # One size query for all dimensions. The old Nether-only snapshot
+        # lost the entire Overworld, including the other end of the portal.
+        usage = sh(["docker", "exec", SERVER, "sh", "-c",
+                    f"cd {W} && du -sb region entities poi DIM-1 DIM1 2>/dev/null"], 60)
+        sizes = {}
+        for line in usage.stdout.splitlines():
+            fields = line.split()
+            if len(fields) == 2 and fields[0].isdigit():
+                sizes[fields[1]] = int(fields[0])
+        picks.extend(_terrain_files(dim, xz, meta.get("portals") or {}, sizes))
         listing = " ".join(picks)
         sh(["docker", "exec", SERVER, "sh", "-c",
             f"cd {W} && tar cf /tmp/cp.tar $(for p in {listing}; do [ -e $p ] && echo $p; done)"], 600, check=True)
         sh(["docker", "cp", f"{SERVER}:/tmp/cp.tar", str(dst / "cp.tar")], 600, check=True)
         sh(["docker", "exec", SERVER, "rm", "-f", "/tmp/cp.tar"], 60)
     finally:
-        rcon("save-on")
+        # Keep the original failure visible if the server vanished during
+        # the flush and also cannot acknowledge the recovery command.
+        previous_error = sys.exc_info()[1]
+        try:
+            if not rcon("save-on"):
+                raise RuntimeError("server did not acknowledge save-on after the snapshot")
+        except Exception as error:
+            if previous_error is None:
+                raise
+            print(f"[checkpoint] could not restore autosaving: {error}")
     import tarfile
     with tarfile.open(dst / "cp.tar") as tf:
-        tf.extractall(dst / "world")
+        tf.extractall(dst / "world", filter="data")
+    if not (dst / "world" / "level.dat").is_file() or not (dst / "world" / "playerdata").is_dir():
+        raise RuntimeError("checkpoint is missing level.dat or playerdata")
     (dst / "cp.tar").unlink()
     size = _dir_bytes(dst / "world")
     meta["world_bytes"] = size
     meta["copy_seconds"] = round(time.time() - t0, 1)
     (dst / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f"[checkpoint] saved {name}: {size // (1 << 20)} MB in {meta['copy_seconds']} s; "
-          f"bot: {meta['bot'].get('Pos', '(offline)')} hp={meta['bot'].get('Health', '?')} "
-          f"stacks={meta['bot'].get('inventory_stacks', '?')}")
-    enforce_budget(keep=(name,))
     return meta
 
 
