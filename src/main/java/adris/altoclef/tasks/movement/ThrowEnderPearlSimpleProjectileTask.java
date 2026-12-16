@@ -11,6 +11,7 @@ import kaptainwutax.tungsten.path.movements.Input;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.projectile.thrown.EnderPearlEntity;
 import net.minecraft.item.Items;
+import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 
@@ -31,12 +32,13 @@ public class ThrowEnderPearlSimpleProjectileTask extends Task {
         return distSq > 5 * 5 && distSq < 100 * 100;
     }
 
-    private static boolean cleanThrow(AltoClef mod, float yaw, float pitch) {
-        Rotation rotation = new Rotation(yaw, -1 * pitch);
-        float range = 3f;
-        Vec3d delta = LookHelper.toVec3d(rotation).multiply(range);
-        Vec3d start = LookHelper.getCameraPos(mod);
-        return LookHelper.cleanLineOfSight(start.add(delta), range);
+    private static boolean cleanThrow(AltoClef mod, Vec3d start, BlockPos target, float yaw, float pitch) {
+        // Check the low arc only as far as the intended impact. A wall
+        // behind a near target must not turn a short throw into a lob.
+        double range = Math.min(3, start.distanceTo(Vec3d.ofCenter(target)));
+        Vec3d delta = LookHelper.toVec3d(new Rotation(yaw, -pitch)).multiply(range);
+        var hit = LookHelper.raycast(mod.getPlayer(), start, start.add(delta), range);
+        return hit.getType() == HitResult.Type.MISS || hit.getBlockPos().equals(target);
     }
 
     private static Rotation calculateThrowLook(AltoClef mod, BlockPos end) {
@@ -47,7 +49,7 @@ public class ThrowEnderPearlSimpleProjectileTask extends Task {
         float yaw = LookHelper.getLookRotation(mod, end).getYaw();
         double flatDistance = WorldHelper.distanceXZ(start, endCenter);
         double[] pitches = ProjectileHelper.calculateAnglesForSimpleProjectileMotion(start.y - endCenter.y, flatDistance, speed, gravity);
-        double pitch = cleanThrow(mod, yaw, (float) pitches[0]) ? pitches[0] : pitches[1];
+        double pitch = cleanThrow(mod, start, end, yaw, (float) pitches[0]) ? pitches[0] : pitches[1];
         return new Rotation(yaw, -1 * (float) pitch);
     }
 

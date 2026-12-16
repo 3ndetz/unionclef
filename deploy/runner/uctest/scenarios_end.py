@@ -141,38 +141,121 @@ class EndWalk(EndCourse):
     id = "end_walk"
 
 
+def _held(ctx, item):
+    from .survival import objective_counts
+    ok, snapshot = ctx.bot.py.try_call("getInventoryFull")
+    counts = objective_counts(snapshot) if ok else None
+    return None if counts is None else counts.get(item, 0)
+
+
+class EndShipWings(EndCourse):
+    """Get wings from a treasure frame. A nearer display also holds wings."""
+
+    id = "end_ship_wings"
+    duration = 120
+    target = "uc_ship_wings"
+    display = "uc_display_wings"
+
+    @staticmethod
+    def wings(ctx):
+        return _held(ctx, "elytra")
+
+    @staticmethod
+    def frame(ctx, tag):
+        # Distinguish an intact empty frame from a broken one or failed read.
+        selector = f"@e[type=minecraft:item_frame,tag={tag},limit=1]"
+        text = ctx.rcon.cmd(f"execute in {END} run data get entity {selector}", allow_reject=True)
+        if not text or tag not in text or "entity data" not in text:
+            return None
+        return "minecraft:elytra" in text
+
+    def drive_start(self, ctx):
+        r = ctx.rcon
+        name = ctx.bot.name
+        r.cmd(f"clear {name}", allow_reject=True)
+        sx, sy, sz = self.START
+        r.cmd(f"execute in {END} run tp {name} {sx} {sy} {sz} -90 0")
+        time.sleep(3)
+        ctx.geo["dim_at_start"] = self._dimension(ctx)
+        if str(ctx.geo["dim_at_start"]).lower() not in ("end", "the_end", END):
+            raise RuntimeError("End ship fixture is outside the End")
+        y = END_Y + 2
+        for tag, x, z in ((self.display, 4, 2), (self.target, 18, 0)):
+            r.cmd(f"execute in {END} run kill @e[type=item_frame,tag={tag}]", allow_reject=True)
+            r.cmd(f"execute in {END} run setblock {x+1} {y} {z} purpur_block")
+            if tag == self.target:
+                for dz in (-1, 1):
+                    r.cmd(f"execute in {END} run setblock {x} {y-1} {z+dz} chest")
+            nbt = ('{Facing:4b,block_pos:[I;%d,%d,%d],Tags:["%s"],'
+                   'Item:{id:"minecraft:elytra",count:1},ItemDropChance:1.0f}' % (x, y, z, tag))
+            r.cmd(f"execute in {END} run summon item_frame {x+.5} {y+.5} {z+.5} {nbt}")
+        time.sleep(1)
+        ctx.geo["start_wings"] = self.wings(ctx)
+        ctx.geo["frames_ready"] = (self.frame(ctx, self.target) is True
+                                   and self.frame(ctx, self.display) is True)
+        if ctx.geo["start_wings"] != 0 or not ctx.geo["frames_ready"]:
+            raise RuntimeError("End ship fixture did not start with two full frames and an empty inventory")
+        ctx.bot.cmd("@get elytra")
+
+    def drive_tick(self, ctx, elapsed):
+        if self.wings(ctx) == 1 and ctx.geo.get("reached_at") is None:
+            ctx.geo["reached_at"] = elapsed
+
+    def judge(self, ctx):
+        dim = str(ctx.geo.get("dim_at_start")).lower()
+        target, display = ctx.geo.get("end_frames", (None, None))
+        wings = ctx.geo.get("end_wings")
+        yield Criterion("in the End", dim in ("end", "the_end", END), f"dimension={dim}")
+        yield Criterion("wings in inventory", ctx.geo.get("start_wings") == 0 and wings == 1,
+                        f"elytra={wings} at={ctx.geo.get('reached_at')}")
+        yield Criterion("only the ship frame emptied", ctx.geo.get("frames_ready") is True
+                        and target is False and display is True, f"ship={target} display={display}")
+
+    def drive_stop(self, ctx):
+        try:
+            ctx.geo["end_frames"] = self.frame(ctx, self.target), self.frame(ctx, self.display)
+            ctx.geo["end_wings"] = self.wings(ctx)
+            self.clear_frames(ctx)
+        finally:
+            super().drive_stop(ctx)
+
+    def cleanup(self, ctx):
+        try:
+            self.clear_frames(ctx)
+        finally:
+            super().cleanup(ctx)
+
+    def clear_frames(self, ctx):
+        for tag in (self.target, self.display):
+            ctx.rcon.cmd(f"execute in {END} run kill @e[type=item_frame,tag={tag}]", allow_reject=True)
+
+
 class EndGateway(EndCourse):
-    """Does the bot actually WALK to an end gateway? GetToOuterEndIslandsTask says it does.
+    """Measure the approach on a solid floor at the level of the opening."""
 
-    This course exists to settle that, because the task drives with
-    `getCustomGoalProcess().setGoal(goal)` + `.path()` — the LEGACY engine, the same one that had
-    InteractWithBlockTask standing still for five minutes while announcing it was on its way. If
-    the legacy engine does not move the body, this task has never reached a gateway and the End
-    leg of the playthrough is dead on the ground.
-
-    Reachable because `@test outer` runs it directly (Playground -> runUserTask).
-
-    Its preconditions, read out of the task rather than guessed, and all supplied below:
-      - a block scanner hit on END_GATEWAY
-      - an ender pearl in the pack        (else it goes shopping for one)
-      - building materials >= |dx|+|dy|+|dz| - 3   (else it goes mining)
-
-    The platform sits at y=74 ON PURPOSE. makeGoal ANDs the eight cells beside the gateway with
-    `GoalYLevel(74)`, a hardcoded real-End height — put the gateway anywhere else and the goal can
-    never be satisfied, so the course would measure an impossible condition instead of the bot.
-    """
     id = "end_gateway"
     duration = 150
     GATE_X = 26
+    GATE_Y = 75
+    FEET_Y = 75
+    LANDING = (840, 90, 8)
 
     def build(self, arena, ctx):
         r = ctx.rcon
-        r.cmd(f"execute in {END} run forceload add -3 -3 4 4")
-        for y in range(73, 82):
-            r.cmd(f"execute in {END} run fill -6 {y} -6 {self.GATE_X + 6} {y} 6 air")
-        r.cmd(f"execute in {END} run fill -4 74 -4 {self.GATE_X + 4} 74 4 end_stone")
-        r.cmd(f"execute in {END} run setblock {self.GATE_X} 75 0 minecraft:end_gateway")
-        goal = (self.GATE_X, 75, 0)
+        r.cmd(f"execute in {END} run forceload add -6 -6 {self.GATE_X + 6} 6")
+        r.cmd(f"execute in {END} run forceload add 832 0 847 15")
+        # Give the portal a repeatable, loaded exit instead of generating an
+        # island in a time-limited test. No teleports are issued after start.
+        r.cmd(f"execute in {END} run fill 833 89 1 846 96 14 air")
+        r.cmd(f"execute in {END} run fill 833 89 1 846 89 14 end_stone")
+        x, y = self.GATE_X, self.GATE_Y
+        floor = self.FEET_Y - 1
+        r.cmd(f"execute in {END} run fill -6 73 -6 {x + 6} 82 6 air")
+        r.cmd(f"execute in {END} run fill -4 {floor} -4 {x + 4} {floor} 4 end_stone")
+        ex, ey, ez = self.LANDING
+        nbt = "{exit_portal:[I;%d,%d,%d],ExactTeleport:1b}" % (ex, ey, ez)
+        r.cmd(f"execute in {END} run setblock {x} {y} 0 minecraft:end_gateway{nbt}")
+        goal = (x, y, 0)
         ctx.geo["goal"] = goal
         ctx.geo["fps"] = []
         arena.floor(-3, -3, 6, 3, "stone")
@@ -197,28 +280,83 @@ class EndGateway(EndCourse):
         r.cmd("gamerule keepInventory true", allow_reject=True)
         r.cmd(f"effect give {name} minecraft:resistance 999 4 true", allow_reject=True)
         r.cmd(f"clear {name}", allow_reject=True)
-        # Exactly the preconditions the task checks, so the run measures the WALK and not a
-        # shopping trip. 64 cobble covers the ~26-block Manhattan gap it asks for.
         r.cmd(f"give {name} minecraft:ender_pearl 1", allow_reject=True)
         r.cmd(f"give {name} minecraft:cobblestone 64", allow_reject=True)
-        r.cmd(f"execute in {END} run tp {name} 0.5 75 0.5 -90 0")
+        r.cmd(f"execute in {END} run tp {name} 0.5 {self.FEET_Y} 0.5 -90 0")
         time.sleep(3)
         ctx.geo["dim_at_start"] = self._dimension(ctx)
+        ctx.geo["start_pos"] = ctx.bot.pos()
+        ctx.geo["start_pearls"] = _held(ctx, "ender_pearl")
+        if not self.ready(ctx):
+            raise RuntimeError("End gateway requires one pearl at the marked start in the End")
         ctx.bot.cmd("@test outer")
+
+    def ready(self, ctx):
+        pos = ctx.geo.get("start_pos")
+        return (str(ctx.geo.get("dim_at_start")).lower() in ("end", "the_end", END)
+                and ctx.geo.get("start_pearls") == 1 and pos is not None
+                and abs(pos[0] - 0.5) < 1 and abs(pos[2] - 0.5) < 1
+                and abs(pos[1] - self.FEET_Y) < 0.5)
 
     def judge(self, ctx):
         d = self._dist_to_goal(ctx)
         dim = ctx.geo.get("dim_at_start")
         yield Criterion("bot is IN the End", dim is not None and "end" in str(dim).lower(),
                         f"dimension={dim}")
-        # The rung is CLOSING THE DISTANCE, not touching the gateway: the task's own arrival test
-        # is the eight cells beside it, and stepping into a gateway teleports you away.
         best = ctx.geo.get("min_dist")
         yield Criterion("walked to within 4 blocks of the gateway",
                         best is not None and best < 4.0,
                         f"closest={None if best is None else round(best, 1)} "
                         f"final={None if d is None else round(d, 1)} start={self.GATE_X}")
         yield Criterion("no self-fall", ctx.self_falls == 0, f"self_falls={ctx.self_falls}")
+
+
+class EndGatewayTransit(EndGateway):
+    """Pass through a framed gateway from the walkway and land at the configured exit."""
+
+    id = "end_gateway_transit"
+    duration = 90
+    GATE_Y = 79
+    FEET_Y = 78
+
+    def build(self, arena, ctx):
+        goal = super().build(arena, ctx)
+        x, y, _ = goal
+        # EndGatewayFeature builds a cross above and below the one-block aperture.
+        for sign in (-1, 1):
+            for dx, dy, dz in ((0, 2, 0), (0, 1, 0), (1, 1, 0), (-1, 1, 0), (0, 1, 1), (0, 1, -1)):
+                ctx.rcon.cmd(f"execute in {END} run setblock {x + dx} {y + sign * dy} {dz} bedrock")
+        return goal
+
+    def landed(self, pos):
+        x, y, z = self.LANDING
+        return (pos is not None and abs(pos[0] - x - 0.5) < 2
+                and abs(pos[2] - z - 0.5) < 2 and abs(pos[1] - y) < 0.25)
+
+    def drive_tick(self, ctx, elapsed):
+        pos = ctx.samples[-1].get("bot") if ctx.samples else None
+        if self.landed(pos) and ctx.geo.get("reached_at") is None:
+            ctx.geo["reached_at"] = elapsed
+
+    def drive_stop(self, ctx):
+        try:
+            ctx.geo["end_pos"] = ctx.bot.pos()
+            ctx.geo["end_pearls"] = _held(ctx, "ender_pearl")
+            ctx.geo["end_dim"] = self._dimension(ctx)
+        finally:
+            super().drive_stop(ctx)
+
+    def judge(self, ctx):
+        end = ctx.geo.get("end_pos")
+        yield Criterion("started at the entrance in the End with one pearl", self.ready(ctx),
+                        f"start={ctx.geo.get('start_pos')} pearls={ctx.geo.get('start_pearls')}")
+        yield Criterion("one pearl spent", ctx.geo.get("end_pearls") == 0,
+                        f"left={ctx.geo.get('end_pearls')}")
+        yield Criterion("landed on the outer pad in the End", self.landed(end)
+                        and str(ctx.geo.get("end_dim")).lower() in ("end", "the_end", END)
+                        and ctx.geo.get("reached_at") is not None,
+                        f"end={end} at={ctx.geo.get('reached_at')}")
+        yield Criterion("no death", ctx.deaths() == 0, f"deaths={ctx.deaths()}")
 
 
 class EndDragon(EndCourse):
@@ -357,4 +495,4 @@ class EndDragon(EndCourse):
         yield Criterion("bot survived", ctx.deaths() == 0, f"deaths={ctx.deaths()}", gate=False)
 
 
-SCENARIOS = [EndWalk, EndGateway, EndDragon]
+SCENARIOS = [EndWalk, EndGateway, EndGatewayTransit, EndShipWings, EndDragon]

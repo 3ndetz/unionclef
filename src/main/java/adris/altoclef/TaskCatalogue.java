@@ -107,6 +107,7 @@ public class TaskCatalogue {
             mob("bone", Items.BONE, SkeletonEntity.class);
             mob("gunpowder", Items.GUNPOWDER, CreeperEntity.class);
             simple("ender_pearl", Items.ENDER_PEARL, KillEndermanTask::new);
+            simple("elytra", Items.ELYTRA, CollectElytraTask::new);
             mob("spider_eye", Items.SPIDER_EYE, SpiderEntity.class);
             mob("leather", Items.LEATHER, CowEntity.class);
             mob("feather", Items.FEATHER, ChickenEntity.class);

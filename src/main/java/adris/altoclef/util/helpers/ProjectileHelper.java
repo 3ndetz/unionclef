@@ -95,8 +95,8 @@ public class ProjectileHelper {
     }
 
     public static Vec3d getThrowOrigin(Entity entity) {
-        // Minecraft Magic Number
-        return entity.getPos().subtract(0, 0.1, 0);
+        // ThrownItemEntity constructs the projectile at getEyeY() - 0.1.
+        return entity.getEyePos().subtract(0, 0.1, 0);
     }
 
     // Unable to figure out how to extract multiple roots, this is too complicated for engineering major like me.
