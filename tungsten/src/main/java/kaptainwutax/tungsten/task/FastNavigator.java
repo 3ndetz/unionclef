@@ -1376,7 +1376,7 @@ public final class FastNavigator {
                 // fallback is not an edge path -- it is the main one, and it was routing bridges
                 // to the one component that cannot build them.
                 boolean tookIt =
-                        kaptainwutax.tungsten.path.movements.MovementQueue.start(leg) > 0;
+                        kaptainwutax.tungsten.path.movements.MovementQueue.startBuild(leg, nextLegSupports) > 0;
                 queued = tookIt;
                 if (tookIt || !kaptainwutax.tungsten.TungstenConfig.get()
                         .navBridgeSurvivesQueueRefusal) {
@@ -1445,6 +1445,7 @@ public final class FastNavigator {
      * exclusive with {@link #nextLegBridge}: one owner per leg.
      */
     private static volatile boolean nextLegMovement = false;
+    private static volatile java.util.Set<Long> nextLegSupports = java.util.Set.of();
     // ⛔ REMOVED 2026-09-05: this used to also carry `nextPhysicsIsBridge`/`pendingIsBridge`, a
     // write-only pair -- `pendingIsBridge` was assigned from `nextPhysicsIsBridge` in exactly one
     // place and never read anywhere in the codebase, and `nextPhysicsIsBridge` itself was only
@@ -1982,6 +1983,14 @@ public final class FastNavigator {
                 var w = res.path.get(i);
                 if (w.toPlace != null && !w.toPlace.isEmpty()) { builds = true; break; }
             }
+            java.util.Set<Long> supports = new java.util.HashSet<>();
+            if (movementLeg) {
+                for (int i = 1; i < Math.min(res.path.size(), cells.size()); i++) {
+                    var placed = res.path.get(i).toPlace;
+                    if (placed != null) for (BlockPos pos : placed) supports.add(pos.asLong());
+                }
+            }
+            nextLegSupports = java.util.Set.copyOf(supports);
             nextLegMovement = movementLeg;
             // BridgeTask only gets a look-in when the MovementQueue did not take the leg;
             // the two must never both be armed (two owners of the keys is pitfall P1).

@@ -581,6 +581,17 @@ public class BlockPathWalker {
         // waypoint beyond it whose floor is NOT slime.
         bfsTicks++;
         if (kaptainwutax.tungsten.task.SlimeBounceTask.isActive()) return;
+        // PathExecutor.java:115-124 resynchronises a route when the player
+        // is ahead. MovementAscend.java:170 accepts feet at the destination.
+        // On shelterL the queue landed on the final stand while the walker
+        // still had the lower stair queued. It walked back down twice and
+        // fell 28 blocks. Keep normal final centring and build handoffs.
+        int last = path.size() - 1;
+        if (waypointIdx < last && player.isOnGround()
+                && path.get(last).equals(player.getBlockPos())
+                && kaptainwutax.tungsten.helpers.PlayerFit.standable(player.getEntityWorld(), path.get(last))) {
+            waypointIdx = last;
+        }
         // TRIGGER ON THE PLAN, NOT ON THE INSTANT. The first version of this asked whether we
         // were STANDING on slime, and it never once fired: on a bouncing pad the bot is
         // airborne almost every tick, so that window barely exists (measured — zero crossings
@@ -838,7 +849,12 @@ public class BlockPathWalker {
         // and this file's own history has more than one "obviously right" fix here that wasn't.
         boolean nearZeroDist = TungstenConfig.get().walkerFacingBypassNearZeroDist
                 && dist < NEAR_ZERO_DIST;
-        boolean move = facing || !onGround || climbing || nearZeroDist;
+        // MovementAscend.java:200-221 waits for alignment. The step-up
+        // exception is for an undefined bearing directly above the stand.
+        // A full block away, bypassing it drove the player backwards off
+        // the lower stair while turning through 180 degrees in shelterL.
+        boolean alignedForStep = facing || (climbing && dist < NEAR_ZERO_DIST);
+        boolean move = alignedForStep || !onGround || nearZeroDist;
         // Do not keep adding speed once we are directly over the landing, or the arc carries
         // us past it. Known limit: on a bounce CHAIN this also throttles above every
         // intermediate hop and the bot bleeds speed, which is why the far ledge is still out
@@ -968,7 +984,7 @@ public class BlockPathWalker {
         // drop is meant here: a gap whose far side sits a block lower still has to be
         // jumped, so the line is drawn at two blocks, not at any descent at all.
         boolean droppingTo = wp.getY() < player.getBlockPos().getY() - 2;
-        boolean canJump = (facing || climbing) && TungstenConfig.get().followJumpingEnabled
+        boolean canJump = alignedForStep && TungstenConfig.get().followJumpingEnabled
                 && onGround && !droppingTo && !intoHole
                 && (needJumpUp || (move && overshootSafe && SafetySystem.isJumpLandingSafe(
                         playerPos, player.getVelocity(), player.getEntityWorld())));

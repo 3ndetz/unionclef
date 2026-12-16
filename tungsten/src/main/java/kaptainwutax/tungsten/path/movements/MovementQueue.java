@@ -178,7 +178,24 @@ public final class MovementQueue {
         for (int i = index; i < Math.min(movements.size(), index + 4); i++) {
             var d = movements.get(i).getDest();
             net.minecraft.util.math.Vec3d next = new net.minecraft.util.math.Vec3d(d.getX() + 0.5, d.getY(), d.getZ() + 0.5);
-            if (kaptainwutax.tungsten.path.RouteHazards.segmentLethal(w, prev, next)) return true;
+            if (kaptainwutax.tungsten.path.RouteHazards.segmentLethal(w, prev, next)) {
+                // MovementTraverse.java:330-350,365-369 builds before stepping.
+                // Stop lookahead at the unfinished floor. Recheck it every tick
+                // and resume ordinary hazard checks as soon as the block exists.
+                // ascAudit rejected this run forever after two of six placements.
+                if (movements.get(i) instanceof MovementTraverse traverse
+                        && traverse.plannedBridge && w.getBlockState(d.below()).isAir()
+                        && !kaptainwutax.tungsten.path.RouteHazards.hazard(w, d)
+                        && !kaptainwutax.tungsten.path.RouteHazards.hazard(w, d.above())
+                        && kaptainwutax.tungsten.path.PlaceRules.canPlace(w, d.below())) {
+                    if (i > index) return false;
+                    var src = traverse.getSrc();
+                    BlockPos feet = player.getBlockPos();
+                    return !(feet.equals(src) || feet.equals(d))
+                            || !kaptainwutax.tungsten.helpers.RealPlacement.canPlaceAgainst(w, src.below());
+                }
+                return true;
+            }
             prev = next;
         }
         return false;
@@ -654,6 +671,15 @@ public final class MovementQueue {
      * global switch and becomes the caller's choice.
      */
     public static synchronized int start(List<BlockPos> cells, boolean wholeRoute) {
+        return start(cells, wholeRoute, java.util.Set.of());
+    }
+
+    /** Only FastPlanner build legs carry explicit floor placements, keyed by BlockPos.asLong(). */
+    public static synchronized int startBuild(List<BlockPos> cells, java.util.Set<Long> supports) {
+        return start(cells, kaptainwutax.tungsten.TungstenConfig.get().queueWholeRoute, supports);
+    }
+
+    private static int start(List<BlockPos> cells, boolean wholeRoute, java.util.Set<Long> supports) {
         // ⛔ A ROUTE THAT REPEATS A CELL IS MALFORMED, WHOEVER BUILT IT. Every edge here gets a
         // movement class and an edge from a cell to itself has none, so the chain was truncated
         // on it and every step after it handed back. Measured on a reproduction of the navigation
@@ -866,7 +892,7 @@ public final class MovementQueue {
             } else if (isFallEdge(from, to)) {
                 movements.add(new MovementFall(from, to));
             } else if (isTraverseEdge(from, to)) {
-                movements.add(new MovementTraverse(from, to));
+                movements.add(new MovementTraverse(from, to, supports.contains(to.below().asLong())));
             } else if (kaptainwutax.tungsten.TungstenConfig.get().queueParkour
                     && isParkourEdge(world, from, to)) {
                 qParkour++;

@@ -777,6 +777,21 @@ class NavLavaBridge(NavLava):
                         f"paved={paved} remaining={state['blocks']}")
 
 
+class NavLavaAscent(NavLava):
+    """Turn around on a single step and climb without walking off the back."""
+    id = "nav_lava_ascent"
+    start_y = STAND_Y + 5
+    settings = {"navUsesQueue": "false"}
+
+    def course(self, arena, ctx):
+        # The shared spawn faces east. The first step is west, as in shelterL
+        # where the walker turned through 180 degrees to climb a narrow stair.
+        arena._fill(-13, FLOOR_Y, -4, 6, FLOOR_Y, 4, "lava")
+        arena._fill(0, self.start_y - 1, 0, 0, self.start_y - 1, 0, "netherrack")
+        arena._fill(-12, self.start_y, 0, -1, self.start_y, 0, "netherrack")
+        return (-10, self.start_y + 1, 0)
+
+
 class NavPowder(NavCourse):
     """A POWDER SNOW PATCH ACROSS THE CORRIDOR, WITH A CLEAN WALKWAY PAST IT (2026-09-24).
 
@@ -885,4 +900,4 @@ class NavTunnel(NavCourse):
 
 SCENARIOS = [NavFlat, NavStaircase, NavSteep, NavGaps, NavDescend, NavCliff,
              NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavBridge, NavHazard,
-             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBridge, NavPowder, NavPowderPit, NavTunnel]
+             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBridge, NavLavaAscent, NavPowder, NavPowderPit, NavTunnel]

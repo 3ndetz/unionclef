@@ -152,9 +152,16 @@ public class MovementTraverse extends Movement {
      */
     private boolean wasTheBridgeBlockAlwaysThere = true;
 
+    final boolean plannedBridge;
+
     public MovementTraverse(BetterBlockPos from, BetterBlockPos to) {
+        this(from, to, false);
+    }
+
+    MovementTraverse(BetterBlockPos from, BetterBlockPos to, boolean plannedBridge) {
         // BetterBlockPos.above()/below() are tungsten's names for baritone's up()/down().
         super(from, to, new BetterBlockPos[]{to.above(), to}, to.below());
+        this.plannedBridge = plannedBridge;
     }
 
     @Override

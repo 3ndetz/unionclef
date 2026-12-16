@@ -1,5 +1,25 @@
 # Progress
 
+## 2026-12-16 - Stair arrival and planned bridge supports
+
+- Investigate. shelterL reached the final stair at (152,59,116) but
+  turned back to the lower waypoint twice, walked over the edge during
+  a turn and died. The reversed stair arena also passed on control.
+  After correcting arrival and alignment, nav_lava_bridge stalled
+  twice with two cells paved. The queued four-step build rejected its
+  own future floor because the world still showed lava below.
+- Plan. Accept the final stand when already supported on it. Wait for
+  alignment except at near-zero bearing. Pass explicit planned supports
+  to the build queue and check them again as each step becomes current.
+- Implement. The recorded crossing took 14.7 s at 27.2 FPS. The queue
+  accepted the four remaining steps at 00:18:15 UTC and completed
+  them at 00:18:18. Six server-verified supports, no lava or damage.
+  All six courses passed including the ordinary bridge, reverse ascent,
+  bend, lava and sealed step. Runner tests passed with one skip in 104.
+  Raw dec15-step-shelterJ replay shelterM survived 374 s at 14 FPS
+  with no new pearls, ending on a pillar at (175,38,80). The nearest
+  enderman in the end save was 9.7 blocks away behind warped wart.
+
 ## 2026-12-16 - Backplacing from an isolated pillar
 
 - Investigate. Raw dec15-step-shelterJ replay shelterK fell off the
