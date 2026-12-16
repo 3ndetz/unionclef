@@ -1,5 +1,29 @@
 # Progress
 
+## 2026-12-16 - Shelter sight lines and suspended cover
+
+- Investigate. On dec15-step-shelterM the closest pillar was blind.
+  The closed arena caught two deaths with a similar curtain. A moving
+  enderman also left the angle of the planned alcove during healing.
+  Counting remaining entities mistook a disappearance for a kill.
+- Plan. Check visibility at the proposed eye position, project the
+  sight line through an excavatable side block and build down from
+  existing overhead support when there is enough material.
+- Implement. EndermanShelterTask uses the placement queue to extend
+  the canopy, checking the support, the material budget and the floor.
+  The arena now retains its rim through cleanup and requires server
+  kill credit. On awningB both endermen died under a complete nine-block
+  roof, zero damage at 24.6 FPS. Both alcoves, low roof and separate
+  floor passed. The open pillar passed on retry. With only eight blocks
+  the bot left the blind cell empty twice but killed one of two both
+  times. This remains open. An armour-based change to the health
+  threshold failed to improve that case and was removed.
+- Replay. shelterQ (view 6, simulation 5) saved death384-1216-0816-t312
+  in the Nether with two pearls, 20 HP and four cooked porkchops.
+  The player then burned after entering lava at (189,32,83).
+  Median 5 FPS. Not an acceptance pass. Runner tests 104 passed,
+  one skipped. No release.
+
 ## 2026-12-16 - Walking down a bank above lava
 
 - Investigate. On dec15-step-shelterM, shelterO showed 2/14 pearls

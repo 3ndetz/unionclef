@@ -55,6 +55,17 @@ class EndermanPreparationTests(unittest.TestCase):
         self.assertEqual(order, sorted(order))
         self.assertEqual(self.ctx.geo["prepared_hp"], 10)
 
+    def test_empty_arena_requires_two_credited_kills(self):
+        self.stage(10)
+        self.ctx.samples = []
+        self.ctx.bot.py.try_call.return_value = (True, {"deaths": 0})
+        with patch("uctest.scenarios_mob._count", return_value=0):
+            for kills in (0, 1, 2):
+                self.ctx.rcon.score.return_value = kills
+                checks = MobEndermenHurt().judge(self.ctx)
+                next(checks)
+                self.assertEqual(next(checks).ok, kills == 2)
+
     def test_failed_damage_restores_regeneration_without_starting(self):
         with self.assertRaisesRegex(RuntimeError, "Expected 10 HP"):
             self.stage(20)

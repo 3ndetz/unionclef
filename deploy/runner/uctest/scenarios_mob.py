@@ -1362,6 +1362,21 @@ class MobEndermen(MobMelee):
                "item replace entity {name} armor.legs with iron_leggings",
                "item replace entity {name} armor.feet with iron_boots"]
 
+    def build(self, arena, ctx):
+        # The old 14-block half-width left a target 2 blocks from the void.
+        # Clearing old pillars out to 16 also erased the barrier wall.
+        # sideA lost the player to the void on retry. Keep the rim beyond
+        # the reset and inside the 40-block arena preparation area.
+        # A three-high rim was itself a pillar destination in sideAudit.
+        # Seal it to the top of the cleared region, including a high lid.
+        arena.flat_field(half=32, grass=False, wall=False)
+        for edge in (-32, 32):
+            ctx.rcon.cmd(f"fill -32 {STAND_Y} {edge} 32 -40 {edge} barrier")
+            ctx.rcon.cmd(f"fill {edge} {STAND_Y} -32 {edge} -40 32 barrier")
+        ctx.rcon.cmd("fill -32 -40 -32 32 -40 32 barrier")
+        ctx.geo["bot_spawn"] = f"0.5 {STAND_Y} 0.5 -90 0"
+        ctx.geo["fps"] = []
+
     def drive_start(self, ctx):
         ctx.rcon.cmd("time set midnight")
         ctx.rcon.cmd("gamerule spawn_monsters false", allow_reject=True)
@@ -1375,9 +1390,15 @@ class MobEndermen(MobMelee):
         ctx.bot.cmd("@test killender")
 
     def spawn_pair(self, ctx, positions):
+        # Walking out of range can despawn a calm enderman. An empty
+        # arena alone gave a pass with just 37 damage in canopyRepeat.
+        ctx.rcon.cmd("scoreboard objectives add ucEnderKills minecraft.killed:minecraft.enderman",
+                     allow_reject=True)
+        ctx.rcon.cmd(f"scoreboard players set {ctx.bot.name} ucEnderKills 0")
         ctx.bot.py.call("resetRunCounters")
         for x, z in positions:
-            ctx.rcon.cmd(f"summon enderman {x} {STAND_Y} {z}")
+            ctx.rcon.cmd(f"execute positioned {x} {STAND_Y} {z} summon enderman "
+                         "run data merge entity @s {PersistenceRequired:1b}")
         ctx.geo["spawned"] = _count(ctx, "enderman")
         time.sleep(2)
 
@@ -1394,7 +1415,9 @@ class MobEndermen(MobMelee):
         low = min(hps) if hps else None
         yield Criterion("two endermen were spawned", ctx.geo.get("spawned") == 2,
                         f"count_at_spawn={ctx.geo.get('spawned')}")
-        yield Criterion("both endermen are dead", left == 0, f"remaining={left}")
+        kills = ctx.rcon.score(ctx.bot.name, "ucEnderKills")
+        yield Criterion("both kills credited to the bot", left == 0 and kills == 2,
+                        f"remaining={left} kills={kills}")
         read, inventory = ctx.bot.py.try_call("getInventoryFull")
         pearls = _pearls_in_inventory(inventory) if read else None
         yield Criterion("pearl inventory at judgement", pearls is not None,
@@ -1481,6 +1504,53 @@ def _unhurt_under_cover(damage, ledger):
         return False
 
 
+class _Canopy:
+    def build_cover(self, ctx):
+        # The player and both endermen can walk under this curtain. An eye
+        # three blocks above the start has to look through solid wart.
+        ctx.rcon.cmd(f"fill 4 {STAND_Y + 3} -8 4 {STAND_Y + 5} 8 warped_wart_block")
+        ctx.geo["canopy"] = True
+
+    def cleanup(self, ctx):
+        if ctx.geo.get("canopy"):
+            ctx.rcon.cmd(f"fill 4 {STAND_Y + 3} -8 4 {STAND_Y + 5} 8 air replace warped_wart_block",
+                         allow_reject=True)
+        super().cleanup(ctx)
+
+
+class MobEndermenCanopy(_Canopy, MobEndermenShelter):
+    """The nearest pillar has no view of either target through a high canopy."""
+    id = "mob_endermen_canopy"
+    # At x=12 a wandering target reached the start during regeneration
+    # (canopyWander, 17 s), making the near pillar a valid choice.
+    # Leave room to wander without disabling normal AI or relaxing the gate.
+    spawn_positions = ((20.5, 1.5), (20.5, -1.5))
+
+    # Enough for pillars, not a 3x3 roof. The full kit is exercised
+    # separately on this very geometry below.
+    bot_kit = MobEndermen.bot_kit + ["give {name} netherrack 8"]
+
+    def drive_tick(self, ctx, t):
+        if ctx.geo.get("near_target") or t > 30:
+            return
+        near = ctx.rcon.cmd(f"execute if block 0 {STAND_Y} 0 air if entity "
+                            f"@e[type=enderman,x=-32,y={STAND_Y},z=-32,dx=35,dy=2,dz=64]",
+                            allow_reject=True)
+        if "passed" in near.lower():
+            ctx.geo["near_target"] = True
+            ctx.log(f"  enderman crossed before the start cell was occupied at {t:.1f}s")
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        empty = "passed" in ctx.rcon.cmd(f"execute if block 0 {STAND_Y} 0 air").lower()
+        yield Criterion("left the blind pillar site empty", empty,
+                        f"empty={empty} crossed={bool(ctx.geo.get('near_target'))}")
+        tops = [s["bot"] for s in ctx.samples if s.get("bot")
+                and s["bot"][0] >= 5 and abs(s["bot"][1] - STAND_Y - 3) < 0.1]
+        yield Criterion("fought from the visible side of the canopy", bool(tops),
+                        f"top_samples={len(tops)}")
+
+
 class MobEndermenLowRoof(MobEndermenShelter):
     """No pillar fits. An existing low roof offers a protected place to stand."""
 
@@ -1511,6 +1581,21 @@ class MobEndermenLowRoof(MobEndermenShelter):
         super().cleanup(ctx)
 
 
+class MobEndermenAwning(_Canopy, MobEndermenLowRoof):
+    """Attach a new low ceiling to the underside of an existing canopy."""
+
+    id = "mob_endermen_awning"
+    spawn_positions = MobEndermenCanopy.spawn_positions
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        # Verify the constructed footprint without replacing any blocks.
+        checks = [f"if block {x} {STAND_Y + 2} {z} netherrack"
+                  for x in range(3, 6) for z in range(-1, 2)]
+        result = ctx.rcon.cmd("execute " + " ".join(checks), allow_reject=True)
+        yield Criterion("built the full roof under the canopy", "Test passed" in result, result)
+
+
 class MobEndermenAlcove(MobEndermenLowRoof):
     """A low cavern with no ready shelter. Open the wall and keep the roof."""
 
@@ -1539,6 +1624,20 @@ class MobEndermenAlcove(MobEndermenLowRoof):
             ctx.rcon.cmd(f"fill -16 {STAND_Y + 4} -16 16 {STAND_Y + 4} 16 air replace netherrack",
                          allow_reject=True)
         super().cleanup(ctx)
+
+
+class MobEndermenSideView(MobEndermenAlcove):
+    """Both initial sight lines pass through one side of the recess."""
+
+    id = "mob_endermen_side_view"
+    spawn_positions = ((12.5, 9.5), (11.5, 10.5))
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        # Keep the lower side wall. Only the eye-level block needs to go.
+        result = ctx.rcon.cmd(f"execute if block -1 {STAND_Y} 1 netherrack "
+                              f"if block -1 {STAND_Y + 1} 1 air", allow_reject=True)
+        yield Criterion("side window above an intact sill", "Test passed" in result, result)
 
 
 class MobEndermenSeparateFloor(MobEndermenShelter):
@@ -1951,5 +2050,5 @@ class ArrowDodgeLedge(ArrowDodge):
 
 
 SCENARIOS = [MobMelee, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
-             MobEndermenShelter, MobEndermenLowRoof, MobEndermenAlcove, MobEndermenSeparateFloor,
+             MobEndermenShelter, MobEndermenCanopy, MobEndermenAwning, MobEndermenLowRoof, MobEndermenAlcove, MobEndermenSideView, MobEndermenSeparateFloor,
              MobHungry, NightShelterFlat, MobPigs, NightShelterExit, DrownTunnel, ArrowDodge, ArrowDodgeOff, ArrowDodgeLedge]
