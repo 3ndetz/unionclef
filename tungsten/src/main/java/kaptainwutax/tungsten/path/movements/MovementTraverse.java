@@ -25,7 +25,6 @@ import net.minecraft.block.SlabBlock;
 import net.minecraft.block.enums.SlabType;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.BlockItem;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
@@ -71,9 +70,7 @@ import net.minecraft.world.WorldView;
  *   <li>Baritone settings — no equivalent, so upstream's DEFAULTS are hardcoded as the
  *       constants below, each with its {@code Settings.java} line. Promote them to
  *       {@link TungstenConfig} if they ever need to be live-tunable; do not re-tune them here.</li>
- *   <li>{@code InventoryBehavior.selectThrowawayForLocation} — tungsten's equip hook takes no
- *       location, so "have we got a block" is main-hand-only ({@link #hasThrowaway}). Recorded
- *       divergence, not faked.</li>
+ *   <li>Inventory availability and selection use the same scaffold rules as FastPlanner.</li>
  * </ul>
  *
  * <h2>Sibling API this file expects (unit 1 substrate, same package)</h2>
@@ -428,6 +425,7 @@ public class MovementTraverse extends Movement {
             }
             double dist1 = Math.max(Math.abs(player.getEntityPos().x - (dest.getX() + 0.5D)), Math.abs(player.getEntityPos().z - (dest.getZ() + 0.5D)));
             MovementHelperB.PlaceResult p = MovementHelperB.attemptToPlaceABlock(state, player, dest.below(), false, true);
+            if (p == MovementHelperB.PlaceResult.NEEDS_BLOCK) return state;
             if ((p == MovementHelperB.PlaceResult.READY_TO_PLACE || dist1 < 0.6) && !ASSUME_SAFE_WALK) {
                 state.setInput(Input.SNEAK, true);
             }
@@ -555,28 +553,15 @@ public class MovementTraverse extends Movement {
     }
 
     /**
-     * {@code context.hasThrowaway} (CalculationContext.java:187). Baritone searches the whole
-     * inventory for a throwaway block; tungsten's equip hook takes no location and no filter,
-     * so this can only ask whether there is a block in hand. KNOWN divergence (spec unit 1's
-     * table) — not faked, and not a reason to skip the refusal it feeds.
-     */
-    private static boolean hasThrowaway(PlayerEntity player) {
-        return TungstenConfig.get().allowPlace && player.getMainHandStack().getItem() instanceof BlockItem;
-    }
-
-    /**
      * {@code CalculationContext.costOfPlacingAt} (CalculationContext.java:186-200) — one place,
      * one price, and the refusals that make a bridge unplannable rather than unexecutable.
      * Upstream's other three refusals (its own area protection, the world border, and
      * altoclef's place-avoiders) are all inside {@link PlaceRules#canPlace} here, which also
      * adds a {@code isReplaceable()} test upstream leaves to the caller — harmless, because
      * every caller in this class has already made that test.
-     *
-     * <p>Kept private rather than shared: {@code MovementPillar} (unit 3) needs the same
-     * adapter, and when it lands this belongs in one place.
      */
     private static double costOfPlacingAt(WorldView world, PlayerEntity player, int x, int y, int z, BlockState current) {
-        if (!hasThrowaway(player)) { // only true if allowPlace is true, see hasThrowaway
+        if (!kaptainwutax.tungsten.helpers.BlockPlaceHelper.hasScaffold(player)) {
             return COST_INF;
         }
         if (!PlaceRules.canPlace(world, new BlockPos(x, y, z))) {

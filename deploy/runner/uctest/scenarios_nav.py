@@ -777,6 +777,37 @@ class NavLavaBridge(NavLava):
                         f"paved={paved} remaining={state['blocks']}")
 
 
+class NavLavaRestock(NavLavaBridge):
+    """Run out of hotbar blocks two steps into the six-block lava bridge."""
+    id = "nav_lava_restock"
+    bot_kit = ["item replace entity {name} hotbar.0 with cobblestone 2",
+               "item replace entity {name} inventory.26 with cobblestone 62"]
+
+    @staticmethod
+    def stacks(ctx):
+        from .survival import inventory_counts
+        ok, snapshot = ctx.bot.py.try_call("getInventoryFull")
+        if not ok or inventory_counts(snapshot) is None:
+            return None
+        return {s["index"]: s["count"] for s in snapshot["slots"]
+                if not s["empty"] and s["item"] == "minecraft:cobblestone"}
+
+    def drive_start(self, ctx):
+        ctx.geo["initial_stacks"] = self.stacks(ctx)
+        if ctx.geo["initial_stacks"] != {0: 2, 35: 62}:
+            raise RuntimeError(f"Bad bridge inventory before movement: {ctx.geo['initial_stacks']}")
+        super().drive_start(ctx)
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        stacks = self.stacks(ctx)
+        yield Criterion("replenished the hotbar from the pack",
+                        ctx.geo.get("initial_stacks") == {0: 2, 35: 62}
+                        and stacks is not None and 35 not in stacks
+                        and 0 < sum(stacks.values()) <= 58 and any(slot < 9 for slot in stacks),
+                        f"before={ctx.geo.get('initial_stacks')} after={stacks}")
+
+
 class NavLavaAscent(NavLava):
     """Turn around on a single step and climb without walking off the back."""
     id = "nav_lava_ascent"
@@ -920,4 +951,4 @@ class NavTunnel(NavCourse):
 
 SCENARIOS = [NavFlat, NavStaircase, NavSteep, NavGaps, NavDescend, NavCliff,
              NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavBridge, NavHazard,
-             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBridge, NavLavaAscent, NavLavaDescent, NavPowder, NavPowderPit, NavTunnel]
+             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBridge, NavLavaRestock, NavLavaAscent, NavLavaDescent, NavPowder, NavPowderPit, NavTunnel]

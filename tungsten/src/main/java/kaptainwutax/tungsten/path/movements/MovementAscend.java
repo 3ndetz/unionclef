@@ -97,9 +97,10 @@ public class MovementAscend extends Movement {
 
         BlockState jumpingOnto = world.getBlockState(positionToPlace);
         if (!MovementHelperB.canWalkOn(world, positionToPlace, jumpingOnto)) {
+            var result = MovementHelperB.attemptToPlaceABlock(state, player, dest.below(), false, true);
+            if (result == MovementHelperB.PlaceResult.NEEDS_BLOCK) return state;
             ticksWithoutPlacement++;
-            if (MovementHelperB.attemptToPlaceABlock(state, player, dest.below(), false, true)
-                    == MovementHelperB.PlaceResult.READY_TO_PLACE) {
+            if (result == MovementHelperB.PlaceResult.READY_TO_PLACE) {
                 state.setInput(Input.SNEAK, true);
                 if (player.isInSneakingPose()) {
                     state.setInput(Input.CLICK_RIGHT, true);

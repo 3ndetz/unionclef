@@ -369,45 +369,9 @@ public final class FastPlanner {
      */
     private static final ThreadLocal<WorldView> SEARCH_WORLD = new ThreadLocal<>();
 
-    /**
-     * Blocks in the pocket THE EXECUTOR CAN REACH, captured as {@link StartState#placeable()}.
-     *
-     * <p>This counted every {@link net.minecraft.item.BlockItem} in the inventory, which is wider
-     * than the executor: tungsten never manipulates the inventory itself. What it can select on its
-     * own is the HOTBAR — {@code MovementHelperB.selectThrowaway} (MovementHelperB.java:1010-1028)
-     * walks slots 0..getHotbarSize()-1 and calls setSelectedSlot — and the main-hand test that gates
-     * every placement ({@code hasThrowaway}, MovementPillar.java:445-447 and
-     * MovementTraverse.java:556-558) sees only what that selector left in hand. Anything deeper in
-     * the pack is reachable ONLY through {@code equipBlockHook}, the brain's restock
-     * (AltoClef.java:550-566). So the count follows the same rule: the hotbar always, the rest of
-     * the pack only while that hook is registered.
-     *
-     * <p>{@code allowPlace} short-circuits to zero because {@code hasThrowaway} and
-     * {@code selectThrowaway} both refuse outright when it is off — with it false, a promised bridge
-     * is a bridge nobody will lay.
-     *
-     * <p>ONE OVERCOUNT IS LEFT, knowingly: the hook equips from a fixed build-block whitelist
-     * (cobblestone / dirt / stone / netherrack / …), so a pack full of shulker boxes is counted and
-     * would never be equipped. Narrowing that needs the whitelist exposed from altoclef's side — a
-     * tungsten module cannot see it — which is a change to another file.
-     */
+    /** Count the same permitted stacks as the queued placement movements. */
     public static int countPlaceable(net.minecraft.entity.player.PlayerEntity player) {
-        if (player == null) return 0;
-        if (!TungstenConfig.get().allowPlace) return 0;
-        boolean brainRestocks = kaptainwutax.tungsten.TungstenModDataContainer.equipBlockHook != null;
-        int hotbar = net.minecraft.entity.player.PlayerInventory.getHotbarSize();
-        int n = 0;
-        var inv = player.getInventory();
-        for (int i = 0; i < inv.size(); i++) {
-            // slots past the hotbar are the brain's to hand over; tungsten cannot select them
-            if (i >= hotbar && !brainRestocks) continue;
-            var st = inv.getStack(i);
-            // G62: the count is of what the selector and the restock will actually place -- a full
-            // solid cube, not a torch, a sapling, a bed or a chest (the overcount the note above
-            // left knowingly is closed by sharing the predicate rather than exposing a list).
-            if (kaptainwutax.tungsten.helpers.BlockPlaceHelper.isScaffold(st)) n += st.getCount();
-        }
-        return n;
+        return kaptainwutax.tungsten.helpers.BlockPlaceHelper.scaffoldCount(player);
     }
 
     // DIAGNOSTICS DO NOT BELONG IN THE INNER LOOP. Each of these used to be a

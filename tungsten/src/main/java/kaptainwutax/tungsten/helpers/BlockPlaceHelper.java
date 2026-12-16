@@ -3,6 +3,8 @@ package kaptainwutax.tungsten.helpers;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.BlockItem;
 import net.minecraft.item.ItemStack;
 import net.minecraft.registry.Registries;
@@ -1006,6 +1008,37 @@ public final class BlockPlaceHelper {
     }
 
     /**
+     * Baritone InventoryBehavior.java:206-247 checks the hotbar and then
+     * slots 9..35 when inventory swaps are enabled. Tungsten can reach the
+     * latter only through the client's equip hook. Equipment slots are
+     * outside that swap range. Planning must never change the selected slot.
+     */
+    public static int scaffoldCount(PlayerEntity player) {
+        return scaffoldCount(player, false);
+    }
+
+    /** Early exit for a single placement cost in the search loop. */
+    public static boolean hasScaffold(PlayerEntity player) {
+        return scaffoldCount(player, true) > 0;
+    }
+
+    private static int scaffoldCount(PlayerEntity player, boolean firstOnly) {
+        if (player == null || !kaptainwutax.tungsten.TungstenConfig.get().allowPlace) return 0;
+        var inv = player.getInventory();
+        int limit = kaptainwutax.tungsten.TungstenModDataContainer.equipBlockHook == null
+                ? PlayerInventory.getHotbarSize() : PlayerInventory.MAIN_SIZE;
+        int count = 0;
+        for (int i = 0; i < limit; i++) {
+            ItemStack stack = inv.getStack(i);
+            if (isScaffold(stack)) {
+                if (firstOnly) return 1;
+                count += stack.getCount();
+            }
+        }
+        return count;
+    }
+
+    /**
      * Hold ANY block worth throwing away — scaffolding for a bridge or a pillar, where the
      * material is deliberately not specified. Port of the distinction upstream draws between
      * {@code selectThrowawayForLocation} (place SOMETHING, MovementHelper.java:819) and a
@@ -1017,19 +1050,13 @@ public final class BlockPlaceHelper {
      * opposite case and needs its own, explicitly named policy — not the same method with a
      * silent second meaning.
      *
-     * <p>This is also the re-equip {@code BridgeTask} and {@code PillarTask} never had: they
-     * aborted the moment the held stack ran out, which mid-gap means stopping on a one-block
-     * ledge over the void. Both carried the same hardcoded check and a comment saying tungsten
-     * must not touch the inventory — true when it was written, and no longer: this uses the
-     * vanilla hotbar API and reaches into nothing.
-     *
-     * @return true if a block item is in hand when this returns.
+     * @return true only when an allowed scaffold is in the main hand.
      */
     public static boolean equipThrowaway(ClientPlayerEntity player) {
         // The cheapest scaffold in the hotbar, not the first block: a player pillars with the
         // cobblestone, not the crafting table that happens to sit in slot 3.
         int best = -1, bestRank = Integer.MAX_VALUE;
-        for (int i = 0; i < 9; i++) {
+        for (int i = 0; i < PlayerInventory.getHotbarSize(); i++) {
             ItemStack st = player.getInventory().getStack(i);
             if (!isScaffold(st)) continue;
             int r = scaffoldRank(st);
@@ -1052,12 +1079,8 @@ public final class BlockPlaceHelper {
         }
         // ⛔ "OUT OF BLOCKS" WITH A STACK OF PLANKS IN THE PACK (G62, 2026-09-12). This scanned the
         // hotbar and stopped; the planner had counted the whole pack (countPlaceable, because the
-        // brain's restock hook is registered) and promised the pillar. The 16:30 recording stood
-        // two minutes at (277,110,-205) and two more at (276,97,-189) on "Pillar: out of blocks --
-        // nothing placeable in the hotbar", spruce planks a few slots deeper, and a zombie villager
-        // finished the second stand. MovementPillar already asks the brain to restock before it
-        // gives up; this is the same ask, so the tower and the bridge stop refusing what the plan
-        // was priced on.
+        // brain's restock hook is registered) and promised the pillar.
+        // Confirm that the selected hand changed before allowing a click.
         Runnable hook = kaptainwutax.tungsten.TungstenModDataContainer.equipBlockHook;
         if (hook != null) {
             try {

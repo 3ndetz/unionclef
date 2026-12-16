@@ -45,14 +45,13 @@ import net.minecraft.enchantment.Enchantments;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.ai.pathing.NavigationType;
 import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.player.PlayerInventory;
+import net.minecraft.client.network.ClientPlayerEntity;
+import kaptainwutax.tungsten.helpers.BlockPlaceHelper;
 import net.minecraft.fluid.FlowableFluid;
 import net.minecraft.fluid.Fluid;
 import net.minecraft.fluid.FluidState;
 import net.minecraft.fluid.Fluids;
 import net.minecraft.fluid.WaterFluid;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.ItemStack;
 import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.state.property.BooleanProperty;
 import net.minecraft.util.hit.BlockHitResult;
@@ -107,8 +106,7 @@ import net.minecraft.world.WorldView;
  *       world.getWorldBorder()}.</li>
  *   <li>{@code ToolSet} / {@code InventoryBehavior} do not exist in tungsten. {@link
  *       #switchToBestToolFor} defers to {@code TungstenModDataContainer.equipToolHook}, and the
- *       throwaway selector is {@link #selectThrowaway} — see its javadoc, it is deliberately
- *       minimal.</li>
+ *       placement movements share {@link BlockPlaceHelper#equipThrowaway}.</li>
  *   <li>Baritone settings are hardcoded at upstream's DEFAULTS and named in comments (see the
  *       constants block).</li>
  * </ul>
@@ -928,6 +926,7 @@ public final class MovementHelperB {
      *                   pose the click will happen in
      */
     public static PlaceResult attemptToPlaceABlock(MovementState state, PlayerEntity player, BlockPos placeAt, boolean preferDown, boolean wouldSneak) {
+        if (!preparePlacement(player, state)) return PlaceResult.NEEDS_BLOCK;
         WorldView world = player.getEntityWorld();
         double blockReachDistance = RotationHelper.blockReachDistance(player);
         Optional<Rotation> direct = RotationHelper.reachable(player, placeAt, wouldSneak); // we assume that if there is a block there, it must be replacable
@@ -939,11 +938,6 @@ public final class MovementHelperB {
         for (int i = 0; i < 5; i++) {
             BlockPos against1 = placeAt.offset(HORIZONTALS_BUT_ALSO_DOWN_____SO_EVERY_DIRECTION_EXCEPT_UP[i]);
             if (canPlaceAgainst(world, against1)) {
-                if (!selectThrowaway(player, false)) { // get ready to place a throwaway block
-                    Debug.logMessage("bb pls get me some blocks. dirt, netherrack, cobble");
-                    state.setStatus(MovementStatus.UNREACHABLE);
-                    return PlaceResult.NO_OPTION;
-                }
                 double faceX = (placeAt.getX() + against1.getX() + 1.0D) * 0.5D;
                 double faceY = (placeAt.getY() + against1.getY() + 0.5D) * 0.5D;
                 double faceZ = (placeAt.getZ() + against1.getZ() + 1.0D) * 0.5D;
@@ -973,7 +967,6 @@ public final class MovementHelperB {
                 if (wouldSneak) {
                     state.setInput(Input.SNEAK, true);
                 }
-                selectThrowaway(player, true);
                 return PlaceResult.READY_TO_PLACE;
             }
         }
@@ -981,14 +974,13 @@ public final class MovementHelperB {
             if (wouldSneak) {
                 state.setInput(Input.SNEAK, true);
             }
-            selectThrowaway(player, true);
             return PlaceResult.ATTEMPTING;
         }
         return PlaceResult.NO_OPTION;
     }
 
     public enum PlaceResult {
-        READY_TO_PLACE, ATTEMPTING, NO_OPTION;
+        READY_TO_PLACE, ATTEMPTING, NO_OPTION, NEEDS_BLOCK;
     }
 
     // ------------------------------------------------------------------------------------------
@@ -996,63 +988,21 @@ public final class MovementHelperB {
     // ------------------------------------------------------------------------------------------
 
     /**
-     * Stand-in for {@code InventoryBehavior.selectThrowawayForLocation(select, x, y, z)}
-     * (MovementHelper.java:817, :848, :856).
-     *
-     * <p>MINIMAL BY DESIGN, and it is the weakest piece of this port: it takes the first {@link
-     * BlockItem} stack in the HOTBAR and, when {@code select} is true, makes that the selected slot.
-     * Upstream differs in two ways that are recorded rather than faked:
-     * <ul>
-     *   <li>upstream filters by {@code acceptableThrowawayItems} (dirt / cobble / netherrack) and by
-     *       the LOCATION (what the block would look like once placed there,
-     *       InventoryBehavior.java:186); this takes any placeable block, so it will happily pave
-     *       with a shulker box if that is what the hotbar holds;</li>
-     *   <li>upstream can pull a stack out of the main inventory; this cannot, since only the hotbar
-     *       is selectable without inventory manipulation. When the hotbar has nothing, it asks the
-     *       brain via {@code TungstenModDataContainer.equipBlockHook} — the spec's substitution for
-     *       the {@code select == true} case — and re-checks the main hand.</li>
-     * </ul>
-     * Returning false is not a failure to paper over: it is what turns into {@code NO_OPTION} +
-     * {@code UNREACHABLE} at run time and COST_INF at plan time.
+     * Baritone MovementHelper.java:817,848,856 tests availability before
+     * selecting a stack. On threeNearC the hotbar ran out above lava with
+     * 128 cobblestone in the pack. The hotbar-only check rejected the same
+     * first step 262 times before the equip hook could run. Equip here so
+     * the backwards placement in MovementTraverse also uses the right hand.
      */
-    // Package-visible: MovementPillar aims and clicks by hand instead of going through
-    // attemptToPlaceABlock, so it needs the same hotbar selector its siblings get for free.
-    static boolean selectThrowaway(PlayerEntity player, boolean select) {
-        if (player == null || !TungstenConfig.get().allowPlace) {
+    static boolean preparePlacement(PlayerEntity player, MovementState state) {
+        if (!(player instanceof ClientPlayerEntity client) || !BlockPlaceHelper.hasScaffold(player)) {
+            state.setStatus(MovementStatus.UNREACHABLE);
             return false;
         }
-        PlayerInventory inventory = player.getInventory();
-        int selected = inventory.getSelectedSlot();
-        // G62: "placeable" is one predicate everywhere -- a full solid cube, not any BlockItem.
-        if (kaptainwutax.tungsten.helpers.BlockPlaceHelper.isScaffold(inventory.getStack(selected))) {
-            return true; // already holding something placeable, nothing to switch
-        }
-        int best = -1, bestRank = Integer.MAX_VALUE;
-        for (int slot = 0; slot < PlayerInventory.getHotbarSize(); slot++) {
-            ItemStack stack = inventory.getStack(slot);
-            if (!kaptainwutax.tungsten.helpers.BlockPlaceHelper.isScaffold(stack)) {
-                continue;
-            }
-            int r = kaptainwutax.tungsten.helpers.BlockPlaceHelper.scaffoldRank(stack);
-            if (r < bestRank) { bestRank = r; best = slot; }
-        }
-        if (best >= 0) {
-            if (select) {
-                inventory.setSelectedSlot(best);
-            }
-            return true;
-        }
-        if (select) {
-            Runnable hook = TungstenModDataContainer.equipBlockHook;
-            if (hook != null) {
-                try {
-                    hook.run();
-                } catch (Throwable ignored) {
-                    // the brain failing to equip is a "no blocks" answer, not a crash
-                }
-                return kaptainwutax.tungsten.helpers.BlockPlaceHelper.isScaffold(player.getMainHandStack());
-            }
-        }
+        if (BlockPlaceHelper.equipThrowaway(client)) return true;
+        // A pending swap is neither a missing block nor a clear route.
+        // Keep the edge until the item is actually in hand.
+        state.setInput(Input.SNEAK, true);
         return false;
     }
 

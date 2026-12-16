@@ -3,7 +3,6 @@ package kaptainwutax.tungsten.path.movements;
 import com.google.common.collect.ImmutableSet;
 import kaptainwutax.tungsten.Debug;
 import kaptainwutax.tungsten.TungstenConfig;
-import kaptainwutax.tungsten.TungstenModDataContainer;
 import kaptainwutax.tungsten.path.PlaceRules;
 import kaptainwutax.tungsten.path.calculators.ActionCosts;
 import kaptainwutax.tungsten.world.BetterBlockPos;
@@ -79,8 +78,7 @@ import java.util.Set;
  *       the planner's hot loop does not allocate a position per read.
  *   <li>{@code CalculationContext} → {@code (WorldView world, PlayerEntity player)}, the signature
  *       unit 3 of the spec specifies, matching {@code MovementTraverse.cost}.
- *   <li>{@code InventoryBehavior.selectThrowawayForLocation(true, x, y, z)} → {@link #equipThrowaway}
- *       (altoclef owns the inventory; tungsten only has the hook and the main hand).
+ *   <li>Inventory selection uses {@link MovementHelperB#preparePlacement}.
  *   <li>{@code context.costOfPlacingAt} → {@link #costOfPlacingAt} (CalculationContext.java:186-200).
  *   <li>Settings, hardcoded at upstream's defaults: {@code jumpPenalty}=2.0 (Settings.java:122),
  *       {@code blockPlacementPenalty}=20.0 (Settings.java:110), {@code assumeWalkOnWater}=false
@@ -314,11 +312,7 @@ public class MovementPillar extends Movement {
             MovementHelperB.moveTowards(player, state, against);
             return state;
         } else {
-            // Get ready to place a throwaway block
-            if (!equipThrowaway(player, src.x, src.y, src.z)) {
-                return state.setStatus(MovementStatus.UNREACHABLE);
-            }
-
+            if (!MovementHelperB.preparePlacement(player, state)) return state;
 
             state.setInput(Input.SNEAK, player.getEntityPos().y > dest.getY() || player.getEntityPos().y < src.getY() + 0.2D); // delay placement by 1 tick for ncp compatibility
             // since (lower down) we only right click once player.isSneaking, and that happens the tick after we request to sneak
@@ -401,53 +395,6 @@ public class MovementPillar extends Movement {
     }
 
     /**
-     * {@code InventoryBehavior.selectThrowawayForLocation(true, x, y, z)} — "equip something
-     * disposable to place here, and tell me whether I have one". Tungsten never touches the inventory
-     * itself: altoclef registers {@code equipBlockHook} and does the equipping
-     * (TungstenModDataContainer.java:36), and then we test the main hand.
-     *
-     * <p>DIVERGENCE, recorded rather than faked: the tungsten hook takes no location, so upstream's
-     * per-location item filter has no equivalent. The x/y/z parameters are kept so the call site
-     * stays upstream's line.
-     *
-     * <p>Returning false here is the whole "no block in inventory" path — the movement goes
-     * UNREACHABLE (MovementPillar.java:227-229) and the queue replans. No timeout is involved in
-     * that, and adding one would hide a case {@link #costOfPlacingAt} already prices as COST_INF.
-     */
-    private static boolean equipThrowaway(ClientPlayerEntity player, int x, int y, int z) {
-        Runnable hook = TungstenModDataContainer.equipBlockHook;
-        if (hook != null) {
-            try {
-                hook.run();
-            } catch (Throwable ignored) {
-                // an inventory-side failure must not take the movement down; the main-hand test decides
-            }
-        }
-        // THEN SWITCH SLOTS OURSELVES, which is what upstream's selectThrowawayForLocation does
-        // and what this movement was missing. The hook equips from a short hardcoded whitelist;
-        // anything else in the hotbar — granite, sandstone, spruce planks — was invisible to it,
-        // so a pillar with a pickaxe in hand (i.e. straight after mining, the common case) went
-        // UNREACHABLE on its first tick while a bridging traverse paved happily, because
-        // attemptToPlaceABlock calls this same selector for free.
-        if (!kaptainwutax.tungsten.helpers.BlockPlaceHelper.isScaffold(player.getMainHandStack())) {
-            MovementHelperB.selectThrowaway(player, true);
-        }
-        return hasThrowaway(player);
-    }
-
-    /**
-     * {@code CalculationContext.hasThrowaway} (CalculationContext.java:106) and the non-mutating
-     * {@code selectThrowawayForLocation(false, …)}. Upstream asks the whole inventory
-     * ({@code hasGenericThrowaway()}); tungsten can only see the main hand, because equipping is
-     * altoclef's side of the hook. That is narrower than upstream and never wider: it can refuse a
-     * pillar upstream would have planned, and cannot plan one it could not execute.
-     */
-    private static boolean hasThrowaway(PlayerEntity player) {
-        return TungstenConfig.get().allowPlace
-                && kaptainwutax.tungsten.helpers.BlockPlaceHelper.isScaffold(player.getMainHandStack());
-    }
-
-    /**
      * {@code context.costOfPlacingAt(x, y, z, current)} (CalculationContext.java:186-200): one place,
      * and the reasons to refuse. {@code current} goes unused here exactly as it does upstream — it is
      * a parameter because the call site has it to hand.
@@ -458,7 +405,7 @@ public class MovementPillar extends Movement {
      * two agree in practice — noted because it is one refusal upstream does not have.
      */
     private static double costOfPlacingAt(WorldView world, PlayerEntity player, int x, int y, int z, BlockState current) {
-        if (!hasThrowaway(player)) { // only true if allowPlace is true, see hasThrowaway
+        if (!kaptainwutax.tungsten.helpers.BlockPlaceHelper.hasScaffold(player)) {
             return COST_INF;
         }
         if (!PlaceRules.canPlace(world, new BlockPos(x, y, z))) {

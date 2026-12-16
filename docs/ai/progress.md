@@ -1,5 +1,30 @@
 # Progress
 
+## 2026-12-16 - Finish a bridge after the hotbar empties
+
+- Investigate. On dec15-step-threeNearC the control started with 128
+  cobblestone in the backpack. FastPlanner counted those blocks. The
+  movement queue rejected its first traverse at x=144 on 289 occasions
+  without asking the equip hook for a stack.
+- Plan. Share the scaffold predicate, inventory bounds and hand check
+  between planning and execution. Keep the player crouched while waiting
+  for a slot swap. Use a six-block gap with just two blocks in the hotbar
+  to distinguish building from jumping across a partial bridge.
+- Implement. The clean 1.21.11 JAR e700620ffcfd differs from the control
+  0bd80c5157a0 in six Tungsten classes. Both controls stopped at 2/6 for
+  the rest of the 120 s course, at 25.7 and 24.9 FPS. Both new runs paved
+  6/6 without damage, reaching the goal in 14.3 and 14.4 s at 27.7 and
+  24.7 FPS. The server and inventory agreed on six spent, 58 left.
+  All nine adjacent navigation checks passed. Three protected pillars
+  retained both reserved blocks. Three unprotected controls spent both.
+- Survival. The same saved player reached the Overworld at the 118 s
+  poll with all five pearls. Zero first-step refusals at the bridge,
+  five successful restocks, one later diagonal refusal elsewhere.
+  One hit cost 4.9 HP at the portal. The end save has 20 HP and 20 hunger.
+  The control ended on the bridge at 11 hunger. Median 8 and 9 FPS rule
+  out a speed comparison. The observations lasted three and five minutes,
+  respectively. The flat tests above used the same time limit.
+
 ## 2026-12-16 - Explicit protection across behaviour updates
 
 - Investigate. The mainline fix in 6e63f196 had a compile check. The live
