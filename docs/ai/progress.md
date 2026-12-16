@@ -1,5 +1,24 @@
 # Progress
 
+## 2026-12-16 - Walk into a Nether portal from above
+
+- Investigate. From dec15-step-hillB the closest scanned portal block
+  was at Y=40. The feet belonged at Y=38. In hillC the exact mismatch
+  cancelled 22 routes in 109 seconds. At 642 seconds the player was
+  still on the terrace. A later fall cost the nine pearls.
+- Plan. Resolve the lowest supported opening in each loaded column,
+  give Tungsten all usable entrances and keep the requested dimension.
+  Restore the same raw player for 14 minutes each way.
+- Implement. In foodA the player left the Nether at 77-83 s and
+  returned at 516-524 s with nine pearls and 18 berries. Server saves
+  at 604 and 688 s showed ten and eleven pearls. The end save recorded
+  two more endermen and two more pearl pickups, no new death, 20 HP
+  and 17 hunger. The server recorded 294 tenths of damage across the
+  run. The two gap falls on the food trip remain a navigation defect.
+  Whole-run goal cancellations fell from 133 to 11. The two builds
+  also differ in food and hunting code. Median FPS was 17 and 22.
+  This comparison demonstrates the crossing and makes no speed claim.
+
 ## 2026-12-16 - Save survival inventory gains
 
 - Investigate. A nine-minute run gained three pearls without a new

@@ -2,17 +2,19 @@ package adris.altoclef.tasks.movement;
 
 import adris.altoclef.control.Nav;
 import adris.altoclef.AltoClef;
-import adris.altoclef.tasks.DoToClosestBlockTask;
 import adris.altoclef.tasks.construction.compound.ConstructNetherPortalObsidianTask;
 import adris.altoclef.tasksystem.Task;
 import adris.altoclef.util.Dimension;
 import adris.altoclef.util.helpers.WorldHelper;
 import adris.altoclef.util.time.TimerGame;
+import kaptainwutax.tungsten.helpers.PlayerFit;
 import kaptainwutax.tungsten.path.movements.Input;
 import net.minecraft.block.Blocks;
 import net.minecraft.util.math.BlockPos;
 
+import java.util.HashSet;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Predicate;
 
 public class EnterNetherPortalTask extends Task {
@@ -83,23 +85,27 @@ public class EnterNetherPortalTask extends Task {
             portalTimeout.reset();
         }
 
-        Predicate<BlockPos> standablePortal = blockPos -> {
-            if (mod.getWorld().getBlockState(blockPos).getBlock() == Blocks.NETHER_PORTAL) {
-                return goodPortal.test(blockPos);
+        // Baritone GetToBlockProcess.java:94,202-203,234-238 searches a composite of
+        // portal interiors. Tungsten wants exact feet cells. From above a portal the
+        // nearest block is the top row. On hillC the walk target snapped from y=40
+        // to y=38 and the exact upper goal cancelled 22 routes in 109 seconds.
+        Set<BlockPos> entrances = new HashSet<>();
+        for (BlockPos cell : mod.getBlockScanner().getKnownLocations(Blocks.NETHER_PORTAL)) {
+            if (!mod.getChunkTracker().isChunkLoaded(cell)
+                    || !mod.getWorld().getBlockState(cell).isOf(Blocks.NETHER_PORTAL)) continue;
+            // A partial scan may have seen only the upper part of this column.
+            BlockPos feet = cell;
+            while (mod.getWorld().getBlockState(feet.down()).isOf(Blocks.NETHER_PORTAL)) {
+                feet = feet.down();
             }
-            // REQUIRE that there be solid ground beneath us, not more portal.
-            if (!mod.getChunkTracker().isChunkLoaded(blockPos)) {
-                // Eh just assume it's good for now
-                return goodPortal.test(blockPos);
+            if (!entrances.contains(feet) && goodPortal.test(feet)
+                    && PlayerFit.standable(mod.getWorld(), feet)) {
+                entrances.add(feet.toImmutable());
             }
-            BlockPos below = blockPos.down();
-            boolean canStand = WorldHelper.isSolidBlock(below) && !mod.getBlockScanner().isBlockAtPosition(below, Blocks.NETHER_PORTAL);
-            return canStand && goodPortal.test(blockPos);
-        };
-
-        if (mod.getBlockScanner().anyFound(standablePortal, Blocks.NETHER_PORTAL)) {
+        }
+        if (!entrances.isEmpty()) {
             setDebugState("Going to found portal");
-            return new DoToClosestBlockTask(blockPos -> new GetToBlockTask(blockPos, false), standablePortal, Blocks.NETHER_PORTAL);
+            return new GetToAnyBlockTask(entrances);
         }
 
         // No standable portal found -> construct one.
