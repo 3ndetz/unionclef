@@ -37,9 +37,13 @@ where the trouble is. So:
 
 1. **Every `gamer_smoke.py` run checkpoints densely by default** -- the world every 5 minutes (last 4
    kept per run) and `rung-<rung>` at every new ladder rung (`rung-iron`, `rung-bucket`,
-   `rung-diamond-pick`, ... always the newest run to get there), plus `nether-fresh` on the first
-   overworld->nether transition and `last` at the end. Do not pass `--checkpoint-every 0` on a
-   playthrough.
+   `rung-diamond-pick`, ... always the newest run to get there), plus a save on the first
+   Overworld to Nether transition and `last` at the end. Use `--from NAME --raw-resume` for a
+   survival continuation. The crossing saves `nether-raw` without clearing mobs or granting effects.
+   The assisted drill saves `nether-fresh`. Check the origin of older saves before using them as
+   evidence for an unassisted run. Do not pass `--checkpoint-every 0` on a playthrough.
+   The poll log shows the current counts of pearls, rods, powder, eyes and wings in `held=`.
+   A dash means none were present. A question mark means the inventory read was incomplete.
 2. **A bug seen at minute N is reproduced from the checkpoint just before N**, not from zero:
    `python deploy/runner/checkpoint.py list`, then `python deploy/runner/gamer_smoke.py 15 --from NAME
    --record`. The fix is tested from the same checkpoint, and the A/B is the same checkpoint twice.
@@ -54,7 +58,7 @@ where the trouble is. So:
    stats/advancements/data, the nether when small, and only the 3x3 region files around the bot --
    the rest regenerates from the seed. ~20-120 MB, never the 2 GB world. The folder is capped at
    15 GB (`checkpoint.py` drops the oldest periodic ones first after every save; `last`,
-   `nether-fresh`, `rung-ender` are protected), and no save happens with under 40 GB free on the disk.
+   `nether-fresh`, `nether-raw` and `rung-ender` are protected), and no save happens with under 40 GB free on the disk.
    Check `python deploy/runner/checkpoint.py list` (prints folder size and free disk) at the start of a
    session and after long runs; clean up recordings and artifacts you no longer need as well.
 

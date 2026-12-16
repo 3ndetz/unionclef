@@ -47,6 +47,16 @@ class NetherEntry:
         self.seen_nether = self.started_in_nether
         self.seen_overworld = False
 
+    @classmethod
+    def from_checkpoint(cls, meta):
+        # End saves disconnect first, so the live RCON player can be absent.
+        meta = meta or {}
+        dim = (meta.get("bot") or {}).get("Dimension")
+        offline = meta.get("bot_offline_pos")
+        if not dim and isinstance(offline, (list, tuple)) and offline:
+            dim = offline[0]
+        return cls(dim)
+
     def observe(self, dimension):
         if self.seen_nether:
             return False
@@ -59,6 +69,63 @@ class NetherEntry:
         elif "END" in name:
             self.seen_overworld = False
         return False
+
+
+def inventory_counts(inv):
+    """Count the player's slots once. heldItem mirrors the selected hotbar slot."""
+    if not isinstance(inv, dict) or inv.get("ok") is not True:
+        return None
+    slots = inv.get("slots")
+    # 1.21.11 returns 43 slots including the two extra equipment indices.
+    if not isinstance(slots, list) or len(slots) != 43:
+        return None
+    totals = {}
+    for index, slot in enumerate(slots):
+        if not isinstance(slot, dict) or slot.get("index") != index:
+            return None
+        if slot.get("empty") is True:
+            continue
+        item, count = slot.get("item"), slot.get("count")
+        if (slot.get("empty") is not False or not isinstance(item, str) or not item
+                or type(count) is not int or count < 1):
+            return None
+        totals[item] = totals.get(item, 0) + count
+    return totals
+
+
+def objective_counts(inv):
+    """Report quantities even when the ladder already saw the item on resume."""
+    totals = inventory_counts(inv)
+    if totals is None:
+        return None
+    return {item: totals["minecraft:" + item]
+            for item in ("ender_pearl", "blaze_rod", "blaze_powder", "ender_eye", "elytra")
+            if "minecraft:" + item in totals}
+
+
+INVENTORY_SOURCE = inspect.getsource(inventory_counts) + "\n" + inspect.getsource(objective_counts)
+
+
+def save_nether_entry(*, raw, bot, run, command, save):
+    """Keep the live playthrough independent of the assisted Nether drill."""
+    if raw:
+        print("  NETHER ENTERED -- saving nether-raw without intervention", flush=True)
+        return save("nether-raw", note=f"unassisted portal crossing, run {run}")
+
+    print("  NETHER ENTERED -- clearing nearby hostiles + healing, then saving nether-fresh", flush=True)
+    for mob in ("zombie", "skeleton", "enderman", "ghast", "blaze", "piglin", "hoglin",
+                "zombified_piglin", "magma_cube", "wither_skeleton", "creeper"):
+        try:
+            command(f"kill @e[type=minecraft:{mob},distance=..80]")
+        except Exception:
+            pass
+    try:
+        command(f"effect give {bot} minecraft:instant_health 1 20 true")
+        command(f"effect give {bot} minecraft:regeneration 10 4 true")
+        command(f"effect give {bot} minecraft:fire_resistance 30 0 true")
+    except Exception:
+        pass
+    return save("nether-fresh", note=f"assisted Nether entry, run {run}")
 
 
 def disconnect_before_stop(in_game, disconnect, stop, *, timeout=5.0,

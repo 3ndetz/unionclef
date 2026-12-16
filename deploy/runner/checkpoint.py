@@ -103,7 +103,7 @@ def bot_summary():
 #   * no save at all when the disk has less than MIN_FREE_GB free.
 BUDGET_GB = 15
 MIN_FREE_GB = 40
-PROTECTED = {"last", "nether-fresh", "rung-ender"}
+PROTECTED = {"last", "nether-fresh", "nether-raw", "rung-ender"}
 SMALL_DIM_BYTES = 200 << 20
 
 

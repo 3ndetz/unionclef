@@ -13,7 +13,8 @@ responsive and survived the observation window.
 import atexit, functools, json, os, pathlib, re, sys, time
 from uctest import process as subprocess
 from uctest.recording import finish_recording
-from uctest.survival import GATEWAY_SOURCE, NetherEntry, DeathCounters, watchdog_crashed
+from uctest.survival import (GATEWAY_SOURCE, INVENTORY_SOURCE, NetherEntry, DeathCounters,
+                             watchdog_crashed, save_nether_entry)
 import checkpoint as _cp
 print = functools.partial(print, flush=True)
 SPAWN_FILE=pathlib.Path(__file__).with_name("gamer_spawn.txt")
@@ -52,6 +53,7 @@ SAVE_END = (sys.argv[sys.argv.index("--save-end") + 1] if "--save-end" in sys.ar
 # forces day for a fresh run; this carries the same to a --from resume, whose checkpoint may be
 # night. It does NOT touch difficulty -- mobs can still exist, day just stops surface spawns.
 DAYLOCK = "--daylock" in sys.argv
+RAW_RESUME = "--raw-resume" in sys.argv
 # --tset KEY=VALUE (repeatable): pin a tungsten setting for this run, after the reset to shipped
 # defaults, so an A/B arm needs no rebuild; the finally resets the config again so the pin does not
 # outlive the run (checklist 4x). --weather KIND[:TICKS] forces the restored world's weather, e.g.
@@ -67,25 +69,27 @@ if FROM_CP:
     # swap); pin the spawn so the spiral's forest search does not spend minutes on ground the
     # resumed run will never see
     os.environ.setdefault("GAMER_SPAWN", "0 150 0")
-SNIP=GATEWAY_SOURCE+r"""
+SNIP=GATEWAY_SOURCE+"\n"+INVENTORY_SOURCE+r"""
 import json,sys
 from py4j.java_gateway import JavaGateway,GatewayParameters
 req=json.loads(sys.argv[1])
 gw=JavaGateway(gateway_parameters=GatewayParameters(address="127.0.0.1",port=req.get("port",25333),auto_convert=True))
 mc=gw.entry_point; op=req["op"]; out={}
 def inventory_summary():
-    f=mc.getInventoryFull(); n=0; items=0; ids=[]; food={}
+    f=mc.getInventoryFull(); n=0; items=0; ids=[]; food={}; slots=[]; objectives=None
     try:
         for s in f.get("slots") or []:
             sd=dict(s)
+            slots.append(sd)
             if not sd.get("empty"):
                 n+=1; items+=int(sd.get("count",0) or 0)
                 nm=str(sd.get("item") or sd.get("name") or "")
                 if nm: ids.append(nm)
                 if any(k in nm for k in ("beef","pork","mutton","chicken","bread","apple","potato","carrot","cod","salmon","rabbit","berries","melon","stew","cookie","pie","rotten")):
                     food[nm.replace("minecraft:","")]=food.get(nm.replace("minecraft:",""),0)+int(sd.get("count",0) or 0)
+        objectives = objective_counts({"ok": f.get("ok"), "slots": slots})
     except Exception: pass
-    return {"nonEmpty":n,"items":items,"ids":ids,"food":food}
+    return {"nonEmpty":n,"items":items,"ids":ids,"food":food,"objectives":objectives}
 if op=="state": out={"inGame":mc.inGame()}
 elif op=="connect": mc.ConnectToServer(req["ip"]); out={"ok":True}
 elif op=="swap": out=dict(mc.setTungstenPathing(bool(req["on"])))
@@ -898,7 +902,7 @@ def _run():
         # with skeletons around (MobDefense fleeing to an unreachable point for ten minutes) cannot
         # be reproduced from a checkpoint that this block then heals, lights and empties. --raw-resume
         # resumes the world exactly as frozen.
-        if "--raw-resume" in sys.argv:
+        if RAW_RESUME:
             print("  post-restore: RAW (no day, no clearing, no healing) -- the frozen state as is")
         else:
             grcon("time set day")
@@ -1288,13 +1292,8 @@ def _run():
         _lava_last[0] = _lv0.get("entries")
     except Exception:
         pass
-    # CAPTURE THE NETHER ENTRY THE MOMENT IT HAPPENS. The one-run underground->nether entry is proven
-    # (v0.95.24 + v0.95.25), but the bot dies within ~30 s of arriving (Enderman knockback off a ledge)
-    # -- faster than a 2 GB checkpoint copy -- so no periodic checkpoint ever caught it ALIVE in the
-    # nether. To give the NETHER-STAGE pass a deterministic start, the first tick the bot is in the
-    # nether we clear nearby hostiles and heal (so the ~40 s save lands on a live bot, not a corpse),
-    # then freeze `nether-fresh`. Clearing at the SAVE instant only, not during the run, so it captures
-    # a clean start without turning off the dimension's hazards for the run itself.
+    # Raw playthroughs keep the original hazards on both sides of the portal.
+    # Only the assisted training checkpoint gets a protected entry.
     # ⛔ AN ENTRY IS A TRANSITION, NOT A LEVEL. This used to fire on the first poll that read NETHER,
     # so a run started `--from nether-fresh` re-saved nether-fresh over itself a minute in -- with the
     # bot wherever it happened to be by then. Measured 2026-09-21: the "clean nether entry" checkpoint
@@ -1306,11 +1305,10 @@ def _run():
         _initial_dimension = ""
     # A missing initial snapshot is not evidence of an Overworld start.
     # rung-ender lost its first snapshot and overwrote nether-fresh mid-tunnel.
-    _saved_dimension = str(((_cp_meta or {}).get("bot") or {}).get("Dimension", "")) if FROM_CP else ""
-    entry = NetherEntry(_saved_dimension)
+    entry = NetherEntry.from_checkpoint(_cp_meta if FROM_CP else None)
     entry.observe(_initial_dimension)
     if entry.seen_nether:
-        print("  run starts in the nether -- nether-fresh is NOT re-saved (it would drift to a mid-run state)")
+        print("  run starts in the nether -- preserving the entry checkpoint")
     while time.time()-t0 < MINUTES*60:
         time.sleep(20)
         if CP_EVERY and time.time() - _cp_last >= CP_EVERY * 60:
@@ -1326,25 +1324,15 @@ def _run():
             _cp_last = time.time()
         try:
             gs=py4j("gs"); inv=py4j("inv"); ht=py4j("hasTask")
-            # Nether entry -> one clean, survivable checkpoint for the nether-stage pass.
+            # Keep raw and assisted entries separate even after a return trip.
             if not entry.seen_nether:
                 _dim = str((gs.get("self") or {}).get("dimension") or "")
                 if entry.observe(_dim):
-                    print("  NETHER ENTERED -- clearing nearby hostiles + healing, then saving nether-fresh")
-                    for _mob in ("zombie","skeleton","enderman","ghast","blaze","piglin","hoglin",
-                                 "zombified_piglin","magma_cube","wither_skeleton","creeper"):
-                        try: grcon(f"kill @e[type=minecraft:{_mob},distance=..80]")
-                        except Exception: pass
                     try:
-                        grcon(f"effect give {BOT} minecraft:instant_health 1 20 true")
-                        grcon(f"effect give {BOT} minecraft:regeneration 10 4 true")
-                        grcon(f"effect give {BOT} minecraft:fire_resistance 30 0 true")
-                    except Exception: pass
-                    try:
-                        cp_save("nether-fresh",
-                                 note=f"clean nether entry (hostiles cleared, healed) run {RUN_SEQ[0]}")
+                        save_nether_entry(raw=RAW_RESUME, bot=BOT, run=RUN_SEQ[0],
+                                          command=grcon, save=cp_save)
                     except Exception as _ne:            # noqa: BLE001
-                        print(f"  nether-fresh checkpoint failed: {str(_ne)[:120]}")
+                        print(f"  Nether entry checkpoint failed: {str(_ne)[:120]}")
             # WHAT IS IT DOING WHEN IT FAILS? Asking after the run is useless — the task
             # chain reads "No tasks" the moment @gamer ends, which is what my first attempt
             # measured. Sample it WHILE the run is alive, and only when it changes, so the
@@ -1544,11 +1532,14 @@ def _run():
             # a bot that had run out of food and kept fighting; the log could not show it.
             _me = gs.get('self') or {}
             _fd = ",".join(f"{k}:{v}" for k, v in (inv.get('food') or {}).items()) or "-"
+            _objectives = inv.get("objectives")
+            _held = "?" if _objectives is None else (
+                ",".join(f"{k}:{v}" for k, v in _objectives.items()) or "-")
             if gs.get('inGame') is False:
                 offline_run += 1; offline_max = max(offline_max, offline_run)
             else:
                 offline_run = 0
-            print(f"  t={int(time.time()-t0)}s inGame={gs.get('inGame')} hp={hp} food={_me.get('food')}/{_me.get('saturation')} eat={_fd} pos={pos} items={inv.get('items')} busy={ht.get('busy')}{dl}")
+            print(f"  t={int(time.time()-t0)}s inGame={gs.get('inGame')} hp={hp} food={_me.get('food')}/{_me.get('saturation')} eat={_fd} pos={pos} items={inv.get('items')} held={_held} busy={ht.get('busy')}{dl}")
         except Exception as e:
             print(f"  poll error (client may be busy): {str(e)[:80]}")
     # Leave the world before stopping defence: the server continues ticking

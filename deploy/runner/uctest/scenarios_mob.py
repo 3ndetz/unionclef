@@ -20,7 +20,7 @@ import time
 from .actors import KIT_SWORD
 from .arena import STAND_Y
 from .scenario import Criterion, Scenario
-from .survival import disconnect_and_stop
+from .survival import disconnect_and_stop, inventory_counts
 
 
 def _zombie_count(ctx):
@@ -1319,26 +1319,8 @@ def _count(ctx, etype):
 
 
 def _pearls_in_inventory(inv):
-    """Count the player's slots once. heldItem mirrors the selected hotbar slot."""
-    if not isinstance(inv, dict) or inv.get("ok") is not True:
-        return None
-    slots = inv.get("slots")
-    # 1.21.11 returns 43 slots including the two extra equipment indices.
-    if not isinstance(slots, list) or len(slots) != 43:
-        return None
-    total = 0
-    for index, slot in enumerate(slots):
-        if not isinstance(slot, dict) or slot.get("index") != index:
-            return None
-        if slot.get("empty") is True:
-            continue
-        item, count = slot.get("item"), slot.get("count")
-        if (slot.get("empty") is not False or not isinstance(item, str) or not item
-                or type(count) is not int or count < 1):
-            return None
-        if item == "minecraft:ender_pearl":
-            total += count
-    return total
+    totals = inventory_counts(inv)
+    return None if totals is None else totals.get("minecraft:ender_pearl", 0)
 
 
 class MobEndermen(MobMelee):

@@ -2,7 +2,9 @@
 import unittest
 from types import SimpleNamespace
 
-from uctest.survival import disconnect_before_stop, disconnect_gateway, GATEWAY_SOURCE, NetherEntry, DeathCounters, watchdog_crashed
+from uctest.survival import (disconnect_before_stop, disconnect_gateway, GATEWAY_SOURCE,
+                             INVENTORY_SOURCE, NetherEntry, DeathCounters, watchdog_crashed,
+                             save_nether_entry)
 
 
 class DeathCounterTests(unittest.TestCase):
@@ -34,7 +36,52 @@ class DeathCounterTests(unittest.TestCase):
             "[15:08:10] [Server Watchdog/ERROR]: Considering it to be crashed, server will forcibly shutdown."]))
 
 
+class ObjectiveCountTests(unittest.TestCase):
+    def test_gateway_counts_exact_stacks_and_distinguishes_missing_inventory(self):
+        gateway = {}
+        exec(INVENTORY_SOURCE, gateway)
+        count = gateway["objective_counts"]
+        slots = [dict(index=i, empty=True) for i in range(43)]
+        snapshot = dict(ok=True, slots=slots, heldItem=slots[2])
+        self.assertEqual(count(snapshot), {})
+        slots[1].update(empty=False, item="mod:ender_pearl", count=9)
+        slots[2].update(empty=False, item="minecraft:ender_pearl", count=2)
+        slots[40].update(empty=False, item="minecraft:ender_pearl", count=1)
+        slots[3].update(empty=False, item="minecraft:ender_eye", count=2)
+        slots[4].update(empty=False, item="minecraft:blaze_rod", count=5)
+        slots[5].update(empty=False, item="minecraft:blaze_powder", count=3)
+        slots[38].update(empty=False, item="minecraft:elytra", count=1)
+        self.assertEqual(count(snapshot), dict(ender_pearl=3, ender_eye=2, blaze_rod=5,
+                                              blaze_powder=3, elytra=1))
+        slots.pop()
+        self.assertIsNone(count(snapshot))
+
+
 class NetherEntryTests(unittest.TestCase):
+    def test_raw_entry_changes_no_mobs_or_effects(self):
+        actions = []
+        save_nether_entry(raw=True, bot="tester", run=3, command=actions.append,
+                          save=lambda name, note: actions.append(name))
+        self.assertEqual(actions, ["nether-raw"])
+
+    def test_assisted_drill_keeps_its_own_checkpoint(self):
+        actions = []
+        save_nether_entry(raw=False, bot="tester", run=4, command=actions.append,
+                          save=lambda name, note: actions.append(name))
+        self.assertIn("kill @e[type=minecraft:hoglin,distance=..80]", actions)
+        self.assertIn("effect give tester minecraft:instant_health 1 20 true", actions)
+        self.assertIn("effect give tester minecraft:fire_resistance 30 0 true", actions)
+        self.assertEqual(actions[-1], "nether-fresh")
+
+    def test_logout_save_recovers_dimension_without_live_rcon(self):
+        meta = dict(bot={}, bot_offline_pos=["minecraft:the_nether", [45, 98]])
+        entry = NetherEntry.from_checkpoint(meta)
+        self.assertTrue(entry.seen_nether)
+        self.assertFalse(entry.observe("OVERWORLD"))
+        self.assertFalse(entry.observe("NETHER"))
+        self.assertFalse(NetherEntry.from_checkpoint(None).seen_nether)
+        self.assertFalse(NetherEntry.from_checkpoint(dict(bot_offline_pos=[])).seen_nether)
+
     def test_resume_never_replaces_entry_after_missing_poll(self):
         for saved in ('"minecraft:the_nether"', ""):
             entry = NetherEntry(saved)

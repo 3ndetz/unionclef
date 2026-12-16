@@ -1,5 +1,21 @@
 # Progress
 
+## 2026-12-16 - Keeping the Nether crossing raw
+
+- Investigate. The smokerH log showed a raw restore followed by automatic
+  healing and fire resistance on entry. The old nether-fresh save records
+  the intervention. A starting pearl also hid later gains on the ladder.
+- Plan. Separate raw transitions from the assisted drill. Count each
+  inventory slot once and distinguish unavailable quantities from zero.
+- Implement. Raw entry now saves nether-raw without issuing mob or effect
+  commands. Logout saves use the offline dimension when RCON has no player.
+  The runner and the shelter test share a slot validator. Runner tests ran
+  109 cases with one skip. Replaying the inventory summary on 85 saved
+  inventory lists matched their stack totals and objective counts, including
+  30 with objective items. A live crossing still needs observation. The
+  client failed the start gate at 4 FPS in shelterV. The save after logout
+  still holds two pearls, one raw porkchop and a stone sword at 20 HP.
+
 ## 2026-12-16 - Keeping table transactions out of the movement loop
 
 - Investigate. shelterT from dec15-step-shelterR reported one position
