@@ -654,6 +654,29 @@ public abstract class CustomBaritoneGoalTask extends Task implements ITaskRequir
         return false;
     }
 
+    /**
+     * Baritone MovementParkour.java:251-300 commits to a jump with its own
+     * sprint and take-off inputs. The queue may decline that move. On hillC
+     * the walker then ran four cells towards the next ledge without jumping
+     * and fell 35 blocks. FastPlanner marks jumps for the physics executor
+     * and can also choose a bridge or a detour from the current support.
+     */
+    private boolean routeGapViaPlanner(AltoClef mod, AltoGoal goal, net.minecraft.util.math.Vec3d target,
+                                        java.util.List<BlockPos> cells) {
+        if (!kaptainwutax.tungsten.path.movements.MovementQueue.needsParkour(mod.getWorld(), cells)) {
+            return false;
+        }
+        kaptainwutax.tungsten.task.BlockPathWalker.stop();
+        var executor = kaptainwutax.tungsten.TungstenModDataContainer.EXECUTOR;
+        if (executor != null) executor.stop = false;
+        kaptainwutax.tungsten.task.FastNavigator.start(target, at -> reachedAt(mod, goal, at, false));
+        twFnGoal = BlockPos.ofFloored(target);
+        Debug.logMessage("Tungsten: grid route needs a running jump, planning from current support");
+        setDebugState("Planning a gap crossing with Tungsten");
+        checker.reset();
+        return true;
+    }
+
     /** True when the bot is stuck at the edge of a GAP (a real drop) in the goal's
      *  horizontal direction — a "bridge here" signal, distinct from a wall (cell
      *  ahead solid) or a step-down. Cell ahead toward the goal must be clear (not a
@@ -1303,6 +1326,10 @@ public abstract class CustomBaritoneGoalTask extends Task implements ITaskRequir
                     // refusal counter also 0, while the search kept finding paths. The walker
                     // stays as the fallback for a route the queue declines, exactly as in
                     // FollowEntityTask.
+                    // Keep the approach when the queue has no jump movement.
+                    // A plain prefix can otherwise finish at the lip with no run-up.
+                    if (!kaptainwutax.tungsten.TungstenConfig.get().queueParkour
+                            && routeGapViaPlanner(mod, goal, gp, bfs)) return true;
                     boolean queuedRoute = false;
                     if (kaptainwutax.tungsten.TungstenConfig.get().navUsesQueue
                             && !kaptainwutax.tungsten.path.movements.MovementQueue.isRunning()
@@ -1326,6 +1353,8 @@ public abstract class CustomBaritoneGoalTask extends Task implements ITaskRequir
                     }
                     if (!queuedRoute
                             && !kaptainwutax.tungsten.path.movements.MovementQueue.isRunning()) {
+                        if (kaptainwutax.tungsten.TungstenConfig.get().queueParkour
+                                && routeGapViaPlanner(mod, goal, gp, bfs)) return true;
                         kaptainwutax.tungsten.task.BlockPathWalker.startBFS(bfs);
                     }
                     Nav.cancel();
@@ -1377,6 +1406,10 @@ public abstract class CustomBaritoneGoalTask extends Task implements ITaskRequir
                     // refusal counter also 0, while the search kept finding paths. The walker
                     // stays as the fallback for a route the queue declines, exactly as in
                     // FollowEntityTask.
+                    // Keep the approach when the queue has no jump movement.
+                    // A plain prefix can otherwise finish at the lip with no run-up.
+                    if (!kaptainwutax.tungsten.TungstenConfig.get().queueParkour
+                            && routeGapViaPlanner(mod, goal, gp, wps)) return true;
                     boolean queuedRoute = false;
                     if (kaptainwutax.tungsten.TungstenConfig.get().navUsesQueue
                             && !kaptainwutax.tungsten.path.movements.MovementQueue.isRunning()
@@ -1386,6 +1419,8 @@ public abstract class CustomBaritoneGoalTask extends Task implements ITaskRequir
                     }
                     if (!queuedRoute
                             && !kaptainwutax.tungsten.path.movements.MovementQueue.isRunning()) {
+                        if (kaptainwutax.tungsten.TungstenConfig.get().queueParkour
+                                && routeGapViaPlanner(mod, goal, gp, wps)) return true;
                         kaptainwutax.tungsten.task.BlockPathWalker.startBFS(wps);
                     }
                     Nav.cancel();

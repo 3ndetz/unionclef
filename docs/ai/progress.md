@@ -1,5 +1,22 @@
 # Progress
 
+## 2026-12-17 - A gap with twisting vines
+
+- Investigate. In hillC a walking route ran off the lip of a gap.
+  In foodVineSecond both trials went from Y=-51 to Y=-60 and
+  20 to 16 HP. The vine reaches the upper lip but is not a floor.
+- Plan. Detect a jump the queue cannot execute before walking its
+  prefix. Give FastNavigator the route from the present support.
+  Record launch, actual landing, minimum height and health.
+- Implement. The clean gate build reached the target radius twice
+  in gateVine with full health but neither observation included
+  feet on the far shelf. Kept both failed verdicts. Wait for a
+  grounded height inside the shelf before ending the observation.
+  gateJump at 29 FPS recorded (14.62, -51, 0.34), minimum Y=-51,
+  health 20, no falls or freezes. The video gateEnd-play.mp4 shows
+  the jump at 239.75 s and the finished task by 242.25 s.
+  Open terrain and adjacent gap courses remain to be checked.
+
 ## 2026-12-17 - A gateway crossing and an End ship fixture
 
 - Investigate. In foodEnd the gateway approach ended 5.1 and 4.5
@@ -14,7 +31,8 @@
 - Implement. The clean gate build reached 2.0 blocks on the approach
   at 22.5 FPS. In end_gateway_transit the pearl count fell from one
   to zero. Starting at (0.5, 78, 0.5) the bot reached (840.5, 90, 8.5)
-  in the End at 8.70 s, 29.5 FPS. The course gives resistance and
+  in the End. The client finished in 4.4 s and the runner observed
+  the landing at 8.70 s, 29.5 FPS. The course gives resistance and
   sets the exit before the command. No test teleport during the run.
   In end_ship_wings only the ship frame emptied. The first elytra
   appeared in inventory at 4.68 s, 26 FPS, following a first pickup

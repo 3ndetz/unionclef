@@ -157,6 +157,67 @@ class NavGaps(NavCourse):
         return (x + 2, STAND_Y, 0)
 
 
+class NavVineGap(NavCourse):
+    """The hillC gap. A twisting vine reaches the lip but cannot support a walk."""
+    id = "nav_vine_gap"
+    start_y = STAND_Y + 9
+    goal_tolerance = 1.5
+    duration = 60
+
+    def course(self, arena, ctx):
+        # The lower floor catches a failed jump so that a fall remains measurable.
+        # The two shelves are four cells apart. The middle column is climbable.
+        h = self.start_y - 1
+        arena.floor(-4, -4, 17, 4, "warped_nylium")
+        arena._fill(-3, h, -1, 4, h, 1, "warped_nylium")
+        arena._fill(8, h, -1, 16, h, 1, "warped_nylium")
+        arena._fill(6, STAND_Y, 0, 6, h - 1, 0, "twisting_vines_plant")
+        arena._fill(6, h, 0, 6, h, 0, "twisting_vines[age=25]")
+        return (14, self.start_y, 0)
+
+    def drive_start(self, ctx):
+        h = self.start_y - 1
+        for x, block in ((4, "warped_nylium"), (5, "air"), (6, "twisting_vines"),
+                         (7, "air"), (8, "warped_nylium")):
+            if "passed" not in ctx.rcon.cmd(f"execute if block {x} {h} 0 {block}").lower():
+                raise RuntimeError(f"Bad gap at {x} {h} 0, expected {block}")
+        takeoff = ctx.bot.pos()
+        if not takeoff or not self.on_start(takeoff):
+            raise RuntimeError(f"Bad starting position for gap: {takeoff}")
+        ctx.geo["gap_start"] = takeoff
+        gx, gy, gz = ctx.geo["goal"]
+        ctx.geo["fps"] = []
+        ctx.bot.cmd(f"@goto {gx} {gy} {gz}")
+
+    def on_start(self, pos):
+        x, y, z = pos
+        return -1 <= x < 5 and abs(y - self.start_y) < 0.1 and -1 <= z < 2
+
+    def on_far_shelf(self, pos):
+        x, y, z = pos
+        return 8 <= x < 17 and abs(y - self.start_y) < 0.1 and -1 <= z < 2
+
+    def early_stop(self, ctx):
+        # The goal sphere catches a sprinting player in mid-air. Preserve
+        # that arrival time, but observe contact before ending the run.
+        last = ctx.samples[-1].get("bot") if ctx.samples else None
+        return bool(last and (last[1] < self.start_y - 2
+                              or (super().early_stop(ctx) and self.on_far_shelf(last))))
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        positions = [s["bot"] for s in ctx.samples if s.get("bot")]
+        start = bool(ctx.geo.get("gap_start")) and self.on_start(ctx.geo["gap_start"])
+        landed = any(self.on_far_shelf(p) for p in positions)
+        final = tuple(round(v, 2) for v in positions[-1]) if positions else None
+        low = min((p[1] for p in positions), default=None)
+        hp = min((s["bot_hp"] for s in ctx.samples if s.get("bot_hp") is not None), default=None)
+        yield Criterion("launched and landed on the upper shelves",
+                        start and landed and low is not None and low >= self.start_y - 0.5,
+                        f"start={start} landed={landed} min_y={low} final={final}")
+        yield Criterion("took no damage", hp is not None and hp >= 19.5, f"min_hp={hp}")
+
+
 class NavDescend(NavCourse):
     """Safe drops of 1, 2 and 3 — descend moves without fall damage.
 
@@ -949,6 +1010,6 @@ class NavTunnel(NavCourse):
         yield Criterion("dig timing (recorded, not gated)", True, str(ds) if ok else "unread")
 
 
-SCENARIOS = [NavFlat, NavStaircase, NavSteep, NavGaps, NavDescend, NavCliff,
+SCENARIOS = [NavFlat, NavStaircase, NavSteep, NavGaps, NavVineGap, NavDescend, NavCliff,
              NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavBridge, NavHazard,
              NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBridge, NavLavaRestock, NavLavaAscent, NavLavaDescent, NavPowder, NavPowderPit, NavTunnel]

@@ -588,6 +588,14 @@ public final class MovementQueue {
         return true;
     }
 
+    /** A route containing a true running jump cannot be replayed as walking waypoints. */
+    public static boolean needsParkour(WorldView world, List<BlockPos> cells) {
+        for (int i = 1; i < cells.size(); i++) {
+            if (isParkourEdge(world, cells.get(i - 1), cells.get(i))) return true;
+        }
+        return false;
+    }
+
     private static boolean isDiagonalEdge(BlockPos a, BlockPos b) {
         int dy = b.getY() - a.getY();
         if (dy < -1 || dy > 1) {
