@@ -256,6 +256,39 @@ class CraftStonePickaxe(CraftTable):
                         f"table={_has(ctx, 'crafting_table')} sticks={_has(ctx, 'stick')}")
 
 
+class CraftOverheadTable(CraftTable):
+    """shelterT. A table closes the top of a two-block-high stone shaft."""
+
+    id = "craft_overhead_table"
+    bot_kit = ["give {name} stick 4", "give {name} cobblestone 64"]
+
+    def drive_start(self, ctx):
+        ctx.rcon.cmd("time set day")
+        ctx.rcon.cmd(f"clear {ctx.bot.name}", allow_reject=True)
+        for line in self.bot_kit:
+            ctx.rcon.cmd(line.format(name=ctx.bot.name))
+        for x, z in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            ctx.rcon.cmd(f"fill {x} {STAND_Y} {z} {x} {STAND_Y + 1} {z} stone")
+        ctx.rcon.cmd(f"setblock 0 {STAND_Y + 2} 0 crafting_table")
+        time.sleep(1)
+        ctx.bot.cmd("@get stone_sword")
+
+    def early_stop(self, ctx):
+        return _has(ctx, "stone_sword")
+
+    def judge(self, ctx):
+        yield Criterion("crafted a stone sword", self.early_stop(ctx))
+        checks = [f"if block 0 {STAND_Y + 2} 0 crafting_table"]
+        checks += [f"if block {x} {STAND_Y + dy} {z} stone"
+                   for x, z in ((1, 0), (-1, 0), (0, 1), (0, -1)) for dy in (0, 1)]
+        result = ctx.rcon.cmd("execute " + " ".join(checks), allow_reject=True)
+        yield Criterion("used the table without digging an exit", "Test passed" in result, result)
+
+    def cleanup(self, ctx):
+        ctx.rcon.cmd(f"fill -1 {STAND_Y} -1 1 {STAND_Y + 2} 1 air", allow_reject=True)
+        super().cleanup(ctx)
+
+
 class MineStone(CraftTable):
     """Gathering, not crafting: a pickaxe and a stone floor, and eight cobblestone asked for.
 
@@ -2010,7 +2043,7 @@ class LavaBoxedSource(LavaFarLake):
         ctx.geo["bot_spawn"] = f"0.5 {STAND_Y} 0.5 -90 0"
 
 
-SCENARIOS = [CraftTable, CraftWoodPickaxe, CraftPickaxeMixedWood, CraftFullInventory, CraftStonePickaxe, MineStone, SmeltIron, CookProtectedSmoker,
+SCENARIOS = [CraftTable, CraftWoodPickaxe, CraftPickaxeMixedWood, CraftFullInventory, CraftStonePickaxe, CraftOverheadTable, MineStone, SmeltIron, CookProtectedSmoker,
              CraftIronPickaxe, WanderRecovery, CraftAtDistantTable,
              ChopTree, ChopCanopy, MineDiamond, MineCoal, GotoThenMine, EscapeLava, EscapeLavaPool, EscapeLavaStep, EscapeLavaDeep, EscapeLavaDeepKit, EscapeLavaDeepFed,
              PickupDrop, PickupDropSide, PickupDropLedge, PickupDropPit,

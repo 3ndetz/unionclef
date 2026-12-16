@@ -1,5 +1,24 @@
 # Progress
 
+## 2026-12-16 - Keeping table transactions out of the movement loop
+
+- Investigate. shelterT from dec15-step-shelterR reported one position
+  and 31 mining timeouts in eight minutes. tableT.png showed the table
+  open with one cobblestone in the grid. The expired craft timer selected
+  a wander every tick. A stale mining target also kept requesting tool
+  swaps under the open handler.
+- Plan. Collect matching table output first. Keep partial grids and
+  cursor moves with manual crafting. Only request a recipe on an empty
+  grid and leave tool selection to the open screen.
+- Implement. shelterU from the same save had to wait for dawn. It made
+  the sword, got out and found food. The saved inventory has a stone
+  sword, a raw porkchop, two pearls and 20 HP. Median 8 FPS, no timing
+  comparison. After the tool change the clean build 824c50b3df0a passed
+  4/4 including craft_overhead_table with intact walls, stone pickaxe,
+  full inventory and mining. Runner tests ran 105 cases with one skip.
+  The original 1 GiB server hit its watchdog during restore in shelterS.
+  The next two restores used 3 GiB and retained the same data volume.
+
 ## 2026-12-16 - Building cover in the open
 
 - Investigate. shelterR resumed death384-1216-0816-t312 with two pearls.

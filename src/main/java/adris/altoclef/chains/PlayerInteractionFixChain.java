@@ -82,7 +82,11 @@ public class PlayerInteractionFixChain extends TaskChain {
             // resumes. (Found 2026-09-10 from a live @gamer run the operator was watching.)
             boolean tungstenPlacing =
                     kaptainwutax.tungsten.TungstenModDataContainer.builderOwnsInputs();
-            if (mod.getControllerExtras().isBreakingBlock() && !tungstenPlacing) {
+            // InventoryBehavior.java:64-66 leaves container slots to the
+            // open screen. In shelterU the old break target survived opening
+            // a crafting table and kept requesting an axe during grid moves.
+            if (mod.getPlayer().currentScreenHandler == mod.getPlayer().playerScreenHandler
+                    && mod.getControllerExtras().isBreakingBlock() && !tungstenPlacing) {
                 BlockState state = mod.getWorld().getBlockState(mod.getControllerExtras().getBreakingBlockPos());
                 Optional<Slot> bestToolSlot = StorageHelper.getBestToolSlot(mod, state);
                 Slot currentEquipped = PlayerSlot.getEquipSlot();

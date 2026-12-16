@@ -6,7 +6,6 @@ import adris.altoclef.tasks.CraftGenericManuallyTask;
 import adris.altoclef.tasks.CraftGenericWithRecipeBooksTask;
 import adris.altoclef.tasks.CraftInInventoryTask;
 import adris.altoclef.tasks.ResourceTask;
-import adris.altoclef.tasks.movement.TimeoutWanderTask;
 import adris.altoclef.tasks.resources.CollectRecipeCataloguedResourcesTask;
 import adris.altoclef.tasks.slot.MoveInaccessibleItemToInventoryTask;
 import adris.altoclef.tasks.slot.ReceiveCraftingOutputSlotTask;
@@ -18,7 +17,7 @@ import adris.altoclef.util.helpers.ItemHelper;
 import adris.altoclef.util.helpers.StorageHelper;
 import adris.altoclef.util.slots.PlayerSlot;
 import adris.altoclef.util.slots.Slot;
-import adris.altoclef.util.time.TimerGame;
+import adris.altoclef.util.slots.CraftingTableSlot;
 import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
@@ -206,14 +205,12 @@ public class CraftInTableTask extends ResourceTask {
 
 class DoCraftInTableTask extends DoStuffInContainerTask {
 
-    private final float CRAFT_RESET_TIMER_BONUS_SECONDS = 10;
-
     private final RecipeTarget[] _targets;
 
     private final boolean _collect;
 
     private final CollectRecipeCataloguedResourcesTask _collectTask;
-    private final TimerGame _craftResetTimer = new TimerGame(CRAFT_RESET_TIMER_BONUS_SECONDS);
+    private RecipeTarget requestedRecipe;
     private int _craftCount;
 
     public DoCraftInTableTask(RecipeTarget[] targets, boolean collect, boolean ignoreUncataloguedSlots) {
@@ -342,14 +339,26 @@ class DoCraftInTableTask extends DoStuffInContainerTask {
             }
         }
 
+        // GetToBlockProcess.java:218-220 ends navigation when the GUI
+        // opens. An open table owns the input until its transaction ends.
+        // shelterT timed out with a cobblestone in the grid, then tried
+        // to mine through the GUI for the rest of the run.
+        if (!isContainerOpen(mod)) {
+            requestedRecipe = null;
+        } else {
+            ItemStack output = StorageHelper.getItemStackInSlot(CraftingTableSlot.OUTPUT_SLOT);
+            for (RecipeTarget target : _targets) {
+                if (!output.isEmpty() && output.getItem() == target.getOutputItem()
+                        && mod.getItemStorage().getItemCount(target.getOutputItem()) < target.getTargetCount()) {
+                    requestedRecipe = null;
+                    return new ReceiveCraftingOutputSlotTask(CraftingTableSlot.OUTPUT_SLOT, target.getTargetCount());
+                }
+            }
+        }
+
         // Check if we need to collect items and the collect task is not finished
         if (_collect && !_collectTask.isFinished() && !StorageHelper.hasRecipeMaterialsOrTarget(mod, _targets)) {
             return _collectTask;
-        }
-
-        // Reset the craft reset timer if the container is not open
-        if (!isContainerOpen(mod)) {
-            _craftResetTimer.reset();
         }
 
         // Check if there is any inaccessible item in the recipes and move it to the inventory
@@ -404,15 +413,6 @@ class DoCraftInTableTask extends DoStuffInContainerTask {
      */
     @Override
     protected Task containerSubTask(AltoClef mod) {
-        // Calculate the interval based on the container item move delay and a bonus duration
-        float interval = mod.getModSettings().getContainerItemMoveDelay() * 10 + CRAFT_RESET_TIMER_BONUS_SECONDS;
-        _craftResetTimer.setInterval(interval);
-
-        // If the craft reset timer has elapsed, return a TimeoutWanderTask
-        if (_craftResetTimer.elapsed()) {
-            return new TimeoutWanderTask(5);
-        }
-
         // Iterate through each target recipe
         for (RecipeTarget target : _targets) {
             // Check if the output item count meets the target count
@@ -443,7 +443,15 @@ class DoCraftInTableTask extends DoStuffInContainerTask {
             //$$ // task does would replace the already-open CraftingScreenHandler with the small
             //$$ // 2x2 grid and desync isContainerOpen() on the very next tick -- so this sends
             //$$ // clickRecipe against the screen that is ALREADY open instead of opening one.
-            //$$ if (mod.getModSettings().shouldUseCraftingBookToCraft() && player != null
+            //$$ // Never repopulate the grid in the middle of a manual slot move.
+            //$$ // Give the book one request per recipe, then complete partial
+            //$$ // input with the regular slot mover if no output appeared.
+            //$$ boolean emptyGrid = StorageHelper.getItemStackInCursorSlot().isEmpty();
+            //$$ for (Slot slot : CraftingTableSlot.INPUT_SLOTS) {
+            //$$     if (!StorageHelper.getItemStackInSlot(slot).isEmpty()) emptyGrid = false;
+            //$$ }
+            //$$ if (emptyGrid && requestedRecipe != target
+            //$$         && mod.getModSettings().shouldUseCraftingBookToCraft() && player != null
             //$$         && mod.getWorld() != null && mod.getSlotHandler().canDoSlotAction()) {
             //$$     net.minecraft.util.context.ContextParameterMap ctx =
             //$$             net.minecraft.recipe.display.SlotDisplayContexts.createParameters(mod.getWorld());
@@ -457,6 +465,7 @@ class DoCraftInTableTask extends DoStuffInContainerTask {
             //$$         for (net.minecraft.recipe.RecipeDisplayEntry entry : col.getAllRecipes()) {
             //$$             for (ItemStack shown : entry.getStacks(ctx)) {
             //$$                 if (shown.getItem() == target.getOutputItem() && col.isCraftable(entry.id())) {
+            //$$                     requestedRecipe = target;
             //$$                     mod.getController().clickRecipe(
             //$$                             player.currentScreenHandler.syncId, entry.id(), true);
             //$$                     mod.getSlotHandler().registerSlotAction();
