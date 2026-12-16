@@ -1,5 +1,19 @@
 # Progress
 
+## 2026-12-16 - Explicit protection across behaviour updates
+
+- Investigate. The mainline fix in 6e63f196 had a compile check. The live
+  result belonged to the 0.66 backport. The separate Tungsten deny zones
+  do not exercise the behaviour stack.
+- Plan. Add an explicit area in memory on an idle flat client. Probe both
+  Tungsten hooks and both behaviour predicates at three distinct cells.
+- Implement. On the clean 1.21.11 build e700620ffcfd, both checks denied
+  the explicit cell through push, temporary place, temporary break and pop.
+  The second cell followed only the temporary predicates. The third stayed
+  open. Restoring the original list returned all checks to their initial
+  state. No world edits were needed. Run explicit_area_test.py as described
+  in its header.
+
 ## 2026-12-16 - Count supplies between observations
 
 - Investigate. The six-minute threeNearA observation from death341-1216-1630-t321

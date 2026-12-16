@@ -1,6 +1,10 @@
 # TODOs
 
-- [ ] Preserve explicit place/break protections through behaviour-stack updates. A deployed 0.66 live regression showed direct registration outside the stack can be discarded when temporary predicates are applied. Mainline still registers these predicates directly. Compile and verify with an explicit protected area and behaviour updates before closing.
+- [x] Preserve explicit place and break protections through behaviour updates.
+  Verified on 1.21.11 on 2026-12-16 with `deploy/runner/explicit_area_test.py`.
+  Adding temporary place and break predicates retained the explicit area.
+  Popping removed only the temporary restrictions. Both Tungsten hooks and
+  the behaviour settings agreed at each step. The original list was restored.
 
 <!-- VOIDGUARD-LAVA-CLAMP-MISSING-FROM-APPLY-2026-09-20 -->
 
