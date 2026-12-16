@@ -6,9 +6,16 @@ Every fill is chunked per y-layer to stay under the vanilla 32768-block cap.
 Markers: lime concrete = start/friendly side, red concrete = objective side.
 """
 
+import math
+
 FLOOR_Y = -61          # the y of the block players stand ON
 STAND_Y = -60          # the y players are teleported to
 VOID_BOTTOM = -64
+
+
+def spawn_block(x, y, z):
+    """Minecraft floors each coordinate. At X=-0.7 truncating to 0 respawned the player in lava."""
+    return " ".join(str(math.floor(float(c))) for c in (x, y, z))
 
 
 class ArenaBuilder:
@@ -104,7 +111,7 @@ class ArenaBuilder:
             self.rcon.cmd(f"fill {x2} {y} {z1} {x2} {y} {z2} {block}")
 
     def set_spawn(self, x, y, z):
-        self.rcon.cmd(f"setworldspawn {int(x)} {int(y)} {int(z)}")
+        self.rcon.cmd(f"setworldspawn {spawn_block(x, y, z)}")
 
     def island(self, cx, cz, half, block="stone"):
         self.floor(cx - half, cz - half, cx + half, cz + half, block)

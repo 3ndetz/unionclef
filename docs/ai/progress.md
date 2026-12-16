@@ -1,5 +1,19 @@
 # Progress
 
+## 2026-12-17 - Spawn on the requested side of zero
+
+- Investigate. At 15 s in cornerLip-play the player was already burning,
+  before the first command. Both spawn commands had turned X = -0.7
+  into block 0, over the lava. Discarded both runs.
+- Plan. Use the same floor operation as a Minecraft block position.
+  Preserve the exact coordinates and yaw of the final teleport.
+- Implement. Share the block conversion between the world spawn and
+  each personal spawn. The corrected course starts just inside the wall
+  clearance at (-0.65, -56, 1.3). Both resets produced those measured
+  coordinates. Both control runs crossed the shelf without damage.
+  The old jar lacks the new landing counter, so these runs cannot pass
+  that additional check. Runner suite 170 tests with one skip.
+
 ## 2026-12-17 - A turn above the lava lake
 
 - Investigate. In horizonA the planner offered the same diagonal across a

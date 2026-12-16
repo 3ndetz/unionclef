@@ -1,6 +1,7 @@
 """uctest actors — Bot wrapper over one headless client container."""
 import time
 
+from .arena import spawn_block
 from .harness import Py4jClient, wait_for
 
 
@@ -206,9 +207,7 @@ class Bot:
         # enough: a player carries its own stored respawn position, so a bot
         # that dies mid-scenario reappeared at the world default (y=101) and
         # spent the rest of the run wandering there, poisoning every metric.
-        parts = spawn.split()
-        self.rcon.cmd(f"spawnpoint {self.name} "
-                      f"{int(float(parts[0]))} {int(float(parts[1]))} {int(float(parts[2]))}")
+        self.rcon.cmd(f"spawnpoint {self.name} {spawn_block(*spawn.split()[:3])}")
         self.rcon.cmd(f"kill {self.name}")
         wait_for(f"{self.name} respawned",
                  lambda: (self.health() or 0) >= 19.9, 60, 3, self.log)
