@@ -625,6 +625,23 @@ public class BlockPathWalker {
             }
         }
 
+        // PathExecutor.java:102-110 rewinds to the last valid movement.
+        // On nav_lava_descent the box still stood on X=12 but its centre
+        // was at X=13.16. Replanning selected the correct support and
+        // immediately skipped it, so the turn over lava was refused 15
+        // times. Finish the supported edge first, as holdCorner does below.
+        if (waypointIdx > 0 && player.isOnGround() && navigatorLeg) {
+            BlockPos previous = path.get(waypointIdx - 1);
+            BlockPos next = path.get(waypointIdx);
+            if (next.getY() <= previous.getY() && previous.getY() == player.getBlockPos().getY()
+                    && !previous.equals(player.getBlockPos())
+                    && previous.equals(FastNavigator.supportedFeet(player))
+                    && kaptainwutax.tungsten.path.RouteHazards.segmentLethal(
+                            player.getEntityWorld(), player.getEntityPos(), Vec3d.ofBottomCenter(next))) {
+                waypointIdx--;
+            }
+        }
+
         BlockPos wp = path.get(waypointIdx);
         Vec3d wpPos = Vec3d.ofBottomCenter(wp);
         Vec3d playerPos = player.getEntityPos();
@@ -933,7 +950,9 @@ public class BlockPathWalker {
             hmc.options.sprintKey.setPressed(false);
             hmc.options.jumpKey.setPressed(false);
             Debug.logMessage("Walker: route ahead is lethal (hazard) -> stop, replan");
+            boolean cancelApproach = navigatorLeg;
             stop();
+            if (cancelApproach) FastNavigator.rejectApproach();
             return;
         }
         MinecraftClient mc = MinecraftClient.getInstance();

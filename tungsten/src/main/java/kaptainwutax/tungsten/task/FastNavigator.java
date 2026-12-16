@@ -433,6 +433,15 @@ public final class FastNavigator {
     /** Face the cell's centre (mouse pipeline, no gaze teleport) and walk to it, sneaking for
      *  the last block so the body cannot overshoot an edge. */
     private static void steerTo(ClientPlayerEntity player, BlockPos cell) {
+        // A centring correction is still a movement. Verify the actual
+        // segment each tick (PathExecutor.java:196-210), including the
+        // approach to a pillar after a queue has given up its leg.
+        if (kaptainwutax.tungsten.path.RouteHazards.segmentLethal(
+                player.getEntityWorld(), player.getEntityPos(), Vec3d.ofBottomCenter(cell))) {
+            Debug.logMessage("FastNavigator: unsafe alignment to " + cell.toShortString());
+            rejectApproach();
+            return;
+        }
         double dx = cell.getX() + 0.5 - player.getX(), dz = cell.getZ() + 0.5 - player.getZ();
         float yaw = (float) Math.toDegrees(-Math.atan2(dx, dz));
         kaptainwutax.tungsten.util.WindMouseRotation.INSTANCE.setTarget(yaw, player.getPitch());
@@ -576,7 +585,7 @@ public final class FastNavigator {
         stallTicks = 0;
         lastDist = Double.MAX_VALUE;
         planAhead(TungstenMod.mc.player != null
-                ? TungstenMod.mc.player.getBlockPos() : BlockPos.ofFloored(target));
+                ? supportedFeet(TungstenMod.mc.player) : BlockPos.ofFloored(target));
     }
 
     /**
@@ -811,7 +820,7 @@ public final class FastNavigator {
             // actually in, with everything the planner has (dig, pillar, bridge). Only when a
             // fresh plan from this same cell ALSO goes nowhere is the goal unreachable from here,
             // and that is said out loud so the caller can blacklist with a reason.
-            BlockPos here = player.getBlockPos();
+            BlockPos here = supportedFeet(player);
             if (stallReplanCell == null || !stallReplanCell.equals(here)) {
                 stallReplanCell = here;
                 stallTicks = 0;
@@ -910,7 +919,7 @@ public final class FastNavigator {
             legTail = null;
             navBreakResumed++;
             digDoneMs = System.currentTimeMillis();
-            planAhead(player.getBlockPos());   // the dig moved the body; plan from where it is
+            planAhead(supportedFeet(player));   // the dig moved the body
             return;
         }
         if (pendingBreakCells != null && !BlockPathWalker.isRunning()
@@ -989,7 +998,7 @@ public final class FastNavigator {
                             physicsHandoffTarget.toShortString(), PHYSICS_PRIMARY_MS, PHYSICS_FAILURE_MS));
                 }
             }
-            planAhead(player.getBlockPos());   // continue from wherever we actually landed
+            planAhead(supportedFeet(player));   // continue from wherever we actually landed
             return;
         }
 
@@ -1428,7 +1437,7 @@ public final class FastNavigator {
             return;
         }
         if (!planning) {
-            planAhead(player.getBlockPos());
+            planAhead(supportedFeet(player));
         }
     }
 
@@ -1453,6 +1462,24 @@ public final class FastNavigator {
     // `nextLegBridge`/`nextLegMovement` above, which the actual bridge-vs-physics routing logic
     // reads. Confirmed dead via a codebase-wide grep before removing.
 
+    // PathExecutor.java:196-210 cancels the path, including any later
+    // actions. Stopping only the walker left its end-of-leg dig armed.
+    // In shelterQ at 05:58 the walker stopped at the bank and the body
+    // kept moving towards the marked blocks across lava with no walker.
+    static void rejectApproach() {
+        if (!active) return;
+        planGeneration.incrementAndGet();
+        planning = false;
+        swapOnNextPlan = false;
+        nextLegBridge = nextLegMovement = false;
+        nextBreakCells = pendingBreakCells = null;
+        nextBreakStand = pendingBreakStand = null;
+        pendingCrossing = null;
+        centerTicks = pillarSteerTicks = 0;
+        releaseSteer();
+        replanFromHere();
+    }
+
     /**
      * Re-plan from the bot's ACTUAL position, for a component that has just given up its leg.
      *
@@ -1469,7 +1496,10 @@ public final class FastNavigator {
         pendingPhysicsTarget = null;
         awaitingPhysics = false;
         var p = TungstenMod.mc.player;
-        if (p != null && !planning) planAhead(p.getBlockPos());
+        // PathExecutor.java:102-110 restarts on a valid movement. At X=13.22
+        // on nav_lava_descent only X=12 supported the player. The optional
+        // stale-tail correction is off by default and cannot fix this start.
+        if (p != null && !planning) planAhead(supportedFeet(p));
     }
 
     /**

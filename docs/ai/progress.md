@@ -1,5 +1,23 @@
 # Progress
 
+## 2026-12-16 - Replanning from the supported edge
+
+- Investigate. In shelterQ at 358.8 s the walker refused the route.
+  The approach continued into lava at 360.8 s. On nav_lava_descent
+  the centre stopped at X=13.225 over lava while the box rested on
+  X=12. A new search used the unsupported centre. On nav_bridge
+  two backplaces led to a five-cell jump from rest and 11 or 13 freezes.
+- Plan. Cancel the remaining handoff on refusal, check alignment,
+  restart from the supporting cell and finish that step before turning.
+  Price long jumps from rest against continuing the bridge.
+- Implement. Clean 1.21.11 build, staged SHA-256 prefix 311ea16bcb81.
+  The intermediate build passed nav_gaps and nav_lava_bridge twice
+  each but still stalled on the descent at 14 FPS. After correcting
+  the restart, footB passed 8/8 on one client. Descent took 16.2 and
+  15.2 s, bridge 13.4 and 13.8 s, with zero freezes. Lava step and
+  bend passed twice each. Bend FPS drift precludes a speed comparison.
+  Survival verification starts at death384-1216-0816-t312.
+
 ## 2026-12-16 - Shelter sight lines and suspended cover
 
 - Investigate. On dec15-step-shelterM the closest pillar was blind.

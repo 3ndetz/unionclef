@@ -102,10 +102,7 @@ public final class FastPlanner {
     /**
      * Max horizontal gap a parkour jump may cross, in blocks of AIR.
      *
-     * <p>Was 3, which silently made every 4-wide gap unplannable: `parkour()` emitted
-     * nothing, the route tailed at the take-off block, and the navigator took its
-     * dead-end branch. A vanilla sprint-jump clears 4 air blocks (the standard
-     * "4-block jump"), so 3 was leaving a real, commonly-built move on the table.
+     * Keep the physics search's extended range for nav_gaps with a run-up.
      */
     private static final int MAX_JUMP_GAP = 4;
     /**
@@ -1898,6 +1895,16 @@ public final class FastPlanner {
                 if (!PlayerFit.bodyFits(world, lx + 0.5, top, lz + 0.5)) continue;
                 double cost = ActionCosts.PARKOUR_ONE_BLOCK_COST * (gap + 1)
                         + ActionCosts.JUMP_PENALTY;
+                // MovementParkour.java:104-117 measures distance to the landing,
+                // including the last block. Without sprint it allows two air
+                // cells. A backplace ends crouched and a fresh plan at the lip
+                // has no approach. On nav_bridge a five-cell handoff from
+                // rest stalled twice. Price the missing approach as extending
+                // the bridge, keeping the jump available if building is banned.
+                if (gap > 2 && (from.parent == null || from.toPlace != null)) {
+                    cost += (gap - 2) * (ActionCosts.SNEAK_ONE_BLOCK_COST
+                            + ActionCosts.PLACE_ONE_BLOCK_COST * TungstenConfig.get().placeCostMultiplier);
+                }
                 relax(map, open, from, lx, from.y + dy, lz, cost, goal, true);
                 return;
             }
