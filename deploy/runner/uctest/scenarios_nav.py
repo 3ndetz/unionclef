@@ -792,6 +792,26 @@ class NavLavaAscent(NavLava):
         return (-10, self.start_y + 1, 0)
 
 
+class NavLavaDescent(NavLava):
+    """Descend a narrowing bank and turn on the last block above lava."""
+    id = "nav_lava_descent"
+    start_y = STAND_Y + 4
+    settings = {"navUsesQueue": "false", "verboseDebugLogging": "true"}
+    goal_tolerance = 1.5
+
+    def course(self, arena, ctx):
+        # shelterO: (185,35,80) to (187,34,80), then (188,32,81).
+        # The east shoulder ends in lava. The route turns south.
+        y = FLOOR_Y
+        arena._fill(-2, y - 1, -4, 18, y - 1, 13, "stone")
+        arena._fill(-2, y, -4, 18, y, 13, "lava")
+        arena._fill(-2, y + 4, -1, 9, y + 4, 0, "warped_nylium")
+        arena._fill(10, y + 3, 0, 11, y + 3, 0, "warped_nylium")
+        arena._fill(12, y + 2, 0, 12, y + 2, 0, "warped_nylium")
+        arena._fill(12, y + 1, 1, 12, y + 1, 10, "warped_nylium")
+        return (12, STAND_Y + 1, 9)
+
+
 class NavPowder(NavCourse):
     """A POWDER SNOW PATCH ACROSS THE CORRIDOR, WITH A CLEAN WALKWAY PAST IT (2026-09-24).
 
@@ -900,4 +920,4 @@ class NavTunnel(NavCourse):
 
 SCENARIOS = [NavFlat, NavStaircase, NavSteep, NavGaps, NavDescend, NavCliff,
              NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavBridge, NavHazard,
-             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBridge, NavLavaAscent, NavPowder, NavPowderPit, NavTunnel]
+             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBridge, NavLavaAscent, NavLavaDescent, NavPowder, NavPowderPit, NavTunnel]

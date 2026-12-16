@@ -702,14 +702,24 @@ public class BlockPathWalker {
         // radius is only a shortcut: on nav_lava_bend it skipped the corner
         // from X=13.42, then segmentLethal quite correctly rejected the
         // diagonal across lava. Finish the safe edge before taking the turn.
+        // MovementDescend.java:231-235 waits for the feet to reach the
+        // landing. On nav_lava_descent skipping the last level cell sent a
+        // diagonal ray through the platform and into lava underneath it.
+        // shelterO also advanced mid-fall over the last stair before a turn.
         boolean holdCorner = dist < 1.5 && player.isOnGround()
                 && waypointIdx + 1 < path.size()
                 && !player.getBlockPos().equals(wp)
                 && wp.getY() == player.getBlockPos().getY()
-                && path.get(waypointIdx + 1).getY() == wp.getY()
+                && path.get(waypointIdx + 1).getY() <= wp.getY()
                 && kaptainwutax.tungsten.path.RouteHazards.segmentLethal(
                         player.getEntityWorld(), playerPos, Vec3d.ofBottomCenter(path.get(waypointIdx + 1)));
-        if (!holdCorner && dist < 1.5 && (!onLadderNow || Math.abs(playerPos.y - wpPos.y) < 0.4)
+        boolean landingAtRisk = !player.isOnGround() && !onLadderNow
+                && waypointIdx > 0 && wp.getY() < path.get(waypointIdx - 1).getY()
+                && playerPos.y - wpPos.y >= 0.5 && dist < 1.5
+                && !overshootSafe(player.getEntityWorld(),
+                        Vec3d.ofBottomCenter(path.get(waypointIdx - 1)), wp)
+                && !player.getEntityWorld().getBlockState(wp.down()).isOf(net.minecraft.block.Blocks.SLIME_BLOCK);
+        if (!landingAtRisk && !holdCorner && dist < 1.5 && (!onLadderNow || Math.abs(playerPos.y - wpPos.y) < 0.4)
                 && !fallingToward && !standingAbove && !ascentNotReached && !finalStandNotReached) {
             waypointIdx++;
             if (waypointIdx >= path.size()) {
@@ -828,7 +838,8 @@ public class BlockPathWalker {
         // at walking pace with its full aim on it, and falls in because it arrives there. Same
         // here: while the waypoint is below the feet and close, no sprint, a tight bearing, no
         // hop, and the waypoint is held (standingAbove, G53) until the body drops.
-        boolean intoHole = standingAbove && dist < 1.6;
+        // A waypoint advance above may have selected a lower cell this tick.
+        boolean intoHole = onGround && !onLadderNow && playerPos.y - wpPos.y > 0.6 && dist < 1.6;
         if (intoHole) {
             facing = placerOwnsAim || yawErr < 8.0;
             walkerIntoHole++;
@@ -926,6 +937,7 @@ public class BlockPathWalker {
             return;
         }
         MinecraftClient mc = MinecraftClient.getInstance();
+        if (landingAtRisk && dist < 0.5) move = false;
         mc.options.forwardKey.setPressed(move);
         // WHY IS THE BOT STANDING? Measured: on three runs of four it never leaves the pad's
         // lip (minY stays at -53, maxX at 6.7-6.9) even though the drop onto the slime is
@@ -957,7 +969,9 @@ public class BlockPathWalker {
         if (!overshootSafe && move) {
             walkerNoSprintOvershoot++;
             // Releasing the key alone leaves an existing sprint latched.
-            if (holdCorner) player.setSprinting(false);
+            // MovementDescend.java:241-251,268-285 avoids carrying speed
+            // through a descent when the next column is dangerous.
+            if (holdCorner || intoHole) player.setSprinting(false);
         }
         mc.options.sprintKey.setPressed(move && !climbing && !intoHole && overshootSafe);   // sprint-jump overshoots a ledge, and a hole
         mc.options.backKey.setPressed(false);

@@ -1,5 +1,22 @@
 # Progress
 
+## 2026-12-16 - Walking down a bank above lava
+
+- Investigate. On dec15-step-shelterM, shelterO showed 2/14 pearls
+  before the player went into lava at (189,31,81). The 10 FPS run
+  died. The isolated nav_lava_descent course exposed an earlier
+  failure. Twice the walker stopped at X=8.35, 9.7 blocks short, with
+  12 freeze windows. Skipping the last level cell sent a sloping
+  segment through the solid platform and detected lava beneath it.
+- Plan. Keep that cell when the shortcut is unsafe and complete a
+  hazardous descent before turning or accelerating through the step.
+- Implement. BlockPathWalker now checks lower shortcuts and retains
+  the landing over a lethal runout. Clean 1.21.11 build, only this
+  class changed from the shelter candidate. descentB passed 7/7
+  (descent, bend, step, ascent, lane, bridge and steep). Goal sampled
+  at 7.6 s, distance 0.5, 20 HP, no lava or freezes at 24 FPS.
+  Runner tests: 104 passed, one skipped. Survival replay pending.
+
 ## 2026-12-16 - Stair arrival and planned bridge supports
 
 - Investigate. shelterL reached the final stair at (152,59,116) but
