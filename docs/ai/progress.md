@@ -1,5 +1,16 @@
 # Progress
 
+## 2026-12-16 - Count supplies between observations
+
+- Investigate. The six-minute threeNearA observation from death341-1216-1630-t321
+  began with three pearls. It ended with five and no new ladder item. The
+  ladder failed, as designed. The end save also holds five pearls at 20 HP.
+- Plan. Compare observed stacks before task dispatch and just before logout.
+  Keep the ladder verdict independent.
+- Implement. Print each changed item and the signed difference. A missing
+  snapshot reports unavailable. Replaying the original observations gives
+  ender_pearl 3 -> 5 (+2). The runner suite ran 123 tests with one skip.
+
 ## 2026-12-16 - Keeping a usable checkpoint during a slow flush
 
 - Investigate. Restoring dec15-pre-shelterW regenerated spawn at 96, -32.

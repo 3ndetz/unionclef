@@ -112,6 +112,23 @@ def objective_counts(inv):
 INVENTORY_SOURCE = inspect.getsource(inventory_counts) + "\n" + inspect.getsource(objective_counts)
 
 
+def objective_delta(start, end):
+    """Describe the two observed inventories. A count change never scores a rung."""
+    if not isinstance(start, dict) or not isinstance(end, dict):
+        return "unavailable"
+    before, after = start.get("objectives"), end.get("objectives")
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return "unavailable"
+    changes = []
+    for item in sorted(before.keys() | after.keys()):
+        old, new = before.get(item, 0), after.get(item, 0)
+        if type(old) is not int or type(new) is not int or min(old, new) < 0:
+            return "unavailable"
+        if old != new:
+            changes.append(f"{item} {old} -> {new} ({new-old:+d})")
+    return ", ".join(changes) or "unchanged"
+
+
 def save_nether_entry(*, raw, bot, run, command, save):
     """Keep the live playthrough independent of the assisted Nether drill."""
     if raw:

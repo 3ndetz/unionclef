@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from uctest import process as subprocess
 from uctest.recording import finish_recording
 from uctest.survival import (GATEWAY_SOURCE, INVENTORY_SOURCE, NetherEntry, DeathCounters,
-                             watchdog_crashed, save_nether_entry, rejoined_during_run)
+                             watchdog_crashed, save_nether_entry, rejoined_during_run, objective_delta)
 import checkpoint as _cp
 print = functools.partial(print, flush=True)
 SPAWN_FILE=pathlib.Path(__file__).with_name("gamer_spawn.txt")
@@ -1621,6 +1621,8 @@ def _run():
         except Exception as _ce:                      # noqa: BLE001
             print(f"  end checkpoint failed: {str(_ce)[:120]}")
     print("\n=== RESULTS ===")
+    end_inv = _ending["readouts"].get("end inv", {}).get("value")
+    print("  objective counts (inventory only):", objective_delta(inv0, end_inv))
     print(f"  responsive polls: {responsive}, busy polls: {busy_cnt}, distinct positions: {distinct_pos}, items gained: {gained}")
     if reached:
         print("  ladder: " + ", ".join(f"{k}@{v}s" for k, v in reached.items()))

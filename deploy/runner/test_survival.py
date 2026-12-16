@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 from uctest.survival import (disconnect_before_stop, disconnect_gateway, GATEWAY_SOURCE,
                              INVENTORY_SOURCE, NetherEntry, DeathCounters, watchdog_crashed,
-                             save_nether_entry, rejoined_during_run)
+                             save_nether_entry, rejoined_during_run, objective_delta)
 
 
 class DeathCounterTests(unittest.TestCase):
@@ -70,6 +70,26 @@ class ObjectiveCountTests(unittest.TestCase):
                                               blaze_powder=3, elytra=1))
         slots.pop()
         self.assertIsNone(count(snapshot))
+
+
+class ObjectiveDeltaTests(unittest.TestCase):
+    def test_existing_objective_can_increase_without_a_new_rung(self):
+        self.assertEqual(objective_delta(dict(objectives=dict(ender_pearl=3)),
+                                         dict(objectives=dict(ender_pearl=5))),
+                         "ender_pearl 3 -> 5 (+2)")
+
+    def test_spent_and_crafted_items_remain_separate(self):
+        self.assertEqual(objective_delta(dict(objectives=dict(ender_pearl=2, blaze_rod=1)),
+                                         dict(objectives=dict(ender_eye=2))),
+                         "blaze_rod 1 -> 0 (-1), ender_eye 0 -> 2 (+2), ender_pearl 2 -> 0 (-2)")
+
+    def test_absence_is_not_an_empty_pack(self):
+        valid = dict(objectives={})
+        self.assertEqual(objective_delta(valid, valid), "unchanged")
+        for missing in (None, {}, dict(objectives=None), dict(objectives=dict(ender_eye=-1)),
+                        dict(objectives=dict(ender_pearl="three"))):
+            self.assertEqual(objective_delta(missing, valid), "unavailable")
+            self.assertEqual(objective_delta(valid, missing), "unavailable")
 
 
 class NetherEntryTests(unittest.TestCase):
