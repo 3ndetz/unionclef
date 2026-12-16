@@ -4,14 +4,62 @@ from types import SimpleNamespace
 
 from uctest.survival import (disconnect_before_stop, disconnect_gateway, GATEWAY_SOURCE,
                              INVENTORY_SOURCE, NetherEntry, DeathCounters, watchdog_crashed,
-                             save_nether_entry, rejoined_during_run, objective_delta)
+                             save_nether_entry, rejoined_during_run, objective_delta,
+                             ObjectiveSnapshots, save_in_series)
+
+
+class ObjectiveSnapshotTests(unittest.TestCase):
+    def test_existing_stock_and_recovered_drops_do_not_trigger(self):
+        old = {"objectives": {"ender_pearl": 6}}
+        peaks = ObjectiveSnapshots(old)
+        notes = []
+        for inv in [old, None, {}, {"objectives": {}}, {"objectives": {"ender_pearl": 3}}, old,
+                    {"objectives": {"ender_eye": True}}, {"objectives": {"elytra": -1}}]:
+            self.assertFalse(peaks.capture(inv, alive=True, rung_saved=False, save=notes.append))
+        self.assertEqual(notes, [])
+
+    def test_lost_baseline_and_unconfirmed_life(self):
+        peaks = ObjectiveSnapshots({})
+        for inv, alive in [({"objectives": {"ender_pearl": 6}}, True),
+                           ({"objectives": {"ender_pearl": 7}}, False)]:
+            self.assertFalse(peaks.capture(inv, alive=alive, rung_saved=False, save=self.fail))
+        self.assertEqual(peaks.peak, {"ender_pearl": 6})
+
+    def test_failed_save_can_retry_and_combines_gains(self):
+        peaks = ObjectiveSnapshots({"objectives": {"ender_pearl": 6}})
+        now = {"objectives": {"ender_pearl": 7, "blaze_rod": 1}}
+        notes = []
+        self.assertFalse(peaks.capture(now, alive=True, rung_saved=False, save=lambda _: {}))
+        self.assertTrue(peaks.capture(now, alive=True, rung_saved=False,
+                                      save=lambda note: notes.append(note) or True))
+        self.assertEqual(notes, ["observed blaze_rod=1, ender_pearl=7"])
+        self.assertFalse(peaks.capture(now, alive=True, rung_saved=False, save=self.fail))
+
+    def test_rung_snapshot_already_covers_this_observation(self):
+        peaks = ObjectiveSnapshots({"objectives": {}})
+        for rung_saved in (True, False):
+            self.assertFalse(peaks.capture({"objectives": {"elytra": 1}}, alive=True,
+                                           rung_saved=rung_saved, save=self.fail))
+
+    def test_only_successful_saves_rotate(self):
+        series, dropped = ["cp-1", "cp-2"], []
+        for result in ({}, {"world_bytes": 64}):
+            self.assertEqual(save_in_series(series, 2, "cp-3", "periodic",
+                                            save=lambda name, note: result, drop=dropped.append),
+                             bool(result))
+            if not result:
+                self.assertEqual(series, ["cp-1", "cp-2"])
+        self.assertEqual(series, ["cp-2", "cp-3"])
+        self.assertEqual(dropped, ["cp-1"])
 
 
 class DeathCounterTests(unittest.TestCase):
     def test_disconnect_and_recovery_preserve_the_score(self):
         counts = DeathCounters()
         self.assertFalse(counts.observe(0, "tester1 has 9 [ucDeaths]"))
+        self.assertTrue(counts.server_observed)
         self.assertFalse(counts.observe(0, ""))
+        self.assertFalse(counts.server_observed)
         self.assertFalse(counts.observe(None, "connection refused"))
         self.assertFalse(counts.observe(0, "tester1 has 9 [ucDeaths]"))
         self.assertFalse(counts.observe(0, ""))

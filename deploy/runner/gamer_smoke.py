@@ -15,7 +15,8 @@ from datetime import datetime, timezone
 from uctest import process as subprocess
 from uctest.recording import finish_recording
 from uctest.survival import (GATEWAY_SOURCE, INVENTORY_SOURCE, NetherEntry, DeathCounters,
-                             watchdog_crashed, save_nether_entry, rejoined_during_run, objective_delta)
+                             watchdog_crashed, save_nether_entry, rejoined_during_run, objective_delta,
+                             ObjectiveSnapshots, save_in_series)
 import checkpoint as _cp
 print = functools.partial(print, flush=True)
 SPAWN_FILE=pathlib.Path(__file__).with_name("gamer_spawn.txt")
@@ -45,6 +46,9 @@ FROM_CP = sys.argv[sys.argv.index("--from") + 1] if "--from" in sys.argv else No
 # the freshest "has a bucket" state; never after the run has died, when a rung is a bare respawn). `--checkpoint-every 0` turns the periodic series off.
 CP_EVERY = float(sys.argv[sys.argv.index("--checkpoint-every") + 1]) if "--checkpoint-every" in sys.argv else 5.0
 CP_KEEP = 4
+# Optional for long survival campaigns. Leave off during paired timing trials
+# where the extra save-all flush could change one arm's observation length.
+CP_OBJECTIVES = "--checkpoint-objectives" in sys.argv and CP_EVERY > 0
 SAVE_END = (sys.argv[sys.argv.index("--save-end") + 1] if "--save-end" in sys.argv
             else ("" if "--no-save-end" in sys.argv else "last"))
 # --daylock: freeze the RESTORED world at day (no cycle, no weather) and clear standing
@@ -1275,6 +1279,16 @@ def _run():
     offline_run=0; offline_max=0
     fps_samples = []
     _cp_last = time.time(); _cp_prefix = time.strftime("cp%m%d-%H%M"); _cp_series = []
+    _objectives_seen = ObjectiveSnapshots(inv0)
+
+    def _save_series(note):
+        name = f"{_cp_prefix}-t{int(time.time() - t0)}"
+        try:
+            return save_in_series(_cp_series, CP_KEEP, name, note, save=cp_save, drop=_cp.drop)
+        except Exception as exc:
+            print(f"  checkpoint failed: {str(exc)[:120]}")
+            return False
+
     _lava_last = [None]
     _lava_died = [False]
     # THE SERVER COUNTS DEATHS; THE CLIENT ONLY SOMETIMES DOES (2026-09-28). WorldSurvivalChain
@@ -1315,15 +1329,7 @@ def _run():
     while time.time()-t0 < MINUTES*60:
         time.sleep(20)
         if CP_EVERY and time.time() - _cp_last >= CP_EVERY * 60:
-            # a checkpoint must never end the run it is describing
-            try:
-                _name = f"{_cp_prefix}-t{int(time.time() - t0)}"
-                cp_save(_name, note=f"periodic, {int((time.time() - t0) / 60)} min into run {RUN_SEQ[0]}")
-                _cp_series.append(_name)
-                while len(_cp_series) > CP_KEEP:
-                    _cp.drop(_cp_series.pop(0))
-            except Exception as _ce:                  # noqa: BLE001
-                print(f"  checkpoint failed: {str(_ce)[:120]}")
+            _save_series(f"periodic, {int((time.time() - t0) / 60)} min into run {RUN_SEQ[0]}")
             _cp_last = time.time()
         try:
             gs=py4j("gs"); inv=py4j("inv"); ht=py4j("hasTask")
@@ -1361,6 +1367,7 @@ def _run():
                         print(f"  target probe failed: {str(e)[:80]}")
             if okc and tcj.get("runner"):
                 print(f"  RUNNER {tcj.get('runner')}")
+            _rung_saved = False
             _new_rungs = []
             for rung, needles in LADDER:
                 if rung in reached or rung in preexisting: continue
@@ -1390,15 +1397,17 @@ def _run():
                 # the next stage that is never older than the newest run to get this far.
                 _rn = "rung-" + re.sub(r"[^a-z0-9]+", "-", _new_rungs[-1].lower()).strip("-")
                 try:
-                    cp_save(_rn, note=f"rung {', '.join(_new_rungs)} at {int(time.time() - t0)}s, run {RUN_SEQ[0]}")
+                    _rung_saved = cp_save(_rn, note=f"rung {', '.join(_new_rungs)} at {int(time.time() - t0)}s, run {RUN_SEQ[0]}")
                 except Exception as _re:              # noqa: BLE001
                     print(f"  rung checkpoint failed: {str(_re)[:120]}")
             # EVERY LAVA ENTRY AND DEATH, WITH ITS SNAPSHOT, AS IT HAPPENS (2026-09-25). The client's
             # counters are gone by the end of a run, and a death chased through video and server
             # logs for an hour had its whole route geometry sitting in lavaEntryStats all along.
+            _life_observed = False
             try:
                 _lv = py4j("lava")
                 _death = _deaths.observe(_lv.get("deaths"), _server_deaths())
+                _life_observed = _deaths.server_observed
                 _sig = _lv.get("entries")
                 if _death or _sig != _lava_last[0]:
                     if _death:
@@ -1439,6 +1448,11 @@ def _run():
             except Exception:
                 pass
             pos=gs.get("self",{}).get("pos"); hp=gs.get("self",{}).get("hp")
+            if CP_OBJECTIVES and _objectives_seen.capture(
+                    inv, alive=_life_observed and not _lava_died[0] and bool(pos)
+                    and isinstance(hp, (int, float)) and hp > 0,
+                    rung_saved=bool(_rung_saved), save=_save_series):
+                _cp_last = time.time()
             if ht.get("busy"): busy_cnt+=1
             if pos: moved.add(pos)
             best_items=max(best_items, inv.get("items",0))

@@ -1,5 +1,22 @@
 # Progress
 
+## 2026-12-16 - Save survival inventory gains
+
+- Investigate. A nine-minute run gained three pearls without a new
+  ladder item. The next run lost the stack in a fall. The end save
+  alone does not preserve the point where a valuable item was obtained.
+- Plan. Keep raw player data and the existing four-save ring. Check
+  inventory, health and the server death counter before saving a gain.
+  Skip a second save when the same poll saved a rung. A refused save
+  leaves the previous snapshot and peak intact.
+- Implement. Optional `--checkpoint-objectives` in gamer_smoke.py.
+  On foodA from dec15-step-hillB, cp1216-2245-t301 was periodic.
+  cp1216-2245-t604 and cp1216-2245-t688 recorded ten and eleven pearls.
+  Offline player data agreed. All 10,025 and 10,027 region entries
+  decoded. The server death count stayed at 3,327. The runner tests
+  cover failed saves, missing counts, death and rotation. Leave this
+  option off in paired speed trials.
+
 ## 2026-12-16 - Finish a bridge after the hotbar empties
 
 - Investigate. On dec15-step-threeNearC the control started with 128

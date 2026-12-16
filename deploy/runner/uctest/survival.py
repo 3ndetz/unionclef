@@ -17,12 +17,14 @@ class DeathCounters:
     def __init__(self):
         self.client = None
         self.server = None
+        self.server_observed = False
 
     def observe(self, client, reply):
         match = re.search(r"has (\d+) \[", reply or "")
         server = int(match.group(1)) if match else None
         if (reply or "").endswith("none is set"):
             server = 0  # A fresh scoreboard before the first death.
+        self.server_observed = server is not None
         if client is not None:
             client = int(client)
         died = ((client is not None and self.client is not None and client > self.client)
@@ -44,6 +46,47 @@ def rejoined_during_run(lines, bot):
     """Match the server's own join after activation, even between two online polls."""
     marker = re.compile(r"\[Server thread/INFO\]: " + re.escape(bot) + r" joined the game\s*$")
     return any(marker.search(line) for line in lines)
+
+
+class ObjectiveSnapshots:
+    """Track inventory peaks within one observation, separately from the ladder."""
+
+    def __init__(self, initial):
+        self.peak = self._counts(initial)
+
+    @staticmethod
+    def _counts(inv):
+        items = inv.get("objectives") if isinstance(inv, dict) else None
+        if not isinstance(items, dict) or any(type(n) is not int or n < 0 for n in items.values()):
+            return None
+        return dict(items)
+
+    def capture(self, inv, *, alive, rung_saved, save):
+        """One snapshot per poll. A failed save can be retried on the next reading."""
+        current = self._counts(inv)
+        if current is None or not alive:
+            return False
+        if self.peak is None:
+            self.peak = current
+            return False
+        gains = {key: n for key, n in current.items() if n > self.peak.get(key, 0)}
+        if not gains:
+            return False
+        note = "observed " + ", ".join(f"{key}={n}" for key, n in sorted(gains.items()))
+        if not rung_saved and not save(note):
+            return False
+        self.peak.update(gains)
+        return not rung_saved
+
+
+def save_in_series(series, keep, name, note, *, save, drop):
+    """Only rotate after a real save. A disk budget refusal returns empty metadata."""
+    if not save(name, note=note):
+        return False
+    series.append(name)
+    while len(series) > keep:
+        drop(series.pop(0))
+    return True
 
 
 class NetherEntry:
