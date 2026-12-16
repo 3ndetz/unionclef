@@ -97,16 +97,8 @@ public class DefaultGoToDimensionTask extends Task {
     private Task goToOverworldFromNetherTask() {
         AltoClef mod = AltoClef.getInstance();
 
-        if (netherPortalIsClose(mod)) {
-            setDebugState("Going to nether portal");
-            return new EnterNetherPortalTask(Dimension.OVERWORLD);
-        }
-
-        Optional<BlockPos> closest = mod.getMiscBlockTracker().getLastUsedNetherPortal(Dimension.NETHER);
-        if (closest.isPresent()) {
-            setDebugState("Going to last nether portal pos");
-            return new GetToBlockTask(closest.get());
-        }
+        Task known = approachKnownPortal(mod, Dimension.NETHER, Dimension.OVERWORLD);
+        if (known != null) return known;
 
         setDebugState("Constructing nether portal with obsidian");
         return new ConstructNetherPortalObsidianTask();
@@ -120,10 +112,8 @@ public class DefaultGoToDimensionTask extends Task {
     private Task goToNetherFromOverworldTask() {
         AltoClef mod = AltoClef.getInstance();
 
-        if (netherPortalIsClose(mod)) {
-            setDebugState("Going to nether portal");
-            return new EnterNetherPortalTask(Dimension.NETHER);
-        }
+        Task known = approachKnownPortal(mod, Dimension.OVERWORLD, Dimension.NETHER);
+        if (known != null) return known;
         return switch (mod.getModSettings().getOverworldToNetherBehaviour()) {
             // ⛔ PLACE OBSIDIAN, DON'T CAST IT IN PLACE (G108, benched 2026-09-18). The bucket
             // cast (ConstructNetherPortalBucketTask) forms each frame block where it stands by
@@ -150,12 +140,28 @@ public class DefaultGoToDimensionTask extends Task {
         return null;
     }
 
-    private boolean netherPortalIsClose(AltoClef mod) {
-        if (mod.getBlockScanner().anyFound(Blocks.NETHER_PORTAL)) {
-            Optional<BlockPos> closest = mod.getBlockScanner().getNearestBlock( Blocks.NETHER_PORTAL);
-            return closest.isPresent() && closest.get().isWithinDistance(mod.getPlayer().getPos(), 2000);
+    private Task approachKnownPortal(AltoClef mod, Dimension source, Dimension destination) {
+        // GetToBlockProcess.java:198-208 retains known positions and gives
+        // portal entry its own goal. groveA travelled 153 blocks for food,
+        // left the portal outside the scanner, then dug down to Y=-45 to
+        // build another. Use the same memory in both travel directions.
+        var scanner = mod.getBlockScanner();
+        Optional<BlockPos> nearby = scanner.getNearestBlock(Blocks.NETHER_PORTAL);
+        if (nearby.isEmpty() || !nearby.get().isWithinDistance(mod.getPlayer().getPos(), 2000)) {
+            // MiscBlockTracker drops stale entries once their chunk loads.
+            var last = mod.getMiscBlockTracker().getLastUsedNetherPortal(source);
+            if (last.isEmpty()) return null;
+            BlockPos portal = last.get();
+            if (!mod.getChunkTracker().isChunkLoaded(portal)) {
+                setDebugState("Returning to last portal in " + source);
+                return new GetWithinRangeOfBlockTask(portal, 5);
+            }
+            // Register the verified column immediately instead of waiting
+            // for a full scan. EnterNetherPortalTask resolves the feet cell.
+            scanner.addBlock(Blocks.NETHER_PORTAL, portal);
         }
-        return false;
+        setDebugState("Going to nether portal");
+        return new EnterNetherPortalTask(destination);
     }
 
     public enum OVERWORLD_TO_NETHER_BEHAVIOUR {

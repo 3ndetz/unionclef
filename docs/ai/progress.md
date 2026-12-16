@@ -1,5 +1,25 @@
 # Progress
 
+## 2026-12-17 - Return after a long trip for food
+
+- Investigate. In groveA the food trip ended about 150 blocks from the
+  Overworld portal. The saved position was still present. The dimension
+  task checked nearby blocks alone and chose to build a new portal.
+  At 668 s of groveA-wander the bucket task aimed at Y = -55.
+  The end save is at Y = -45.46.
+- Plan. Keep using visible entrances first. Approach the last used
+  entrance when its chunk is unloaded. Once it loads, check the block
+  and let the existing portal task choose a supported entrance.
+- Implement. horizonA resumed cp1217-0123-t709 with the same player and
+  portal history and no day, health or weather changes. At 71 s of
+  horizonA-play the HUD showed the remembered portal. At 458.17 s the
+  player reached snow. At 462.52 s it was inside the portal and at
+  466.87 s in the Nether. dec15-return-nether holds 14 pearls and
+  20 HP. No recorded damage or death since the checkpoint. The trip
+  including preparation cost 226 iron and 105 stone pick uses and one
+  stone pick broke. The control was the original run containing the
+  checkpoint. Timing and the reverse direction need separate tests.
+
 ## 2026-12-17 - Check the saved player after a run
 
 - Investigate. A pearl on the ground, an item in the hotbar and an old
