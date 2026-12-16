@@ -848,20 +848,22 @@ public final class FastPlanner {
             for (int[] d : CARDINALS) {
                 step(world, from, support, d[0], d[1], goal, map, open, scratch, ActionCosts.WALK_ONE_BLOCK_COST, placeBudget);
             }
-            for (int[] d : DIAGONALS) {
-                // no corner cutting: both orthogonal cells must be passable too
-                if (!sideClear(world, from, d[0], 0, support, scratch)) continue;
-                if (!sideClear(world, from, 0, d[1], support, scratch)) continue;
-                // ...AND NOT OVER LAVA. sideClear asks only for COLLISION, and lava, fire and magma have
-                // none, so a diagonal happily shaved a lava corner. Baritone refuses exactly this in
-                // MovementDiagonal (:158/162 the lava or magma under each corner cell, :188/189 the
-                // corner cells themselves); the body is 0.6 wide and does brush both corners.
-                if (hazardAt(world, from.x + d[0], from.y, from.z, scratch)
-                        || hazardAt(world, from.x + d[0], from.y - 1, from.z, scratch)
-                        || hazardAt(world, from.x, from.y, from.z + d[1], scratch)
-                        || hazardAt(world, from.x, from.y - 1, from.z + d[1], scratch)) continue;
-                step(world, from, support, d[0], d[1], goal, map, open, scratch,
-                        ActionCosts.WALK_ONE_BLOCK_COST * SQRT2, placeBudget);
+            // MovementDiagonal.java:157-164,188-189 rejects either
+            // dangerous corner. Use the same column depth as the walker
+            // and CombatPathfinder.java:478-483. On horizonA the bridge
+            // turned six blocks above lava. Testing only the first block
+            // below the turn kept offering a diagonal the walker refused.
+            // Each of the four sides belongs to two possible diagonals.
+            boolean east = sideClear(world, from, 1, 0, support, scratch);
+            boolean west = sideClear(world, from, -1, 0, support, scratch);
+            if (east || west) {
+                boolean south = sideClear(world, from, 0, 1, support, scratch);
+                boolean north = sideClear(world, from, 0, -1, support, scratch);
+                for (int[] d : DIAGONALS) {
+                    if (!(d[0] > 0 ? east : west) || !(d[1] > 0 ? south : north)) continue;
+                    step(world, from, support, d[0], d[1], goal, map, open, scratch,
+                            ActionCosts.WALK_ONE_BLOCK_COST * SQRT2, placeBudget);
+                }
             }
         } else if (TungstenConfig.get().moveBreakThrough) {
             // Keep planned digging available from a shallow pool.
@@ -1878,8 +1880,10 @@ public final class FastPlanner {
     /** Is the body able to pass through the neighbouring cell (diagonal guard)? */
     private static boolean sideClear(WorldView world, Node from, int dx, int dz,
                                      double support, BlockPos.Mutable scratch) {
-        scratch.set(from.x + dx, from.y, from.z + dz);
-        return PlayerFit.passableAt(world, scratch, support);
+        int x = from.x + dx, z = from.z + dz;
+        scratch.set(x, from.y, z);
+        return PlayerFit.passableAt(world, scratch, support)
+                && !kaptainwutax.tungsten.path.RouteHazards.lethalColumn(world, x, from.y, z, scratch);
     }
 
     /** Standard A* relaxation (this is the g-cost accumulation the old search lacked). */

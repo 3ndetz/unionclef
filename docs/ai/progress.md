@@ -1,5 +1,22 @@
 # Progress
 
+## 2026-12-17 - A turn above the lava lake
+
+- Investigate. In horizonA the planner offered the same diagonal across a
+  bridge corner six blocks above lava. The walker refused it. The player
+  stayed at (120.5, 38, 82.6) for 560 s across 23 samples. There were
+  1,007 refusals in the whole run at a median of 22 fps.
+- Plan. Use the walker's column check on both sides of each diagonal.
+  Share each side test across the two directions that need it.
+- Implement. Only FastPlanner changed between the two remapped jars.
+  Checked its bytecode and replayed the saved player from t634
+  (dec15-return-bend). In cornerA at 20 fps the first turn followed the
+  supported blocks. At 26 s the player was 68 blocks east. The next
+  save, dec15-over-bend, has 14 pearls and 20 HP with no new damage.
+  A different descent at (186, 35, 221) led to a lava death later.
+  On the flat stand the high bridge bend covered 40 blocks without
+  damage at 29 fps. The earlier descending bank also passed.
+
 ## 2026-12-17 - Report stillness even on an early pass
 
 - Investigate. horizonA passed the smoke test by making iron tools. It
