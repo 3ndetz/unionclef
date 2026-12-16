@@ -1,5 +1,22 @@
 # Progress
 
+## 2026-12-17 - Report stillness even on an early pass
+
+- Investigate. horizonA passed the smoke test by making iron tools. It
+  then returned to the Nether, stopped over lava and spent the rest of
+  the observation at one bend. The rung was real. The report did not
+  say how long the position stayed the same.
+- Plan. Measure the longest span of matching position samples within
+  one dimension. Keep the existing screenshot trigger and rung verdict.
+  A gap in observations breaks the span. Check film for movement
+  between samples.
+- Implement. Running the counter over logged timestamps gave 83 s on
+  groveA, 298 s on hillC and 560 s on horizonA (23 samples, 539 to
+  1,099 s). The new live output uses the sampling time, before any
+  saves triggered by the observation. cornerA had no matching pair
+  across eight live reads, then failed on a lava death. The runner
+  suite ran 164 tests with one skip at this change.
+
 ## 2026-12-17 - Return after a long trip for food
 
 - Investigate. In groveA the food trip ended about 150 blocks from the

@@ -16,7 +16,7 @@ from uctest import process as subprocess
 from uctest.recording import finish_recording
 from uctest.survival import (GATEWAY_SOURCE, INVENTORY_SOURCE, NetherEntry, DeathCounters,
                              watchdog_crashed, save_nether_entry, rejoined_during_run, objective_delta,
-                             ObjectiveSnapshots, save_in_series)
+                             ObjectiveSnapshots, PositionSamples, save_in_series)
 import checkpoint as _cp
 print = functools.partial(print, flush=True)
 SPAWN_FILE=pathlib.Path(__file__).with_name("gamer_spawn.txt")
@@ -1262,7 +1262,8 @@ def _run():
         print("  already held at start (cannot count):", ", ".join(sorted(preexisting)))
     ctx_last_chain = [None]
     prev_stats = {}
-    stall = [None, 0, False, time.time()]
+    positions = PositionSamples()
+    ladder_dumped, last_rung_at = False, time.time()
     froze = [0, False]   # consecutive frozen polls, and whether this run already dumped
 
     # MARK WHERE THE RUN STARTS IN THE SERVER LOG.
@@ -1341,7 +1342,9 @@ def _run():
             _save_series(f"periodic, {int((time.time() - t0) / 60)} min into run {RUN_SEQ[0]}")
             _cp_last = time.time()
         try:
-            gs=py4j("gs"); inv=py4j("inv"); ht=py4j("hasTask")
+            gs = py4j("gs")
+            sampled_at = time.time() - t0  # Before copying any checkpoints.
+            inv=py4j("inv"); ht=py4j("hasTask")
             # Keep raw and assisted entries separate even after a return trip.
             if not entry.seen_nether:
                 _dim = str((gs.get("self") or {}).get("dimension") or "")
@@ -1382,7 +1385,7 @@ def _run():
                 if rung in reached or rung in preexisting: continue
                 if any(any(nd in i for nd in needles) for i in inv.get("ids") or []):
                     reached[rung] = round(time.time()-t0, 1)
-                    stall[3] = time.time()
+                    last_rung_at = time.time()
                     print(f"  RUNG '{rung}' at {reached[rung]}s")
                     _new_rungs.append(rung)
             _order = [r for r, _ in LADDER]
@@ -1486,7 +1489,8 @@ def _run():
             # The first watcher only knew "every delta zero" and walked straight past the state
             # that replaced it: the movement queue taking 110 steps a poll while the bot does not
             # shift a single block. Position is the honest signal, whatever the counters say.
-            here = str(pos)
+            positions.observe(sampled_at, (gs.get("self") or {}).get("dimension"),
+                              pos if gs.get("inGame") else None)
             # ⛔ AND A LADDER THAT STOPS CLIMBING IS A STALL TOO, EVEN WHILE THE BOT WALKS.
             #
             # The trigger below is an unchanged POSITION. That catches a navigation stall and cannot
@@ -1499,30 +1503,20 @@ def _run():
             #
             # ⛔ AND `and reached` HERE WOULD EXEMPT THE WORST RUN OF ALL. Written that way first, it
             # could only fire once a rung existed, so a run that climbed NOTHING -- the failure most
-            # worth capturing -- was the one case it could not catch. stall[3] starts at run start,
+            # worth capturing -- was the one case it could not catch. last_rung_at starts at run start,
             # so the clock runs from the beginning whether or not a rung ever lands.
-            if not stall[2] and (time.time() - stall[3]) > LADDER_STALL_S:
-                stall[2] = True
+            if not ladder_dumped and (time.time() - last_rung_at) > LADDER_STALL_S:
+                ladder_dumped = True
                 last = sorted(reached, key=reached.get)[-1] if reached else "-"
                 print(f"  LADDER STALLED: no new rung for {LADDER_STALL_S}s (last: {last})")
                 write_stall_evidence(
                     f"LADDER STALLED: no new rung for {LADDER_STALL_S}s; last rung {last}",
                     tag="_ladder")
-            if here == stall[0] and here != "None":
-                stall[1] += 1
-                if stall[1] == 3:
-                    print(f"  STALLED: position unchanged for 3 polls at {here}")
-                    # A STALL DESERVES THE SAME EVIDENCE A FREEZE GETS.
-                    # The dump trigger below only covers "no world", so the run that stalled
-                    # IN GAME -- position frozen, still connected -- produced no stack and no
-                    # exit distribution, and left nothing to diagnose but six counter deltas.
-                    # A stalled bot is still ticking, so the useful evidence here is WHICH exit
-                    # the drive keeps taking: the six printed deltas cannot say, and the full
-                    # counter string can.
-                    write_stall_evidence("position stalled at %s" % here)
-            else:
-                stall[0] = here
-                stall[1] = 0
+            # Preserve the old threshold of three repeats after the first sample.
+            if positions.samples == 4:
+                print(f"  STALLED: position unchanged for 3 polls at {pos}")
+                write_stall_evidence("position stalled at %s" % pos)
+
             # A FROZEN CLIENT MUST BE DUMPED WHILE IT IS STILL FROZEN.
             # Measured signature, run 1 of the sweep after the constructor-NPE fix: inGame=False,
             # hp=None, and EVERY counter delta zero for 222 seconds straight -- while py4j kept
@@ -1567,6 +1561,7 @@ def _run():
                 offline_run = 0
             print(f"  t={int(time.time()-t0)}s inGame={gs.get('inGame')} hp={hp} food={_me.get('food')}/{_me.get('saturation')} eat={_fd} pos={pos} items={inv.get('items')} held={_held} busy={ht.get('busy')}{dl}")
         except Exception as e:
+            positions.observe(0, None, None)
             print(f"  poll error (client may be busy): {str(e)[:80]}")
         # Finish this poll, including the death evidence and save pins.
         # The normal logout, end snapshot and failed verdict still run.
@@ -1651,6 +1646,7 @@ def _run():
     print("\n=== RESULTS ===")
     end_inv = _ending["readouts"].get("end inv", {}).get("value")
     print("  objective counts (inventory only):", objective_delta(inv0, end_inv))
+    print("  " + positions.report())
     print(f"  responsive polls: {responsive}, busy polls: {busy_cnt}, distinct positions: {distinct_pos}, items gained: {gained}")
     if reached:
         print("  ladder: " + ", ".join(f"{k}@{v}s" for k, v in reached.items()))

@@ -5,7 +5,29 @@ from types import SimpleNamespace
 from uctest.survival import (disconnect_before_stop, disconnect_gateway, GATEWAY_SOURCE,
                              INVENTORY_SOURCE, NetherEntry, DeathCounters, watchdog_crashed,
                              save_nether_entry, rejoined_during_run, objective_delta,
-                             ObjectiveSnapshots, save_in_series)
+                             ObjectiveSnapshots, PositionSamples, save_in_series)
+
+
+class PositionSampleTests(unittest.TestCase):
+    def test_equal_rounded_positions_are_observations_only(self):
+        p = PositionSamples()
+        for t in (539, 562, 586, 614):
+            p.observe(t, "NETHER", "120.5,38.0,82.6")
+        self.assertEqual(p.samples, 4)
+        self.assertEqual(p.longest, (75, 539, 614, 4, "NETHER", "120.5,38.0,82.6"))
+        p.observe(633, "NETHER", "120.5,38.0,81.4")
+        p.observe(658, "NETHER", "120.5,38.0,81.4")
+        self.assertIn("75.0s", p.report())
+        self.assertIn("4 samples", p.report())
+
+    def test_dimension_changes_and_missing_polls_break_a_span(self):
+        p = PositionSamples()
+        for t, (dim, pos) in enumerate([("END", "a"), ("NETHER", "a"), (None, "a"),
+                                        ("NETHER", "a"), ("NETHER", None), ("NETHER", "a")]):
+            p.observe(t, dim, pos)
+        self.assertEqual(p.samples, 1)
+        self.assertIsNone(p.longest)
+        self.assertIn("no repeated position", p.report())
 
 
 class ObjectiveSnapshotTests(unittest.TestCase):

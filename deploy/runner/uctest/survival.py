@@ -48,6 +48,42 @@ def rejoined_during_run(lines, bot):
     return any(marker.search(line) for line in lines)
 
 
+class PositionSamples:
+    """Longest span of matching position samples, irrespective of the ladder.
+
+    A pair of equal samples does not rule out movement between them. The
+    readings guide video review and never change the gameplay verdict.
+    """
+
+    def __init__(self):
+        self.current = None
+        self.longest = None
+        self.samples = 0
+
+    def observe(self, seconds, dimension, position):
+        if not position or not dimension:
+            self.current = None
+            self.samples = 0
+            return
+        key = (dimension, position)
+        if key != self.current:
+            self.current = key
+            self.since = seconds
+            self.samples = 1
+            return
+        self.samples += 1
+        span = seconds - self.since
+        if self.longest is None or span > self.longest[0]:
+            self.longest = (span, self.since, seconds, self.samples, dimension, position)
+
+    def report(self):
+        if self.longest is None:
+            return "no repeated position observed"
+        span, start, end, n, dim, pos = self.longest
+        return (f"longest repeated position: {span:.1f}s at {dim} {pos} "
+                f"({n} samples, t={start:.1f}s to {end:.1f}s)")
+
+
 class ObjectiveSnapshots:
     """Track inventory peaks within one observation, separately from the ladder."""
 
