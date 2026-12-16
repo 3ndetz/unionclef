@@ -11,6 +11,7 @@ with less than MIN_FREE_GB free.
 
     python deploy/runner/checkpoint.py save NAME [--note "..."]   # freeze the live world as NAME
     python deploy/runner/checkpoint.py restore NAME               # put NAME back and restart the server
+    python deploy/runner/checkpoint.py progress NAME [NAME ...]   # saved player, stats and advancements
     python deploy/runner/checkpoint.py list                       # what is on disk, size, free disk
     python deploy/runner/checkpoint.py budget                     # trim the folder to the budget now
     python deploy/runner/gamer_smoke.py 20 --from NAME            # resume a run from it (gamer_smoke)
@@ -23,6 +24,7 @@ the `minecraft` user), starts the server and waits for rcon; the caller reconnec
 """
 import functools, json, os, pathlib, re, shutil, sys, tempfile, time
 from uctest import process as subprocess
+from uctest.saved_progress import offline_id, read_player, saved_progress
 print = functools.partial(print, flush=True)
 
 SERVER = os.environ.get("UC_GAMER_SERVER", "uctest-gamer-server")
@@ -152,24 +154,15 @@ def _pos_from_playerdata():
 
     This bench uses offline-mode identities (compose.test.yml). Selecting the
     newest file could copy another tester's regions after the bot logs out."""
-    import gzip, hashlib, struct, uuid
-    player_id = str(uuid.UUID(bytes=hashlib.md5(('OfflinePlayer:' + BOT).encode()).digest(), version=3))
+    player_id = offline_id(BOT)
     f = f"{WORLD_IN_CONTAINER}/playerdata/{player_id}.dat"
     tmp = ROOT / "_pd.dat"
     ROOT.mkdir(parents=True, exist_ok=True)
     sh(["docker", "cp", f"{SERVER}:{f}", str(tmp)], 60, check=True)
     try:
-        b = gzip.open(tmp).read()
-        dim, xz = "", None
-        i = b.find(bytes.fromhex("090003506f730600000003"))
-        if i >= 0:
-            x, y, z = struct.unpack(">ddd", b[i + 11:i + 35])
-            xz = (x, z)
-        j = b.find(bytes.fromhex("080009") + b"Dimension")
-        if j >= 0:
-            n = struct.unpack(">H", b[j + 12:j + 14])[0]
-            dim = b[j + 14:j + 14 + n].decode("utf-8", "replace")
-        return dim, xz
+        player = read_player(tmp)
+        x, _, z = player["Pos"]
+        return player["Dimension"], (x, z)
     except Exception:
         return "", None
     finally:
@@ -350,12 +343,19 @@ def list_():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2 or sys.argv[1] not in ("save", "restore", "list", "budget"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("save", "restore", "list", "budget", "progress"):
         print(__doc__); sys.exit(2)
     op = sys.argv[1]
     if op == "list":
         list_()
         print(f"folder {_dir_bytes(ROOT) >> 20} MB of {BUDGET_GB} GB budget; disk free {disk_free_gb():.0f} GB")
+    elif op == "progress":
+        if len(sys.argv) < 3:
+            sys.exit("Specify at least one checkpoint")
+        for name in sys.argv[2:]:
+            if name in ("", ".", "..") or pathlib.Path(name).name != name:
+                sys.exit("Expected a checkpoint name")
+            print(json.dumps(saved_progress(ROOT / name, BOT)))
     elif op == "budget":
         enforce_budget()
     elif op == "save":

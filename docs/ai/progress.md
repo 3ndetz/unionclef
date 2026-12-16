@@ -1,5 +1,24 @@
 # Progress
 
+## 2026-12-17 - Check the saved player after a run
+
+- Investigate. A pearl on the ground, an item in the hotbar and an old
+  pickup statistic can tell different stories. A late death could also
+  replace useful snapshots while the dead run kept going.
+- Plan. Read the offline player's named saves and compare inventory,
+  equipment, statistics, advancements and credits. Record observation
+  settings on new saves. Keep respawn studies available.
+- Implement. Run `python deploy/runner/checkpoint.py progress BEFORE AFTER`.
+  Each row describes one save. Statistics are cumulative. A raw resume
+  does not establish how its ancestors were played. The reader opened
+  122 local saves without errors. Starting at death272-1216-2347-t87,
+  porchA stopped on death with `--stop-on-death`. With the same option,
+  groveA ran for 15 minutes. Its first gain at cp1217-0123-t49 held 14
+  pearls, up from 13. Enderman kills went from 39 to 40 and pearl pickups
+  from 23 to 24. Damage and deaths stayed level through dec15-step-groveA.
+  No fortress advancement, rods or credits yet. The runner suite ran
+  158 tests with one skip.
+
 ## 2026-12-17 - Shorter observations with one client
 
 - Investigate. A command that finished on the client in 4.4 s was first

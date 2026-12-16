@@ -49,6 +49,9 @@ CP_KEEP = 4
 # Optional for long survival campaigns. Leave off during paired timing trials
 # where the extra save-all flush could change one arm's observation length.
 CP_OBJECTIVES = "--checkpoint-objectives" in sys.argv and CP_EVERY > 0
+# A recovery study should keep the respawn. For a late-game checkpoint
+# a confirmed death ends that attempt and preserves the pre-death saves.
+STOP_ON_DEATH = "--stop-on-death" in sys.argv
 SAVE_END = (sys.argv[sys.argv.index("--save-end") + 1] if "--save-end" in sys.argv
             else ("" if "--no-save-end" in sys.argv else "last"))
 # --daylock: freeze the RESTORED world at day (no cycle, no weather) and clear standing
@@ -196,7 +199,13 @@ def cp_save(name, note="", *, portals=None):
             portals = py4j("portals", t=15)
         except Exception:
             portals = {}
-    return _cp.save(name, note=note, extra={"portals": portals})
+    # Record the observation flags without copying arbitrary server
+    # commands into a checkpoint. A raw resume says nothing about how
+    # its parent acquired the starting inventory.
+    observation = {"parent": FROM_CP, "raw_resume": bool(FROM_CP and RAW_RESUME),
+                   "daylock": DAYLOCK, "forced_weather": bool(WEATHER),
+                   "extra_commands": len(GRCON)}
+    return _cp.save(name, note=note, extra={"portals": portals, "observation": observation})
 
 
 def _restore_client_memory(meta):
@@ -1559,6 +1568,11 @@ def _run():
             print(f"  t={int(time.time()-t0)}s inGame={gs.get('inGame')} hp={hp} food={_me.get('food')}/{_me.get('saturation')} eat={_fd} pos={pos} items={inv.get('items')} held={_held} busy={ht.get('busy')}{dl}")
         except Exception as e:
             print(f"  poll error (client may be busy): {str(e)[:80]}")
+        # Finish this poll, including the death evidence and save pins.
+        # The normal logout, end snapshot and failed verdict still run.
+        if STOP_ON_DEATH and _lava_died[0]:
+            print("  window ended after a confirmed death (--stop-on-death)")
+            break
     # Leave the world before stopping defence: the server continues ticking
     # through diagnostics and checkpoint copying, including drowning damage.
     _ending = py4j("end-observation", t=45)

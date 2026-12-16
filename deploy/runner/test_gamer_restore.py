@@ -5,6 +5,24 @@ from types import SimpleNamespace
 import unittest
 
 
+class SnapshotMetadataTests(unittest.TestCase):
+    def test_records_the_restore_mode_without_command_text(self):
+        tree = ast.parse(Path(__file__).with_name("gamer_smoke.py").read_text(encoding="utf-8"))
+        function = next(node for node in tree.body
+                        if isinstance(node, ast.FunctionDef) and node.name == "cp_save")
+        ns = {"_cp": SimpleNamespace(save=lambda name, **kw: kw["extra"]),
+              "DAYLOCK": False, "WEATHER": None, "GRCON": ["test command"],
+              "FROM_CP": "start", "RAW_RESUME": True}
+        exec(compile(ast.Module(body=[function], type_ignores=[]), "gamer_smoke.py", "exec"), ns)
+        result = ns["cp_save"]("after", portals={"NETHER": "1,2,3"})
+        self.assertEqual(result["portals"], {"NETHER": "1,2,3"})
+        self.assertEqual(result["observation"], {"parent": "start", "raw_resume": True,
+                                                "daylock": False, "forced_weather": False,
+                                                "extra_commands": 1})
+        ns["FROM_CP"] = None
+        self.assertFalse(ns["cp_save"]("after", portals={})["observation"]["raw_resume"])
+
+
 class RestoreBoundaryTests(unittest.TestCase):
     def setUp(self):
         # Load the production boundary without CLI/import-time game side effects.
