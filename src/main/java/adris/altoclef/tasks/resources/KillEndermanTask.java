@@ -95,7 +95,11 @@ public class KillEndermanTask extends ResourceTask {
                 anyAngry = true;
             }
         }
-        if (shelter && (anyAngry || adris.altoclef.tasks.entity.EndermanShelterTask.healthyEnoughToProvoke(mod)
+        // Building and healing can overlap. In rangeB the player waited
+        // exposed at 10 HP while the two targets wandered into reach.
+        // The shelter gates provocation separately from construction.
+        if (shelter && (anyAngry || mod.getPlayer().getHungerManager().getFoodLevel() >= 18
+                || adris.altoclef.tasks.entity.EndermanShelterTask.healthyEnoughToProvoke(mod)
                 || adris.altoclef.tasks.entity.EndermanShelterTask.onPillar(mod))) {
             return new adris.altoclef.tasks.entity.EndermanShelterTask(belowNetherRoof);
         }

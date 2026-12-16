@@ -1,5 +1,25 @@
 # Progress
 
+## 2026-12-16 - Building cover in the open
+
+- Investigate. shelterR resumed death384-1216-0816-t312 with two pearls.
+  It survived a lava entry near (159,31,95) while pursuing a target 33
+  blocks away. After using four cooked porkchops it returned through
+  the portal. dec15-step-shelterR retains 20 HP and two pearls. Median
+  11 FPS precludes a speed claim. In rangeB two open-field shelter
+  trials took 11.3 and 15.5 damage, including a death.
+- Plan. Recheck the pursuit filter after teleportation. Require sight
+  for distant targets and approach within shelter-search range. During
+  regeneration prepare cover before provoking. On open ground attach a
+  roof to a side post with twelve available blocks.
+- Implement. Clean build c0ae033d3108. postB and postAudit verified the
+  full 3 by 3 roof and post, two server kills and no damage in both
+  runs at 16.7 and 19.8 FPS. Original shelter passed at 22.8 FPS.
+  postAudit 9/9 including pigs, both hidden targets and all roof types.
+  The eight-block canopy still cost 15.1 and 7.6 HP. In postCanopy.mp4
+  the sampled frames at 38-41 s show an exposed head over the edge
+  while the crosshair points into the pillar. The bot left at 42 s.
+
 ## 2026-12-16 - Replanning from the supported edge
 
 - Investigate. In shelterQ at 358.8 s the walker refused the route.

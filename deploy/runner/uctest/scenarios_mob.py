@@ -1581,6 +1581,33 @@ class MobEndermenLowRoof(MobEndermenShelter):
         super().cleanup(ctx)
 
 
+class MobEndermenPost(MobEndermenLowRoof):
+    """Build a supported roof in the open on the original shelter course."""
+
+    id = "mob_endermen_post"
+
+    def build_cover(self, ctx):
+        pass
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        roof = [f"if block {x} {STAND_Y + 2} {z} netherrack"
+                for x in range(-1, 2) for z in range(-1, 2)]
+        result = ctx.rcon.cmd("execute " + " ".join(roof), allow_reject=True)
+        yield Criterion("built the full roof in the open", "Test passed" in result, result)
+        posts = []
+        for x, z in ((2, 0), (-2, 0), (0, 2), (0, -2)):
+            checks = [f"if block {x} {STAND_Y + h} {z} netherrack" for h in range(3)]
+            if "Test passed" in ctx.rcon.cmd("execute " + " ".join(checks), allow_reject=True):
+                posts.append((x, z))
+        yield Criterion("roof attached to a side post", bool(posts), f"posts={posts}")
+
+    def cleanup(self, ctx):
+        ctx.rcon.cmd(f"fill -2 {STAND_Y} -2 2 {STAND_Y + 2} 2 air replace netherrack",
+                     allow_reject=True)
+        super().cleanup(ctx)
+
+
 class MobEndermenAwning(_Canopy, MobEndermenLowRoof):
     """Attach a new low ceiling to the underside of an existing canopy."""
 
@@ -1661,11 +1688,14 @@ class MobEndermenSeparateFloor(MobEndermenShelter):
         # More nearby blocks than the scanner's 40-entry cache can retain.
         ctx.rcon.cmd(f"fill -4 {STAND_Y - 1} -4 4 {STAND_Y - 1} 4 warped_nylium")
         ctx.rcon.cmd(f"fill 25 {STAND_Y - 1} -2 28 {STAND_Y - 1} 2 warped_nylium")
-        ctx.rcon.cmd(f"summon enderman 3.5 {STAND_Y + 6} 0.5 {{NoAI:1b}}")
+        self.spawn_hidden(ctx)
         ctx.geo["spawned"] = _count(ctx, "enderman")
         ctx.bot.py.call("resetRunCounters")
         time.sleep(2)
         ctx.bot.cmd("@test huntender")
+
+    def spawn_hidden(self, ctx):
+        ctx.rcon.cmd(f"summon enderman 3.5 {STAND_Y + 6} 0.5 {{NoAI:1b}}")
 
     def early_stop(self, ctx):
         # A single poll also passed a bot running back and forth at full
@@ -1678,7 +1708,7 @@ class MobEndermenSeparateFloor(MobEndermenShelter):
                 and (a[0] - b[0]) ** 2 + (a[2] - b[2]) ** 2 < 1)
 
     def judge(self, ctx):
-        yield Criterion("upstairs target left alone", ctx.geo["spawned"] == 1
+        yield Criterion("hidden target left alone", ctx.geo["spawned"] == 1
                         and _count(ctx, "enderman") == 1, f"spawned={ctx.geo['spawned']}")
         yield Criterion("reached the open ground on the same floor", bool(self.early_stop(ctx)),
                         f"position={ctx.bot.pos()}")
@@ -1695,6 +1725,29 @@ class MobEndermenSeparateFloor(MobEndermenShelter):
         ctx.rcon.cmd(f"fill -30 {STAND_Y + 4} -10 30 {STAND_Y + 5} 10 air", allow_reject=True)
         ctx.rcon.cmd(f"fill -4 {STAND_Y - 1} -4 4 {STAND_Y - 1} 4 stone", allow_reject=True)
         ctx.rcon.cmd(f"fill 25 {STAND_Y - 1} -2 28 {STAND_Y - 1} 2 stone", allow_reject=True)
+        super().cleanup(ctx)
+
+
+class MobEndermenDistantWall(MobEndermenSeparateFloor):
+    """A distant mob at the same height behind a wall is outside the encounter."""
+
+    id = "mob_endermen_distant_wall"
+
+    def wall(self, ctx, block):
+        return ctx.rcon.cmd(f"fill -15 {STAND_Y} -10 -15 {STAND_Y + 3} 10 {block}",
+                            allow_reject=True)
+
+    def spawn_hidden(self, ctx):
+        self.wall(ctx, "netherrack")
+        ctx.rcon.cmd(f"summon enderman -28.5 {STAND_Y} 0.5 {{NoAI:1b}}")
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        check = self.wall(ctx, "netherrack")
+        yield Criterion("no wall blocks missing", "no blocks were filled" in check.lower(), check)
+
+    def cleanup(self, ctx):
+        self.wall(ctx, "air")
         super().cleanup(ctx)
 
 
@@ -2050,5 +2103,6 @@ class ArrowDodgeLedge(ArrowDodge):
 
 
 SCENARIOS = [MobMelee, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
-             MobEndermenShelter, MobEndermenCanopy, MobEndermenAwning, MobEndermenLowRoof, MobEndermenAlcove, MobEndermenSideView, MobEndermenSeparateFloor,
+             MobEndermenShelter, MobEndermenCanopy, MobEndermenAwning, MobEndermenPost, MobEndermenLowRoof,
+             MobEndermenAlcove, MobEndermenSideView, MobEndermenSeparateFloor, MobEndermenDistantWall,
              MobHungry, NightShelterFlat, MobPigs, NightShelterExit, DrownTunnel, ArrowDodge, ArrowDodgeOff, ArrowDodgeLedge]

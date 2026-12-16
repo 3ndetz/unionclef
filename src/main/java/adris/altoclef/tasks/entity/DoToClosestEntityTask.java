@@ -71,7 +71,10 @@ public class DoToClosestEntityTask extends AbstractDoToClosestObjectTask<Entity>
 
     @Override
     protected boolean isValid(AltoClef mod, Entity obj) {
-        return obj.isAlive() && mod.getEntityTracker().isEntityReachable(obj);
+        // FollowProcess.java:69-86 reapplies the filter on every scan.
+        // A teleport can leave an entity alive but outside this encounter.
+        return obj.isAlive() && !obj.isRemoved() && shouldInteractWith.test(obj)
+                && mod.getEntityTracker().isEntityReachable(obj);
     }
 
     @Override

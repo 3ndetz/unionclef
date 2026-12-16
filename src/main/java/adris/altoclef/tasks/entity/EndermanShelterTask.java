@@ -87,6 +87,7 @@ public class EndermanShelterTask extends Task {
     private BlockPos base;
     private BlockPos roof;
     private BlockPos awning;
+    private BlockPos post;
     private Alcove alcove;
     private BlockPos excavated;
     private BlockPos lastSearch;
@@ -157,6 +158,7 @@ public class EndermanShelterTask extends Task {
         BlockPos b = lastBase;
         roof = null;
         awning = null;
+        post = null;
         alcove = null;
         excavated = null;
         BlockPos feet = mod.getPlayer().getBlockPos();
@@ -219,19 +221,21 @@ public class EndermanShelterTask extends Task {
                 roof = awning;
                 lastInRangeMs = lastReachableMs = System.currentTimeMillis();
             } else {
-                BlockPos next = nextRoofBlock(mod, awning);
+                BlockPos next = nextRoofBlock(mod, awning, post);
                 if (next != null && !underAttack(mod)) {
-                    BlockPos stand = next.down(2);
+                    BlockPos stand = post != null && next.getX() == post.getX() && next.getZ() == post.getZ()
+                            ? awning : next.down(2);
                     if (!feet.equals(stand)) {
                         setDebugState("Moving under the next roof block");
                         return new GetToBlockTask(stand);
                     }
-                    setDebugState("Extending cover from the canopy");
+                    setDebugState("Building overhead cover");
                     return new PlaceBlockTask(next, Blocks.NETHERRACK, Blocks.COBBLESTONE, Blocks.DIRT);
                 }
                 rejected.add(awning);
             }
             awning = null;
+            post = null;
         }
 
         if (alcove != null) {
@@ -278,11 +282,7 @@ public class EndermanShelterTask extends Task {
         }
         if (relocate) {
             // An unused pillar: walk to within 16 of the nearest enderman, then build again there.
-            EndermanEntity near = null;
-            for (EndermanEntity e : mod.getEntityTracker().getTrackedEntities(EndermanEntity.class)) {
-                if (sameEncounter(mod, e) && (near == null
-                        || e.squaredDistanceTo(mod.getPlayer()) < near.squaredDistanceTo(mod.getPlayer()))) near = e;
-            }
+            EndermanEntity near = nearestTarget(mod);
             if (near != null && near.distanceTo(mod.getPlayer()) > 16) {
                 setDebugState("No enderman near the pillar: moving towards one");
                 return new adris.altoclef.tasks.movement.GetToEntityTask(near, 14);
@@ -330,6 +330,10 @@ public class EndermanShelterTask extends Task {
             if (localTarget(mod)) {
                 if (searchFrom == null && !underAttack(mod)) {
                     awning = pickAwning(mod, feet);
+                    if (awning == null && !rejected.contains(feet) && siteHolds(world, feet)) {
+                        post = pickPost(mod, feet);
+                        if (post != null) awning = feet;
+                    }
                     if (awning != null) {
                         setDebugState("Building a low roof under the canopy");
                         return new GetToBlockTask(awning);
@@ -350,7 +354,12 @@ public class EndermanShelterTask extends Task {
             }
         }
         if (base == null) {
-            if (!localTarget(mod)) {
+            if (!healthyEnoughToProvoke(mod) && !underAttack(mod)) {
+                setDebugState("Healing before leaving for another site");
+                return null;
+            }
+            EndermanEntity near = nearestTarget(mod);
+            if (near == null) {
                 // Change hunting ground instead of mining into an invisible
                 // group. Leave enough distance for fresh spawns back here.
                 if (searched) {
@@ -361,8 +370,16 @@ public class EndermanShelterTask extends Task {
                 setDebugState("No exposed enderman on this floor");
                 return null;
             }
+            // FollowProcess.java:59-65 uses a radius around the entity.
+            // With nowhere to build yet, use the same approach as relocation.
+            // In shelterR a melee goal 33 blocks away crossed a lava shore.
+            if (near.distanceTo(mod.getPlayer()) > 16) {
+                setDebugState("Approaching a visible enderman to look for cover");
+                return new adris.altoclef.tasks.movement.GetToEntityTask(near, 14);
+            }
             setDebugState("Approaching a local enderman");
             return new KillEntitiesTask(e -> e instanceof EndermanEntity enderman
+                    && enderman.distanceTo(mod.getPlayer()) <= 16
                     && sameEncounter(mod, enderman), EndermanEntity.class);
         }
         if (!feet.equals(base)) {
@@ -427,8 +444,21 @@ public class EndermanShelterTask extends Task {
     // behind another floor should not become a dig goal. In shelterG the
     // fallback chase mined up seven blocks and took six hits in the shaft.
     private boolean sameEncounter(AltoClef mod, EndermanEntity e) {
-        return e.isAlive() && accept.test(e) && (Math.abs(e.getY() - mod.getPlayer().getY()) <= 1
+        // Inside the 24-block spawn exclusion radius a nearby curtain can
+        // be opened from cover. Beyond it, require a sight line. Equal Y
+        // alone repeatedly selected a hidden target 57 blocks away in shelterR.
+        return e.isAlive() && accept.test(e) && ((Math.abs(e.getY() - mod.getPlayer().getY()) <= 1
+                && e.squaredDistanceTo(mod.getPlayer()) <= 24 * 24)
                 || visibleFromRoof(mod, mod.getPlayer().getEyePos(), e));
+    }
+
+    private EndermanEntity nearestTarget(AltoClef mod) {
+        EndermanEntity near = null;
+        for (EndermanEntity e : mod.getEntityTracker().getTrackedEntities(EndermanEntity.class)) {
+            if ((near == null || e.squaredDistanceTo(mod.getPlayer()) < near.squaredDistanceTo(mod.getPlayer()))
+                    && sameEncounter(mod, e)) near = e;
+        }
+        return near;
     }
 
     private boolean localTarget(AltoClef mod) {
@@ -678,11 +708,41 @@ public class EndermanShelterTask extends Task {
 
     // BuilderProcess.java:492-515,1050-1058. Only extend a real support:
     // the underside of an existing canopy or a side face already placed.
-    // From directly beneath the new cell that face is visible. An open
-    // field has no such starting face and still needs a pillar.
-    private static BlockPos nextRoofBlock(AltoClef mod, BlockPos center) {
+    // In the open, extend the ground upwards beside the footprint, then
+    // attach the ceiling to its top side face (BuilderProcess.java:492-515).
+    // This leaves the player at ground level after the fight. On rangeB
+    // both isolated towers lost the player to a hit and a fall.
+    private BlockPos pickPost(AltoClef mod, BlockPos center) {
+        EndermanEntity target = nearestTarget(mod);
+        Vec3d eye = Vec3d.ofBottomCenter(center).add(0, 1.62, 0);
+        if (target == null || !visibleFromRoof(mod, eye, target)) return null;
+        Vec3d delta = target.getEyePos().subtract(eye);
+        double depth = Math.max(Math.abs(delta.x), Math.abs(delta.z));
+        if (depth <= 1.5 || 1.5 * delta.y >= 0.38 * depth) return null;
+        // Keep the post out of the approach lane and the sight line.
+        for (Direction side : Direction.Type.HORIZONTAL) {
+            if (Math.abs(side.getOffsetX() * delta.x + side.getOffsetZ() * delta.z) >= depth) continue;
+            BlockPos foot = center.offset(side, 2);
+            if (nextRoofBlock(mod, center, foot) != null) return foot;
+        }
+        return null;
+    }
+
+    private static BlockPos nextRoofBlock(AltoClef mod, BlockPos center, BlockPos post) {
         World world = mod.getWorld();
         int remaining = mod.getItemStorage().getItemCount(Items.NETHERRACK, Items.COBBLESTONE, Items.DIRT);
+        BlockPos support = null;
+        if (post != null) {
+            if (!world.getBlockState(post.down()).isFullCube(world, post.down())) return null;
+            for (int h = 0; h <= 2; h++) {
+                BlockPos block = post.up(h);
+                if (world.getBlockState(block).isFullCube(world, block)) continue;
+                if (--remaining < 0 || !world.getBlockState(block).isAir()
+                        || mod.getExtraBaritoneSettings().shouldAvoidPlacingAt(block)
+                        || !world.getWorldBorder().contains(block)) return null;
+                if (support == null) support = block;
+            }
+        }
         BlockPos next = null;
         int distance = Integer.MAX_VALUE;
         for (BlockPos cell : BlockPos.iterate(center.add(-1, 0, -1), center.add(1, 0, 1))) {
@@ -704,7 +764,7 @@ public class EndermanShelterTask extends Task {
                 }
             }
         }
-        return next;
+        return support != null ? support : next;
     }
 
     private BlockPos pickAwning(AltoClef mod, BlockPos feet) {
@@ -723,7 +783,7 @@ public class EndermanShelterTask extends Task {
                 Vec3d delta = target.getEyePos().subtract(eye);
                 double depth = Math.max(Math.abs(delta.x), Math.abs(delta.z));
                 if (depth <= 1.5 || 1.5 * delta.y >= 0.38 * depth) continue;
-                if (nextRoofBlock(mod, cell) != null) {
+                if (nextRoofBlock(mod, cell, null) != null) {
                     nearest = cell.toImmutable();
                     best = cost;
                 }
