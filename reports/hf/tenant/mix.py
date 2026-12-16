@@ -31,7 +31,7 @@ for i,l in enumerate(lines):
  t+=len(x)/R+[.65,.5,.75,.45,.27,.25,.25,.48,1.8,.47,.42,.25,.35,.38,.7,.43,.65,.85,3.8][i]
 T.append(round(t,3));print(T)
 Path('work/time.json').write_text(json.dumps(T))
-song=read(glob.glob('C:/ACE-Lab/masters/51 -*')[0])
+song=read(glob.glob('C:/Repos/pet/ace-lab/masters/51 -*')[0])
 print('music',len(song)/R, [round(20*np.log10(1e-6+np.std(song[i:i+5*R]))) for i in range(0,len(song),5*R)])
 def bed(a,b,start,vol,fade=.25):
  x=song[pos(start):pos(start)+pos(b-a)].copy()
