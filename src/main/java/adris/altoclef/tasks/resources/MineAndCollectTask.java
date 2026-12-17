@@ -38,6 +38,7 @@ public class MineAndCollectTask extends ResourceTask {
     private final TimerGame _cursorStackTimer = new TimerGame(3);
 
     private final MineOrCollectTask _subtask;
+    private Task reservePick;
 
     public MineAndCollectTask(ItemTarget[] itemTargets, Block[] blocksToMine, MiningRequirement requirement) {
         super(itemTargets);
@@ -89,6 +90,7 @@ public class MineAndCollectTask extends ResourceTask {
         // We're mining, so don't throw away pickaxes.
         mod.getBehaviour().addProtectedItems(Items.WOODEN_PICKAXE, Items.STONE_PICKAXE, Items.IRON_PICKAXE, Items.DIAMOND_PICKAXE, Items.NETHERITE_PICKAXE);
 
+        reservePick = null;
         _subtask.resetSearch();
     }
 
@@ -96,6 +98,37 @@ public class MineAndCollectTask extends ResourceTask {
     protected boolean shouldAvoidPickingUp(AltoClef mod) {
         // Picking up is controlled by a separate task here.
         return true;
+    }
+
+    // ToolSet.java:147-152 skips tools at their durability reserve.
+    // In gamer_mine_worn the player broke its pick on the first block
+    // despite starting next to a table with all ingredients on hand.
+    // Prepare a replacement without introducing a trip or a resource
+    // dependency. A loose drop still bypasses tool preparation (G57).
+    private Task preparePick(AltoClef mod) {
+        if (reservePick != null && reservePick.isActive() && !reservePick.isFinished()) return reservePick;
+        reservePick = null;
+        if (_requirement != MiningRequirement.WOOD && _requirement != MiningRequirement.STONE) return null;
+        var storage = mod.getItemStorage();
+        if (mod.getControllerExtras().isBreakingBlock() || !storage.hasEmptyInventorySlot()
+                || storage.getItemCount(Items.COBBLESTONE) < 3 || storage.getItemCount(Items.STICK) < 2)
+            return null;
+        int stone = 0;
+        int uses = 0;
+        for (ItemStack stack : storage.getItemStacksPlayerInventory(true)) {
+            if (stack.isOf(Items.STONE_PICKAXE)) stone++;
+            else if (!stack.isOf(Items.IRON_PICKAXE) && !stack.isOf(Items.DIAMOND_PICKAXE)
+                    && !stack.isOf(Items.NETHERITE_PICKAXE)) continue;
+            uses += stack.getMaxDamage() - stack.getDamage();
+            if (uses > StorageHelper.TOOL_RESERVE) return null;
+        }
+        if (uses <= 0 || mod.getEntityTracker().itemDropped(itemTargets)) return null;
+        if (!storage.hasItem(Items.CRAFTING_TABLE)
+                && !mod.getBlockScanner().anyFoundWithinDistance(4, net.minecraft.block.Blocks.CRAFTING_TABLE))
+            return null;
+        Debug.logMessage("Preparing a spare stone pick with " + uses + " uses left");
+        reservePick = adris.altoclef.TaskCatalogue.getItemTask(Items.STONE_PICKAXE, stone + 1);
+        return reservePick;
     }
 
     /** Times the tool gate was skipped because the target was already lying on the floor. */
@@ -149,6 +182,12 @@ public class MineAndCollectTask extends ResourceTask {
             return new SatisfyMiningRequirementTask(_requirement);
         }
         _subtask.setDropsOnly(false);
+
+        Task preparation = preparePick(mod);
+        if (preparation != null) {
+            setDebugState("Preparing a spare pickaxe");
+            return preparation;
+        }
 
         if (_subtask.isMining()) {
             makeSureToolIsEquipped(mod);

@@ -1107,7 +1107,8 @@ public class PathExecutor {
         // Sampled only when the key was pressed on the PREVIOUS tick as well, because vanilla
         // starts breaking in response to the press and a one-tick lag would otherwise read as a
         // failure. Two consecutive pressed ticks and still nothing breaking is not lag.
-        boolean pressed = onTarget || clearTheWay;
+        boolean pressed = (onTarget || clearTheWay)
+                && kaptainwutax.tungsten.helpers.BlockBreakHelper.canHoldAttack();
         if (pressed && prevPressed) {
             if (mc.interactionManager != null && mc.interactionManager.isBreakingBlock()) mineHits++;
             else mineNoProgress++;

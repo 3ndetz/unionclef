@@ -425,21 +425,24 @@ public class BeatMinecraftTask extends Task {
         return taskActive && !taskFinished;
     }
 
+    // InventoryBehavior.java:108-130 defers optional inventory work and
+    // uses one slot transaction. In gamer_mine_chamber, tidying the pack
+    // mid-dig dropped the same two sand five times and the spare pick six
+    // times in 14 s. Actual space requests still use EnsureFreeInventorySlotTask.
+    private static boolean canTidyPack(AltoClef mod) {
+        ClientPlayerEntity player = mod.getPlayer();
+        return player.currentScreenHandler == player.playerScreenHandler
+                && player.getInventory().getEmptySlot() < 0
+                && StorageHelper.getItemStackInCursorSlot().isEmpty()
+                && !player.isUsingItem() && !mod.getControllerExtras().isBreakingBlock()
+                && Nav.isExecutingRoute() && player.isOnGround()
+                && player.getVelocity().horizontalLengthSquared() > 0.01
+                && mod.getWorld().isSkyVisible(player.getBlockPos().up());
+    }
+
     public static void throwAwayItems(AltoClef mod, Item... items) {
-        // WHAT IS ACTUALLY BEING THROWN, AND IS IT COMING BACK? throwers reads
-        // BeatMinecraftTask:362 x546 in one run while the stall dump shows the chain chasing
-        // <Pickup Dropped Items: [[wooden_pickaxe]]> -- the very item this method discards
-        // once a stone pickaxe exists. That is a loop if the collector still wants it, and a
-        // harmless tidy-up if it does not. Count the types instead of assuming which.
-        for (Item it : items) {
-            if (it != null) {
-                synchronized (thrownByType) {
-                    thrownByType.merge(it.getTranslationKey().replace("item.minecraft.", "")
-                            .replace("block.minecraft.", ""), 1, Integer::sum);
-                }
-            }
-        }
-        throwAwaySlots(mod, mod.getItemStorage().getSlotsWithItemPlayerInventory(false, items));
+        if (canTidyPack(mod))
+            throwAwaySlots(mod, mod.getItemStorage().getSlotsWithItemPlayerInventory(false, items));
     }
 
     /** Item types this task has asked to throw away, by name. Read over py4j as thrown=[...]. */
@@ -457,15 +460,20 @@ public class BeatMinecraftTask extends Task {
     }
 
     public static void throwAwaySlots(AltoClef mod, List<Slot> slots) {
+        if (!canTidyPack(mod)) return;
+        Slot hand = adris.altoclef.util.slots.PlayerSlot.getEquipSlot();
         for (Slot slot : slots) {
-            if (Slot.isCursor(slot)) {
-              /*  if (!mod.getControllerExtras().isBreakingBlock()) {
-                    LookHelper.randomOrientation(mod);
-                }*/
-                mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
-            } else {
-                mod.getSlotHandler().clickSlot(slot, 0, SlotActionType.PICKUP);
-            }
+            if (Slot.isCursor(slot) || slot.equals(hand) || slot.getInventorySlot() < 0
+                    || slot.getInventorySlot() >= 36 || !slot.isSlotInPlayerInventory()) continue;
+            ItemStack stack = StorageHelper.getItemStackInSlot(slot);
+            if (!ItemHelper.canThrowAwayStack(mod, stack)) continue;
+            String name = stack.getItem().getTranslationKey().replace("item.minecraft.", "")
+                    .replace("block.minecraft.", "");
+            // THROW with button one acts on the entire stack without putting
+            // it on the crafting cursor, even for one non-stackable tool.
+            mod.getSlotHandler().clickSlot(slot, 1, SlotActionType.THROW);
+            thrownByType.merge(name, 1, Integer::sum);
+            return;
         }
     }
 
@@ -889,16 +897,13 @@ public class BeatMinecraftTask extends Task {
 
         gatherResources.add(new RecraftableItemPriorityTask(410, 10_000, getRecipeTarget(Items.STONE_PICKAXE),
                 a -> {
-                    List<Slot> list = mod.getItemStorage().getSlotsWithItemPlayerInventory(false);
-                    boolean hasSafeIronPick = false;
-                    for (Slot slot : list) {
-                        if (slot.getInventorySlot() == -1) continue;
-                        ItemStack stack = mod.getPlayer().getInventory().getStack(slot.getInventorySlot());
-                        if (!StorageHelper.shouldSaveStack(mod, Blocks.STONE, stack) && stack.getItem().equals(Items.IRON_PICKAXE)) {
-                            hasSafeIronPick = true;
-                            break;
-                        }
-                    }
+                    // ToolSet.java:147-152. Count the durability of an actual
+                    // iron pick. Asking for zero item types returns zero slots.
+                    // gamer_mine_iron crafted a stone pick in both trials despite using iron
+                    // on all five blocks in each trial.
+                    boolean hasSafeIronPick = mod.getItemStorage().getItemStacksPlayerInventory(false)
+                            .stream().anyMatch(stack -> stack.isOf(Items.IRON_PICKAXE)
+                                    && !StorageHelper.shouldSaveStack(mod, Blocks.STONE, stack));
 
                     // ⛔ COBBLESTONE IN HAND NEEDS NO PICKAXE TO BECOME ONE (2026-10-27). The wood gate is
                     // there to MINE the cobblestone; with three already carried it only blocks the
@@ -1630,31 +1635,38 @@ public class BeatMinecraftTask extends Task {
             if (itemStorage.getItemCount(Items.CRAFTING_TABLE) > 1) {
                 return new PlaceBlockNearbyTask(Blocks.CRAFTING_TABLE);
             }
-            throwAwayItems(mod, Items.SAND, Items.RED_SAND);
-            throwAwayItems(mod, Items.TORCH);
-            throwAwayItems(mod, uselessItems.uselessItems);
+            if (canTidyPack(mod)) {
+                throwAwayItems(mod, Items.SAND, Items.RED_SAND);
+                throwAwayItems(mod, Items.TORCH);
+                throwAwayItems(mod, uselessItems.uselessItems);
 
+                if (itemStorage.hasItem(Items.STONE_PICKAXE, Items.IRON_PICKAXE, Items.DIAMOND_PICKAXE)) {
+                    throwAwayItems(mod, Items.WOODEN_PICKAXE);
+                }
+                if (itemStorage.hasItem(Items.DIAMOND_PICKAXE)) {
+                    throwAwayItems(mod, Items.IRON_PICKAXE, Items.STONE_PICKAXE);
+                }
 
-            if (itemStorage.hasItem(Items.STONE_PICKAXE, Items.IRON_PICKAXE, Items.DIAMOND_PICKAXE)) {
-                throwAwayItems(mod, Items.WOODEN_PICKAXE);
-            }
-            if (itemStorage.hasItem(Items.DIAMOND_PICKAXE)) {
-                throwAwayItems(mod, Items.IRON_PICKAXE, Items.STONE_PICKAXE);
-            }
+                if (itemStorage.hasItem(Items.DIAMOND_SWORD)) {
+                    throwAwayItems(mod, Items.STONE_SWORD, Items.IRON_SWORD);
+                }
 
-            if (itemStorage.hasItem(Items.DIAMOND_SWORD)) {
-                throwAwayItems(mod, Items.STONE_SWORD, Items.IRON_SWORD);
-            }
+                if (itemStorage.hasItem(Items.GOLDEN_HELMET)) {
+                    throwAwayItems(mod, Items.RAW_GOLD, Items.GOLD_INGOT);
+                }
 
-            if (itemStorage.hasItem(Items.GOLDEN_HELMET)) {
-                throwAwayItems(mod, Items.RAW_GOLD, Items.GOLD_INGOT);
-            }
-
-            if (itemStorage.hasItem(Items.FLINT) || itemStorage.hasItem(Items.FLINT_AND_STEEL)) {
-                throwAwayItems(mod, Items.GRAVEL);
-            }
-            if (itemStorage.hasItem(Items.FLINT_AND_STEEL)) {
-                throwAwayItems(mod, Items.FLINT);
+                if (itemStorage.hasItem(Items.FLINT) || itemStorage.hasItem(Items.FLINT_AND_STEEL)) {
+                    throwAwayItems(mod, Items.GRAVEL);
+                }
+                if (itemStorage.hasItem(Items.FLINT_AND_STEEL)) {
+                    throwAwayItems(mod, Items.FLINT);
+                }
+                if (itemStorage.getItemCount(Items.FLINT_AND_STEEL) > 1) {
+                    throwAwayItems(mod, Items.FLINT_AND_STEEL);
+                }
+                if (itemStorage.getItemCount(ItemHelper.BED) > getTargetBeds(mod) && !endPortalFound(mod, endPortalCenterLocation) && WorldHelper.getCurrentDimension() != Dimension.END) {
+                    throwAwayItems(mod, ItemHelper.BED);
+                }
             }
             if (isTaskRunning(mod, getRidOfExtraWaterBucketTask)) {
                 return getRidOfExtraWaterBucketTask;
@@ -1663,12 +1675,7 @@ public class BeatMinecraftTask extends Task {
                 getRidOfExtraWaterBucketTask = new GetRidOfExtraWaterBucketTask();
                 return getRidOfExtraWaterBucketTask;
             }
-            if (itemStorage.getItemCount(Items.FLINT_AND_STEEL) > 1) {
-                throwAwayItems(mod, Items.FLINT_AND_STEEL);
-            }
-            if (itemStorage.getItemCount(ItemHelper.BED) > getTargetBeds(mod) && !endPortalFound(mod, endPortalCenterLocation) && WorldHelper.getCurrentDimension() != Dimension.END) {
-                throwAwayItems(mod, ItemHelper.BED);
-            }
+
         }
 
 

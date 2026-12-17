@@ -182,7 +182,7 @@ public class StorageHelper {
             //#endif
                 if (stack.getItem().getDefaultStack().isSuitableFor(state)) {
                     double speed = ItemHelper.miningSpeedVsBlock(stack, state);
-                    if (shouldSaveStack(mod,  state.getBlock(), stack)) {
+                    if (shouldSaveStack(mod, state.getBlock(), stack)) {
                         if (speed > savedSpeed) { savedSpeed = speed; savedToolSlot = slot; }
                         continue;
                     }
@@ -204,24 +204,66 @@ public class StorageHelper {
         return Optional.ofNullable(bestToolSlot);
     }
 
-    // if the iron pickaxes durability is low, we do not have diamond pickaxe and are not mining diamonds, do not use it
-    public static boolean shouldSaveStack(AltoClef mod,Block block, ItemStack stack) {
-        if (!stack.getItem().equals(Items.IRON_PICKAXE) || mod.getItemStorage().hasItem(Items.DIAMOND_PICKAXE)) return false;
+    // ToolSet.java:147-152 and Settings.java:873. Keep a last tool usable
+    // when there is no replacement (G47), but prefer an unworn one in
+    // the same family. Durability is the number of usable breaks left.
+    public static final int TOOL_RESERVE = 10;
 
-        boolean diamondRelatedBlock = block.equals(Blocks.DIAMOND_BLOCK) || block.equals(Blocks.DIAMOND_ORE) || block.equals(Blocks.DEEPSLATE_DIAMOND_ORE);
+    public static boolean shouldSaveStack(AltoClef mod, Block block, ItemStack stack) {
+        if (stack.getMaxDamage() <= 1) return false;
+        int left = stack.getMaxDamage() - stack.getDamage();
+        if (!stack.isOf(Items.IRON_PICKAXE) || mod.getItemStorage().hasItem(Items.DIAMOND_PICKAXE))
+            return left <= TOOL_RESERVE;
 
-        // if the durability is really low, mine only diamond related stuff
-        if (stack.getDamage()+8 > stack.getMaxDamage()) {
-            return diamondRelatedBlock;
+        // Reserve the last iron uses for the ore that requires them.
+        if (left <= TOOL_RESERVE) {
+            return block != Blocks.DIAMOND_BLOCK && block != Blocks.DIAMOND_ORE
+                    && block != Blocks.DEEPSLATE_DIAMOND_ORE;
         }
+        return left < 30 && MiningRequirement.getMinimumRequirementForBlock(block) != MiningRequirement.IRON;
+    }
 
-        // if the durability gets low, mine only things we have to
-        if (stack.getDamage()+30 > stack.getMaxDamage()) {
-            return !MiningRequirement.getMinimumRequirementForBlock(block).equals(MiningRequirement.IRON);
+    /** Equip the ranked stack, including a replacement of exactly the same item. */
+    public static boolean equipMiningTool(AltoClef mod, Slot best, BlockState state) {
+        var player = mod.getPlayer();
+        if (player.currentScreenHandler != player.playerScreenHandler
+                || mod.getFoodChain().isTryingToEat() || !getItemStackInCursorSlot().isEmpty()) return false;
+        Slot hand = PlayerSlot.getEquipSlot();
+        if (hand == null || best.equals(hand) || best.getInventorySlot() < 0
+                || best.getInventorySlot() >= 36 || !best.isSlotInPlayerInventory()) return false;
+        ItemStack held = getItemStackInSlot(hand);
+        ItemStack next = getItemStackInSlot(best);
+        if (next.isEmpty()) return false;
+        if (held.isOf(next.getItem()) && (!shouldSaveStack(mod, state.getBlock(), held)
+                || shouldSaveStack(mod, state.getBlock(), next))) return false;
+        // InventoryBehavior.java:108-130 swaps a specific slot. Looking the
+        // item up again can swap every pick, ending on the worn one.
+        mod.getSlotHandler().forceEquipSlot(best);
+        return true;
+    }
+
+    /**
+     * Resolve one cursor transaction, then let the client refresh its slot
+     * view. Return false when no safe move exists. A swap can leave another
+     * stack on the cursor, so the next call must read it afresh.
+     */
+    public static boolean stowCursor(AltoClef mod) {
+        ItemStack cursor = getItemStackInCursorSlot();
+        if (cursor.isEmpty()) return true;
+        // InventoryBehavior.java:108-130 does one move per request. A
+        // four-click sequence in DestroyBlockTask could put a pick away
+        // and then discard a different stack from the same stale view.
+        Optional<Slot> target = mod.getItemStorage().getSlotThatCanFitInPlayerInventory(cursor, false);
+        if (target.isEmpty()) {
+            if (ItemHelper.canThrowAwayStack(mod, cursor)) {
+                target = Optional.of(Slot.UNDEFINED);
+            } else {
+                target = getGarbageSlot(mod);
+                if (target.isEmpty()) return false;
+            }
         }
-
-
-        return false;
+        mod.getSlotHandler().clickSlot(target.get(), 0, net.minecraft.screen.slot.SlotActionType.PICKUP);
+        return true;
     }
 
     // Gets a slot with an item we can throw away

@@ -18,6 +18,7 @@ import time
 from .arena import FLOOR_Y, STAND_Y
 from .scenario import Criterion, Scenario
 from .survival import inventory_counts
+from . import movement_trace
 
 
 def _read_score(ctx, objective):
@@ -297,6 +298,253 @@ class CraftOverheadTable(CraftTable):
     def cleanup(self, ctx):
         ctx.rcon.cmd(f"fill -1 {STAND_Y} -1 1 {STAND_Y + 2} 1 air", allow_reject=True)
         super().cleanup(ctx)
+
+
+class GamerMineChamber(CraftTable):
+    """Run the survival planner with loose items in a confined coal seam."""
+
+    id = "gamer_mine_chamber"
+    duration = 75
+    wear = 0
+    pick = "stone_pickaxe"
+    bot_kit = []
+    objectives = {
+        "ucOreMined": "minecraft.mined:minecraft.coal_ore",
+        "ucSandDrop": "minecraft.dropped:minecraft.sand",
+        "ucSandPick": "minecraft.picked_up:minecraft.sand",
+        "ucToolDrop": "minecraft.dropped:minecraft.wooden_pickaxe",
+        "ucPickMade": "minecraft.crafted:minecraft.stone_pickaxe",
+        "ucPickGone": "minecraft.broken:minecraft.stone_pickaxe",
+    }
+
+    def build(self, arena, ctx):
+        arena.flat_field(half=7, grass=False)
+        ctx.geo["bot_spawn"] = f"0.5 {STAND_Y} 0.5 -90 0"
+        ctx.geo["fps"] = []
+        y, r = STAND_Y, ctx.rcon
+        r.cmd(f"fill -2 {y-1} -2 5 {y+2} 2 stone")
+        r.cmd(f"fill 0 {y} 0 0 {y+1} 0 air")
+        r.cmd(f"fill 1 {y} 0 4 {y+1} 0 coal_ore")
+        r.cmd(f"setblock -1 {y} 0 crafting_table")
+
+    @staticmethod
+    def totals(ctx):
+        ok, snapshot = ctx.bot.py.try_call("getInventoryFull")
+        return inventory_counts(snapshot) if ok else None
+
+    def drive_start(self, ctx):
+        y, name, r = STAND_Y, ctx.bot.name, ctx.rcon
+        r.cmd("time set day")
+        r.cmd(f"clear {name}", allow_reject=True)
+        r.cmd(f"tp {name} 0.5 {y} 0.5 -90 0")
+        r.cmd(f"item replace entity {name} weapon.mainhand with {self.pick}[damage={self.wear}]")
+        for item in ("wooden_pickaxe", "stone_axe", "stone_sword", "stone_shovel", "oak_log 8",
+                     "stick 8", "cobblestone 24", "cooked_beef 32", "sand 2"):
+            r.cmd(f"give {name} {item}")
+        time.sleep(1)
+        for obj, kind in self.objectives.items():
+            r.cmd(f"scoreboard objectives add {obj} {kind}", allow_reject=True)
+            r.cmd(f"scoreboard players set {name} {obj} 0")
+            if _read_score(ctx, obj) != 0:
+                raise RuntimeError(f"unreadable starting score {obj}")
+        items = self.totals(ctx)
+        hand = r.cmd(f"data get entity {name} SelectedItem")
+        if (not items or items.get("minecraft:sand") != 2 or items.get("minecraft:coal")
+                or items.get("minecraft:wooden_pickaxe") != 1
+                or items.get("minecraft:" + self.pick) != 1 or self.pick not in hand
+                or (self.wear and f'"minecraft:damage": {self.wear}' not in hand)):
+            raise RuntimeError("unexpected starting inventory in the mining chamber")
+        ctx.geo["ready"] = True
+        ctx.bot.py.call("resetRunCounters")
+        ctx.bot.cmd("@gamer")
+
+    def early_stop(self, ctx):
+        return (self.totals(ctx) or {}).get("minecraft:coal", 0) >= 4
+
+    def drive_stop(self, ctx):
+        try:
+            ctx.geo["final"] = self.totals(ctx)
+            ok, stats = ctx.bot.py.try_call("placeStats")
+            if ok and isinstance(stats, str):
+                ctx.geo["mining"] = dict(re.findall(r"\b(dbTick|dbUnreachMove|dbScreenRelease)=(\d+)\b", stats))
+            ctx.geo["scores"] = {obj: _read_score(ctx, obj) for obj in self.objectives}
+        finally:
+            super().drive_stop(ctx)
+
+    def judge(self, ctx):
+        scores = ctx.geo.get("scores", {})
+        items = ctx.geo.get("final") or {}
+        mined = scores.get("ucOreMined")
+        held = items.get("minecraft:coal", 0)
+        yield Criterion("at least four coal mined and collected in survival",
+                        ctx.geo.get("ready") is True and mined is not None and mined >= 4 and held >= 4,
+                        f"mined={mined} coal={held}")
+        yield Criterion("no disposal or repeated pickup inside the seam",
+                        all(scores.get(k) == 0 for k in ("ucSandDrop", "ucSandPick", "ucToolDrop"))
+                        and items.get("minecraft:sand") == 2 and items.get("minecraft:wooden_pickaxe") == 1,
+                        f"scores={scores}")
+        if self.wear:
+            stats = ctx.geo.get("mining", {})
+            # porchMine crafted exactly once and eventually got four coal,
+            # even though it failed to start breaking for 26 seconds.
+            # MineAndCollectTask can also give up independently of
+            # DestroyBlockTask. Read the whole per-scenario chat ring.
+            rejects = sum("Failed to mine block. Suggesting it may be unreachable." in line
+                          for line in ctx.chat_lines())
+            yield Criterion("started mining without rejecting reachable ore",
+                            int(stats.get("dbTick", 0)) > 0 and stats.get("dbUnreachMove") == "0"
+                            and rejects == 0, f"mining={stats} rejects={rejects}")
+            made = scores.get("ucPickMade")
+            yield Criterion("made one replacement before breaking the worn pick",
+                            made == 1 and scores.get("ucPickGone") == 0
+                            and items.get("minecraft:stone_pickaxe") == 2,
+                            f"crafted={made} broken={scores.get('ucPickGone')}")
+
+    def cleanup(self, ctx):
+        try:
+            ctx.rcon.cmd(f"fill -2 {STAND_Y} -2 5 {STAND_Y+2} 2 air", allow_reject=True)
+            for obj in self.objectives:
+                ctx.rcon.cmd(f"scoreboard objectives remove {obj}", allow_reject=True)
+        finally:
+            super().cleanup(ctx)
+
+
+class GamerMineWorn(GamerMineChamber):
+    """A stone pick with a single use left and enough materials to replace it."""
+
+    id = "gamer_mine_worn"
+    wear = 130
+
+
+class GamerMineIron(GamerMineChamber):
+    """A healthy iron pick should not trigger a spare stone pick craft."""
+
+    id = "gamer_mine_iron"
+    pick = "iron_pickaxe"
+    objectives = dict(GamerMineChamber.objectives, ucIronUsed="minecraft.used:minecraft.iron_pickaxe")
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        scores = ctx.geo.get("scores", {})
+        items = ctx.geo.get("final") or {}
+        yield Criterion("mined with iron without making a stone pick",
+                        scores.get("ucPickMade") == 0 and (scores.get("ucIronUsed") or 0) >= 4
+                        and items.get("minecraft:iron_pickaxe") == 1
+                        and not items.get("minecraft:stone_pickaxe"), f"scores={scores}")
+
+
+class MineBridgeLog(Scenario):
+    """archA. Reach a trunk across the last backplace above a lava shelf."""
+
+    id = "mine_bridge_log"
+    tier = "gate"
+    needs_victim = False
+    duration = 55
+    settings = {"verboseDebugLogging": "true"}
+    target = (7, STAND_Y + 2, -2)
+    start = (0.5, STAND_Y + 3, 0.5)
+
+    def build(self, arena, ctx):
+        # Local origin is the top of the pillar, two blocks of air above
+        # the lake. The trunk first comes into reach over the gap.
+        arena._fill(-6, FLOOR_Y, -7, 11, FLOOR_Y, 7, "stone")
+        arena._fill(-6, STAND_Y, -7, 11, STAND_Y, 7, "lava")
+        arena._fill(0, STAND_Y, 0, 0, STAND_Y + 2, 0, "netherrack")
+        arena._fill(5, STAND_Y, -4, 9, STAND_Y, -1, "warped_nylium")
+        arena._fill(5, STAND_Y + 2, 0, 5, STAND_Y + 3, 0, "warped_wart_block")
+        x, y, z = self.target
+        arena._fill(x, STAND_Y + 1, z, x, y + 3, z, "oak_log")
+        ctx.geo["bot_spawn"] = f"0.5 {STAND_Y + 3} 0.5 -90 0"
+
+    def drive_start(self, ctx):
+        name = ctx.bot.name
+        ctx.rcon.cmd(f"clear {name}", allow_reject=True)
+        for stack in ("netherrack 32", "stone_axe", "cooked_beef 4"):
+            ctx.rcon.cmd(f"give {name} {stack}")
+        time.sleep(1)
+        ctx.bot.py.call("resetRunCounters")
+        ctx.geo["start"] = ctx.bot.pos()
+        ctx.geo["entries0"] = ctx.bot.py.call("lavaEntryStats").get("entries")
+        ctx.geo["kit"] = (_count(ctx, "netherrack"), _count(ctx, "oak_log"), _count(ctx, "stone_axe"))
+        # Observe the handoff in the same bounded client-thread ring as
+        # EscapeLava. A sampling poll can miss the whole unsupported step.
+        movement_trace.start(ctx, "bridge")
+        ctx.bot.cmd("@get oak_log 1")
+
+    def drive_tick(self, ctx, elapsed):
+        self.observe(ctx)
+
+    @staticmethod
+    def observe(ctx):
+        for row in movement_trace.drain(ctx):
+            MineBridgeLog.check_handoff(ctx.geo, row)
+
+    @staticmethod
+    def check_handoff(g, row):
+        committed = (row.get("queue") and row.get("queueMovement") == "MovementTraverse"
+                     and row.get("queueSafeToCancel") is False)
+        if committed:
+            g["committed"] = g.get("committed", 0) + 1
+            if row.get("event") in ("orphan-route-stop",
+                                   "select DestroyBlockTask: GetAdjacentToBlockTask -> null"):
+                g.setdefault("interruption", row["seq"])
+        if row.get("event") != "end-client-tick":
+            return
+
+        # spanTools lost the queue inside driveReach. Task selection came
+        # later, still grounded for one tick, then the body fell. The level
+        # bridge must keep support through the first tick after release.
+        prior = g.pop("released", None)
+        if prior and row["pos"][1] < prior[1] - 0.01 and not row["ground"]:
+            g.setdefault("interruption", prior[0])
+        if g.get("committed_tick") and not row["queue"]:
+            g["released"] = (row["seq"], row["pos"][1])
+        g["committed_tick"] = bool(committed)
+
+    def early_stop(self, ctx):
+        return _has(ctx, "oak_log") or ctx.deaths() > 0
+
+    def drive_stop(self, ctx):
+        try:
+            self.observe(ctx)
+            ctx.geo["end"] = ctx.bot.pos()
+            ctx.geo["logs"] = _count(ctx, "oak_log")
+            ctx.geo["blocks"] = _count(ctx, "netherrack")
+            ctx.geo["entries1"] = ctx.bot.py.call("lavaEntryStats").get("entries")
+            stats = ctx.bot.py.call("placeStats")
+            ctx.geo["moves"] = dict(re.findall(r"\b(mqStarted|mqSteps|dbTick|dbUnsafe)=(\d+)\b", stats))
+        finally:
+            super().drive_stop(ctx)
+
+    def judge(self, ctx):
+        g = ctx.geo
+        start = g.get("start")
+        yield Criterion("started on the pillar with no logs",
+                        bool(start and len(start) == 3 and all(abs(a - b) < 0.25
+                             for a, b in zip(start, self.start)) and g.get("kit") == (32, 0, 1)),
+                        f"start={start} kit={g.get('kit')}")
+        moves = g.get("moves", {})
+        blocks = g.get("blocks")
+        yield Criterion("built the bridge and mined a log", blocks is not None and 0 < blocks <= 29
+                        and int(moves.get("mqSteps", 0)) > 0 and int(moves.get("dbTick", 0)) > 0
+                        and g.get("logs", 0) > 0,
+                        f"blocks={blocks} logs={g.get('logs')} moves={moves} end={g.get('end')}")
+        yield Criterion("saw the queue commit to a missing floor",
+                        g.get("committed", 0) > 0, f"rows={g.get('committed')}")
+        yield Criterion("mining left control with the builder until safe",
+                        "interruption" not in g, f"first unsafe handoff={g.get('interruption')}")
+        hp = min((s["bot_hp"] for s in ctx.samples if s.get("bot_hp") is not None), default=None)
+        a, b = g.get("entries0"), g.get("entries1")
+        yield Criterion("no lava, damage or death", a is not None and a == b and hp is not None
+                        and hp >= 19.5 and ctx.deaths() == 0,
+                        f"entries={a}->{b} min_hp={hp} deaths={ctx.deaths()}")
+
+    def cleanup(self, ctx):
+        try:
+            movement_trace.stop(ctx)
+            ctx.rcon.cmd(f"fill -7 {STAND_Y} -8 12 {STAND_Y + 6} 8 air", allow_reject=True)
+        finally:
+            super().cleanup(ctx)
 
 
 class MineStone(CraftTable):
@@ -2133,6 +2381,7 @@ class LavaBoxedSource(LavaFarLake):
 
 
 SCENARIOS = [CraftTable, CraftWoodPickaxe, CraftPickaxeMixedWood, CraftFullInventory, CraftStonePickaxe, CraftOverheadTable, MineStone, SmeltIron, CookProtectedSmoker,
+             GamerMineChamber, GamerMineWorn, GamerMineIron, MineBridgeLog,
              CraftIronPickaxe, WanderRecovery, CraftAtDistantTable,
              ChopTree, ChopCanopy, MineDiamond, MineCoal, GotoThenMine, EscapeLava, EscapeLavaPool, EscapeLavaStep, EscapeLavaDeep, EscapeLavaDeepKit, EscapeLavaDeepFed,
              PickupDrop, PickupDropSide, PickupDropLedge, PickupDropPit,

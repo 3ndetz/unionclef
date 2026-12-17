@@ -1,11 +1,9 @@
 package adris.altoclef.chains;
 
-import adris.altoclef.control.Nav;
 import adris.altoclef.AltoClef;
 import adris.altoclef.Debug;
 import adris.altoclef.tasksystem.TaskChain;
 import adris.altoclef.tasksystem.TaskRunner;
-import adris.altoclef.util.helpers.ItemHelper;
 import adris.altoclef.util.helpers.LookHelper;
 import adris.altoclef.util.helpers.StorageHelper;
 import adris.altoclef.util.slots.PlayerSlot;
@@ -21,7 +19,6 @@ import net.minecraft.client.gui.screen.GameMenuScreen;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.screen.slot.SlotActionType;
 
 import java.util.Optional;
 
@@ -91,41 +88,16 @@ public class PlayerInteractionFixChain extends TaskChain {
                 Optional<Slot> bestToolSlot = StorageHelper.getBestToolSlot(mod, state);
                 Slot currentEquipped = PlayerSlot.getEquipSlot();
 
-                // ⛔ "IF BARITONE IS RUNNING, ONLY ACCEPT TOOLS OUTSIDE OF THE HOTBAR -- BARITONE
-                // WILL TAKE CARE OF TOOLS INSIDE THE HOTBAR." That clause outlived the engine it
-                // trusted (G47, 2026-09-11): Nav.isPathing() is true on nearly every mining tick
-                // of the tungsten drive, tungsten equips only for its own break queue, so a
-                // pickaxe in the hotbar was never selected for DestroyBlockTask's mining and the
-                // bot punched stone bare-handed with the pick one slot over (operator, 14:00
-                // recording). The miner now equips for itself; this chain is the safety net and
-                // takes any slot.
-                if (bestToolSlot.isPresent() && !bestToolSlot.get().equals(currentEquipped)) {
-                    // ONLY equip if the item class is STRICTLY different (otherwise we swap around a lot)
-                    if (StorageHelper.getItemStackInSlot(currentEquipped).getItem() != StorageHelper.getItemStackInSlot(bestToolSlot.get()).getItem()) {
-                        boolean isAllowedToManage = !mod.getFoodChain().isTryingToEat();
-                        if (isAllowedToManage) {
-                            ItemStack bestToolItemStack = StorageHelper.getItemStackInSlot(bestToolSlot.get());
-                            Item bestToolItem = bestToolItemStack.getItem();
-                            // ⛔ SAY WHAT THE HAND HELD AND WHO ELSE WAS WRITING IT (G71, 2026-09-12).
-                            // The 22:50 run stood three minutes on a coal ore with "Found better
-                            // tool in inventory, equipping." 4532 times -- more than once a tick --
-                            // and nothing broke: a hand that changes item resets vanilla's break
-                            // progress, so a tool that is re-equipped every tick never finishes a
-                            // block. One line a second with the hand, the pick, the slot and the
-                            // screen names the other writer; the count says how often it happens.
-                            fixToolSwaps++;
-                            long nowT = System.currentTimeMillis();
-                            if (nowT - toolSwapLogMs > 1000L) {
-                                toolSwapLogMs = nowT;
-                                Debug.logMessage(String.format(
-                                        "Found better tool in inventory, equipping: hand=%s -> %s (slot %s, hand slot %s, screen=%s, swaps=%d)",
-                                        StorageHelper.getItemStackInSlot(currentEquipped).getItem(), bestToolItem,
-                                        bestToolSlot.get(), currentEquipped,
-                                        mod.getPlayer().currentScreenHandler == null ? "-"
-                                                : mod.getPlayer().currentScreenHandler.getClass().getSimpleName(),
-                                        fixToolSwaps));
-                            }
-                            mod.getSlotHandler().forceEquipItem(bestToolItem);
+                if (bestToolSlot.isPresent()) {
+                    Item before = StorageHelper.getItemStackInSlot(currentEquipped).getItem();
+                    if (StorageHelper.equipMiningTool(mod, bestToolSlot.get(), state)) {
+                        fixToolSwaps++;
+                        long now = System.currentTimeMillis();
+                        if (now - toolSwapLogMs > 1000L) {
+                            toolSwapLogMs = now;
+                            Debug.logMessage("Mining tool swap: " + before + " -> "
+                                    + mod.getPlayer().getMainHandStack().getItem()
+                                    + " slot=" + bestToolSlot.get().getInventorySlot() + " swaps=" + fixToolSwaps);
                         }
                     }
                 }
@@ -167,69 +139,13 @@ public class PlayerInteractionFixChain extends TaskChain {
 
         // If we have something in our hand for a period of time...
         if (lastHandStack != null && stackHeldTimeout.elapsed()) {
-            Optional<Slot> moveTo = mod.getItemStorage().getSlotThatCanFitInPlayerInventory(lastHandStack, false);
-            if (moveTo.isPresent()) {
-                mod.getSlotHandler().clickSlot(moveTo.get(), 0, SlotActionType.PICKUP);
-                return Float.NEGATIVE_INFINITY;
-            }
-            if (ItemHelper.canThrowAwayStack(mod, StorageHelper.getItemStackInCursorSlot())) {
-                mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
-                return Float.NEGATIVE_INFINITY;
-            }
-            Optional<Slot> garbage = StorageHelper.getGarbageSlot(mod);
-            // Try throwing away cursor slot if it's garbage
-            if (garbage.isPresent()) {
-                mod.getSlotHandler().clickSlot(garbage.get(), 0, SlotActionType.PICKUP);
-                return Float.NEGATIVE_INFINITY;
-            }
-            // ⛔ THIS ASKS "MAY I THROW THIS AWAY", IS TOLD NO, AND THROWS IT AWAY.
-            //
-            // The branch above only fires when canThrowAwayStack said YES. Reaching here means it
-            // said NO and there is no garbage slot either -- and this line then drops the stack on
-            // the ground regardless. Slot.UNDEFINED is index -999, which is vanilla's click
-            // outside the window, i.e. a drop.
-            //
-            // Measured: shThrown=70 in a twelve-minute run, and on a twenty-minute one the item
-            // lost this way was the bot's WOODEN PICKAXE. It then spent the rest of that run
-            // chasing it into a cave -- lock=wooden_pickaxe:41.6>41.6, h34.0, dy-24.0 -- and
-            // finished with dirt and a mushroom, no wood, ladder zero, on a run with ZERO deaths
-            // and 39 of 53 targets reached. The movement work landed and this threw the run away.
-            //
-            // Keeping it costs a tick: the cursor still holds the stack and the first branch above
-            // places it as soon as any slot frees. Throwing it costs the item, and sometimes the
-            // run.
-            if (kaptainwutax.tungsten.TungstenConfig.get().neverThrowWhatCannotBeThrown) {
-                fixKeptCursor++;
-                return Float.NEGATIVE_INFINITY;
-            }
-            mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
+            if (!StorageHelper.stowCursor(mod)) fixKeptCursor++;
             return Float.NEGATIVE_INFINITY;
         }
 
         if (shouldCloseOpenScreen()) {
-            //Debug.logMessage("Closed screen since we changed our look.");
-            ItemStack cursorStack = StorageHelper.getItemStackInCursorSlot();
-            if (!cursorStack.isEmpty()) {
-                Optional<Slot> moveTo = mod.getItemStorage().getSlotThatCanFitInPlayerInventory(cursorStack, false);
-                if (moveTo.isPresent()) {
-                    mod.getSlotHandler().clickSlot(moveTo.get(), 0, SlotActionType.PICKUP);
-                    return Float.NEGATIVE_INFINITY;
-                }
-                if (ItemHelper.canThrowAwayStack(mod, cursorStack)) {
-                    mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
-                    return Float.NEGATIVE_INFINITY;
-                }
-                Optional<Slot> garbage = StorageHelper.getGarbageSlot(mod);
-                // Try throwing away cursor slot if it's garbage
-                if (garbage.isPresent()) {
-                    mod.getSlotHandler().clickSlot(garbage.get(), 0, SlotActionType.PICKUP);
-                    return Float.NEGATIVE_INFINITY;
-                }
-                mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
-            } else {
-                StorageHelper.closeScreen();
-            }
-            return Float.NEGATIVE_INFINITY;
+            if (StorageHelper.getItemStackInCursorSlot().isEmpty()) StorageHelper.closeScreen();
+            else if (!StorageHelper.stowCursor(mod)) fixKeptCursor++;
         }
 
         return Float.NEGATIVE_INFINITY;

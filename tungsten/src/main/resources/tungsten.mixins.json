@@ -9,6 +9,7 @@
   ],
   "client": [
     "MixinMinecraftClient",
+    "AccessorMinecraftClient",
     "MixinClientPlayerEntity",
     "MixinDebugRenderer",
     "MixinShapeContext",

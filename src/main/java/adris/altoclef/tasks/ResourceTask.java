@@ -18,7 +18,6 @@ import adris.altoclef.trackers.storage.ContainerCache;
 import adris.altoclef.util.Dimension;
 import adris.altoclef.util.ItemTarget;
 import adris.altoclef.util.MiningRequirement;
-import adris.altoclef.util.helpers.ItemHelper;
 import adris.altoclef.util.helpers.StlHelper;
 import adris.altoclef.util.helpers.StorageHelper;
 import adris.altoclef.util.helpers.WorldHelper;
@@ -27,7 +26,6 @@ import adris.altoclef.util.slots.Slot;
 import net.minecraft.block.Block;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.item.Item;
-import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.util.math.BlockPos;
 import org.apache.commons.lang3.ArrayUtils;
 
@@ -123,22 +121,7 @@ public abstract class ResourceTask extends Task implements ITaskCanForce {
         // We have enough items COUNTING the cursor slot, we just need to move an item from our cursor.
         if (StorageHelper.itemTargetsMetInventory(itemTargets) && Arrays.stream(itemTargets).anyMatch(target -> target.matches(StorageHelper.getItemStackInCursorSlot().getItem()))) {
             setDebugState("Moving from cursor");
-            Optional<Slot> moveTo = mod.getItemStorage().getSlotThatCanFitInPlayerInventory(StorageHelper.getItemStackInCursorSlot(), false);
-            if (moveTo.isPresent()) {
-                mod.getSlotHandler().clickSlot(moveTo.get(), 0, SlotActionType.PICKUP);
-                return null;
-            }
-            if (ItemHelper.canThrowAwayStack(mod, StorageHelper.getItemStackInCursorSlot())) {
-                mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
-                return null;
-            }
-            Optional<Slot> garbage = StorageHelper.getGarbageSlot(mod);
-            // Try throwing away cursor slot if it's garbage
-            if (garbage.isPresent()) {
-                mod.getSlotHandler().clickSlot(garbage.get(), 0, SlotActionType.PICKUP);
-                return null;
-            }
-            mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
+            StorageHelper.stowCursor(mod);
             return null;
         }
 
@@ -150,19 +133,18 @@ public abstract class ResourceTask extends Task implements ITaskCanForce {
         // say which of the three gates below closes, so each one answers for itself now.
         // Read as rt=reached/avoided/dropped.
         rtReached++;
-        if (shouldAvoidPickingUp(mod)) rtAvoided++;
-        // WHICH task is asking, and what the tracker tells IT. rt=.../0 says no ResourceTask ever
-        // saw a drop, while the tracker held a diamond every tick and never blacklisted it. Those
-        // cannot both be true, so print the targets alongside the answer. Rate-limited hard: this
-        // runs ~13 times per game tick across the whole nest of resource tasks.
-        if (rtReached % 400 == 0) {
-            Debug.logMessage("RTGATE targets=" + java.util.Arrays.toString(itemTargets)
-                    + " avoid=" + shouldAvoidPickingUp(mod)
-                    + " dropped=" + mod.getEntityTracker().itemDropped(itemTargets));
+        boolean avoid = shouldAvoidPickingUp(mod);
+        if (avoid) rtAvoided++;
+        boolean dropped = !avoid && mod.getEntityTracker().itemDropped(itemTargets);
+        // Baritone Helper.java:150-157 gates diagnostic chat. In spanA this
+        // printed a 758-character list of log variants over the bridge 107
+        // times. Keep the targets and decision in the detailed client log.
+        if (rtReached % 400 == 0 && "ALL".equals(mod.getModSettings().getLogLevel())) {
+            Debug.logInternal("RTGATE targets=" + java.util.Arrays.toString(itemTargets)
+                    + " avoid=" + avoid + " dropped=" + (avoid ? "unchecked" : dropped));
         }
-        if (!shouldAvoidPickingUp(mod)) {
-            // Check if items are on the floor. If so, pick em up.
-            if (mod.getEntityTracker().itemDropped(itemTargets)) {
+        if (!avoid) {
+            if (dropped) {
                 rtDropped++;
 
                 // If we're picking up a pickaxe (we can't go far underground or mine much)

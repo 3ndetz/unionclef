@@ -785,7 +785,7 @@ public abstract class Movement {
                     break;
             }
         });
-        options.attackKey.setPressed(clickLeft);
+        options.attackKey.setPressed(clickLeft && kaptainwutax.tungsten.helpers.BlockBreakHelper.canHoldAttack());
         blockPlaceHelperTick(player, clickRight);
     }
 

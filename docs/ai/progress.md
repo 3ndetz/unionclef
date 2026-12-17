@@ -1,5 +1,22 @@
 # Progress
 
+## 2026-12-17 - Keep the tool and the material in a confined mine
+
+- Investigate. Both gateMine chamber runs dropped and picked up sand
+  repeatedly. Each lost the use of the spare wooden pick during disposal.
+  Both worn controls broke the first pick. Both archTools iron runs
+  made a stone pick despite mining all five blocks with iron.
+- Plan. Defer optional pack clearing during work. Equip the chosen
+  slot, allow a nearby replacement before the tool wears out and
+  release the attack key when a GUI closes with a long cooldown.
+- Implement. Three single-client courses track server scores. In
+  latchCraft all three mined five coal ore with zero sand drops,
+  sand pickups or wooden pick drops. The worn case crafted one pick,
+  broke none and rejected no ore. The iron case used iron five times
+  with no craft. These cases also passed in roomTools and spanTools.
+  Nine judgement tests passed. Long trips without a spare table and
+  retaining two sticks after taking a result from a full pack remain open.
+
 ## 2026-12-17 - Score a resumed survival run against its starting kit
 
 - Investigate. firmA skipped the checkpoint for a replacement table

@@ -72,6 +72,10 @@ public class InputControls {
     }
 
     public void hold(Input input) {
+        if (input == Input.CLICK_LEFT && !kaptainwutax.tungsten.helpers.BlockBreakHelper.canHoldAttack()) {
+            release(input);
+            return;
+        }
         if (input == Input.JUMP || input == Input.SNEAK) {
             try {
                 var p = net.minecraft.client.MinecraftClient.getInstance().player;

@@ -8,7 +8,6 @@ import adris.altoclef.tasks.movement.RunAwayFromPositionTask;
 import adris.altoclef.tasks.movement.SafeRandomShimmyTask;
 import adris.altoclef.tasksystem.ITaskRequiresGrounded;
 import adris.altoclef.tasksystem.Task;
-import adris.altoclef.util.helpers.ItemHelper;
 import adris.altoclef.util.helpers.LookHelper;
 import adris.altoclef.util.helpers.StorageHelper;
 import adris.altoclef.util.helpers.WorldHelper;
@@ -20,8 +19,6 @@ import net.minecraft.block.*;
 import adris.altoclef.multiversion.versionedfields.Blocks;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.mob.PillagerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.util.math.BlockPos;
 
 import java.util.Optional;
@@ -81,9 +78,7 @@ public class DestroyBlockTask extends Task implements ITaskRequiresGrounded {
             BlockState state = mod.getWorld().getBlockState(block);
             Optional<Slot> best = StorageHelper.getBestToolSlot(mod, state);
             if (best.isEmpty()) return;
-            net.minecraft.item.Item bestItem = StorageHelper.getItemStackInSlot(best.get()).getItem();
-            if (StorageHelper.getItemStackInSlot(adris.altoclef.util.slots.PlayerSlot.getEquipSlot()).getItem() == bestItem) return;
-            if (mod.getSlotHandler().forceEquipItem(bestItem)) dbToolEquipped++;
+            if (StorageHelper.equipMiningTool(mod, best.get(), state)) dbToolEquipped++;
         } catch (Throwable ignored) {
             // an equip failure must never stop the swing
         }
@@ -344,44 +339,8 @@ public class DestroyBlockTask extends Task implements ITaskRequiresGrounded {
         _moveChecker.reset();
         stuckCheck.reset();
 
-        // Get the item stack in the cursor slot.
-        ItemStack cursorStack = StorageHelper.getItemStackInCursorSlot();
-        Debug.logInternal("Cursor stack: " + cursorStack);
-
-        // If the cursor stack is not empty, try to move it to a suitable slot in the player inventory.
-        if (!cursorStack.isEmpty()) {
-            Optional<Slot> moveTo = mod.getItemStorage().getSlotThatCanFitInPlayerInventory(cursorStack, false);
-            Debug.logInternal("Move to slot: " + moveTo);
-
-            // If there is a slot where the item can fit, click on that slot to move the item.
-            moveTo.ifPresent(slot -> {
-                mod.getSlotHandler().clickSlot(slot, 0, SlotActionType.PICKUP);
-                Debug.logInternal("Clicked slot: " + slot);
-            });
-
-            // If the item can be thrown away, click on an undefined slot to drop the item.
-            if (ItemHelper.canThrowAwayStack(mod, cursorStack)) {
-                mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
-                Debug.logInternal("Clicked undefined slot");
-            }
-
-            // Get the garbage slot and click on it to move the item.
-            Optional<Slot> garbage = StorageHelper.getGarbageSlot(mod);
-            Debug.logInternal("Garbage slot: " + garbage);
-
-            garbage.ifPresent(slot -> {
-                mod.getSlotHandler().clickSlot(slot, 0, SlotActionType.PICKUP);
-                Debug.logInternal("Clicked slot: " + slot);
-            });
-
-            // Click on an undefined slot to drop the item.
-            mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
-            Debug.logInternal("Clicked undefined slot");
-        } else {
-            // If the cursor stack is empty, close the screen.
-            StorageHelper.closeScreen();
-            Debug.logInternal("Closed screen");
-        }
+        if (StorageHelper.getItemStackInCursorSlot().isEmpty()) StorageHelper.closeScreen();
+        else StorageHelper.stowCursor(mod);
     }
 
     /**

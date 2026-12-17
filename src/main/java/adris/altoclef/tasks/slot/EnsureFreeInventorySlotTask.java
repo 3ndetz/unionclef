@@ -2,10 +2,8 @@ package adris.altoclef.tasks.slot;
 
 import adris.altoclef.AltoClef;
 import adris.altoclef.tasksystem.Task;
-import adris.altoclef.util.helpers.LookHelper;
 import adris.altoclef.util.helpers.StorageHelper;
 import adris.altoclef.util.slots.Slot;
-import net.minecraft.item.ItemStack;
 import net.minecraft.screen.slot.SlotActionType;
 
 import java.util.Optional;
@@ -20,17 +18,14 @@ public class EnsureFreeInventorySlotTask extends Task {
     protected Task onTick() {
         AltoClef mod = AltoClef.getInstance();
 
-        ItemStack cursorStack = StorageHelper.getItemStackInCursorSlot();
-        Optional<Slot> garbage = StorageHelper.getGarbageSlot(mod);
-        if (cursorStack.isEmpty()) {
-            if (garbage.isPresent()) {
-                mod.getSlotHandler().clickSlot(garbage.get(), 0, SlotActionType.PICKUP);
-                return null;
-            }
+        if (!StorageHelper.getItemStackInCursorSlot().isEmpty()) {
+            StorageHelper.stowCursor(mod);
+            return null;
         }
-        if (!cursorStack.isEmpty()) {
-            LookHelper.randomOrientation();
-            mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
+        if (mod.getItemStorage().hasEmptyInventorySlot()) return null;
+        Optional<Slot> garbage = StorageHelper.getGarbageSlot(mod);
+        if (garbage.isPresent()) {
+            mod.getSlotHandler().clickSlot(garbage.get(), 1, SlotActionType.THROW);
             return null;
         }
         setDebugState("All items are protected.");
