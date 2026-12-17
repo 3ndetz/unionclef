@@ -370,7 +370,11 @@ public final class FastNavigator {
      *  read as navDig=count/digMs/resumeMs. */
     public static volatile long navDigMsSum, navDigResumeMsSum;
     public static volatile int navDigN;
-    private static long digStartMs, digDoneMs;
+    // Keep both ends of a sample on the same route. In stepA a cancelled
+    // dig left its finish against a later start (-1146 ms). Use the same
+    // monotonic clock as Baritone PathExecutor.java:146,182-184.
+    private static long digStartNs, digDoneNs;
+    private static boolean digAwaitingLeg;
     /** G42: planned pillar runs cut out of a queue leg and handed to PillarTask. */
     public static volatile int navPillarRuns;
     /** G51: towers whose hand-off first walked the body onto the plan's column, and the ticks
@@ -645,6 +649,7 @@ public final class FastNavigator {
         nextBreakCells = null;
         pendingBreakCells = null;
         awaitingBreak = false;
+        digAwaitingLeg = false;
         nextBreakStand = null;
         pendingBreakStand = null;
         if (centerTicks > 0) releaseSteer();
@@ -848,6 +853,7 @@ public final class FastNavigator {
                 if (centerTicks > 0) releaseSteer();
                 centerTicks = 0;
                 awaitingPhysics = false; awaitingBreak = false;
+                digAwaitingLeg = false;
                 planAhead(here);
                 return;
             }
@@ -930,7 +936,8 @@ public final class FastNavigator {
             awaitingBreak = false;
             legTail = null;
             navBreakResumed++;
-            digDoneMs = System.currentTimeMillis();
+            digDoneNs = System.nanoTime();
+            digAwaitingLeg = true;
             planAhead(supportedFeet(player));   // the dig moved the body
             return;
         }
@@ -962,7 +969,8 @@ public final class FastNavigator {
                 exB.stop = false;
                 exB.startBreaking(cells);
                 awaitingBreak = true;
-                digStartMs = System.currentTimeMillis();
+                digAwaitingLeg = false;
+                digStartNs = System.nanoTime();
                 return;
             }
             // The walker stopped short of the dig: fall back to the physics hand-off, which is
@@ -1367,14 +1375,15 @@ public final class FastNavigator {
             // a tick with the walker or the physics executor. This is the replacement for the split
             // path (walker moves the body, PathExecutor.tickPlacing aims and clicks), whose seam
             // measured clicked=0 across eleven thousand in-range ticks.
-            if (digDoneMs > 0) {
-                long now = System.currentTimeMillis();
+            if (digAwaitingLeg) {
+                digAwaitingLeg = false;
+                long mining = (digDoneNs - digStartNs) / 1_000_000L;
+                long resume = (System.nanoTime() - digDoneNs) / 1_000_000L;
                 navDigN++;
-                navDigMsSum += digDoneMs - digStartMs;
-                navDigResumeMsSum += now - digDoneMs;
-                Debug.logMessage("FastNavigator: dig took " + (digDoneMs - digStartMs)
-                        + " ms, next leg " + (now - digDoneMs) + " ms after it");
-                digDoneMs = 0;
+                navDigMsSum += mining;
+                navDigResumeMsSum += resume;
+                Debug.logMessage("FastNavigator: dig took " + mining
+                        + " ms, next leg " + resume + " ms after it");
             }
             boolean queued = false;
             if (nextLegMovement) {

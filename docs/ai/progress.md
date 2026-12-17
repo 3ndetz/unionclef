@@ -1,5 +1,20 @@
 # Progress
 
+## 2026-12-17 - Measuring the pause after a dig
+
+- Investigate. One of 263 completed samples on stepA reported a
+  negative mining time (-1146 ms). A cancelled leg could leave a
+  finish time behind for a later dig.
+- Plan. Keep a single pending sample, measure elapsed time on the
+  monotonic clock and discard the sample on cancellation or a new dig.
+- Implement. FastNavigator now consumes a sample once, on the next
+  leg. Two clean builds resumed dec15-pick-nine with 238 saved chunks
+  each. All 124 batchNine samples and all 154 stowNine samples were
+  non-negative. Both runs had a median of 21 fps and a median dig
+  time of 65 ms. The median waits for the next leg were 183.5 and
+  197.5 ms respectively. These include different routes. The change
+  corrects the measurement and makes no speed claim.
+
 ## 2026-12-17 - Nine uses left in a Nether tunnel
 
 - Investigate. In stepA the third pick broke with two spare sticks
@@ -10,13 +25,13 @@
   inventory and tool use against the archived player and stats.
 - Implement. stepNine confirmed the saved player hash. The search
   recovered 238 chunks and finished with 308, retaining every one.
-  At 15?16 s the table held a single recipe. At 17?19 s the route
+  At 15 to 16 s the table held a single recipe. At 17 to 19 s the route
   went through the station. The player mined it without picking it
   up. By 132 s the new pick had broken. The 198 s save confirms
   140 uses, two broken picks, two spare sticks and no table. The
   player fetched a stem, opened a new table at 318 s and resumed
   the search. Time out of search on the second craft was 187.6 s
-  (131.7?319.3 in the tick trace). The video is silent. The run
+  (131.7 to 319.3 s in the tick trace). The video is silent. The run
   ended with 20 HP, 14 pearls and no rods at 22 fps. No new rung.
 
 ## 2026-12-17 - Personal grid and packed crafting
