@@ -1,5 +1,17 @@
 # Progress
 
+## 2026-12-17 - Separate invalid arena retries from the measured course
+
+- Investigate. In archGateSearch the client reached credits instead of the
+  gateway at 29.1 fps. The retry got a successful teleport reply but remained
+  at the exit. Its dry staging error replaced the measured failure.
+- Plan. Keep a qualification failure apart from the first gate verdict.
+- Implement. Mark an unfinished staging attempt invalid. Preserve the first
+  failure, criteria and frame rate on a disqualified retry, include that
+  retry in the JSON and label it separately in the summary. Tests cover a
+  failed join, declined logout, invalid retry and a valid second attempt.
+  The runner passed 179 tests with one skip.
+
 ## 2026-12-17 - Enter an active End portal on request
 
 - Investigate. The lowercase command was a syntax error. Excluded it

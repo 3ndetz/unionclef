@@ -108,7 +108,25 @@ class ArenaStagingTests(unittest.TestCase):
             else:
                 row=run_suite.run_scenario(OrdinaryArena,{'flat':object()},bot,victim,'unused')
                 self.assertFalse(row['passed'])
+                self.assertTrue(row['invalid'])
+                self.assertIn('saved hazard staging failed', row['invalid_reason'])
         return calls
+
+    def test_invalid_retry_cannot_replace_the_measured_gateway_failure(self):
+        first = dict(passed=False, avg_fps=29.1, criteria=[
+            dict(name='one pearl spent', gate=True, ok=False)])
+        again = dict(invalid=True, passed=False, criteria=[],
+                     invalid_reason='stand: tester1 dry staging teleport not confirmed')
+        result = run_suite._gate_retry(first, again)
+        self.assertEqual(result['invalid_retry'], again)
+        self.assertFalse(result.get('invalid'))
+        self.assertFalse(result['passed'])
+        self.assertEqual(result['avg_fps'], 29.1)
+        self.assertEqual(result['criteria'], first['criteria'])
+        valid = run_suite._gate_retry(first, dict(passed=True, criteria=[], avg_fps=28))
+        self.assertTrue(valid['passed'])
+        self.assertEqual(valid['first_attempt_failed'], ['one pearl spent'])
+        self.assertNotIn('invalid_retry', valid)
 
     def test_failed_returning_join_leaves_world_before_generic_stop_and_keeps_support(self):
         self.assertEqual(self.failed_staging(False),['join','logout','bot-stop','victim-stop'])

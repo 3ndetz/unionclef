@@ -247,6 +247,16 @@ def _rec_stop(scn_id, art):
     return dst if os.path.exists(dst) and os.path.getsize(dst) > 1000 else None
 
 
+def _gate_retry(first, again):
+    """Keep the original measurement if the second attempt never qualified."""
+    failed = [c["name"] for c in first["criteria"] if not c["ok"] and c["gate"]]
+    if again.get("invalid"):
+        # A player watching credits can stay at the exit even after /tp replies OK.
+        # This says nothing about the previous, fully measured gateway failure.
+        return dict(first, retried=True, invalid_retry=again)
+    return dict(again, retried=True, first_attempt_failed=failed)
+
+
 def run_scenario(cls, rcons, bot, victim, art_root, record=False):
     scn = cls()
     world = WORLDS[scn.world]
@@ -415,8 +425,9 @@ def run_scenario(cls, rcons, bot, victim, art_root, record=False):
         # the machine. Setup errors that are about the STAND are INVALID, which the summary keeps
         # apart from bot failures and the gates refuse to count either way.
         err = str(e)
-        stand = any(s in err for s in ("rcon", "is not running", "timed out after",
-                                       "Error response from daemon"))
+        stand = bool(ctx.geo.get("arena_staging_pending")) or any(
+            s in err for s in ("rcon", "is not running", "timed out after",
+                               "Error response from daemon"))
         return {"id": scn.id, "tier": scn.tier, "passed": False,
                 "error": err, "flake_suspect": is_flake(e), "criteria": [],
                 "invalid": stand,
@@ -1000,7 +1011,7 @@ def _main():
                 elif starve_refreshes[0] >= MAX_STARVE_REFRESHES:
                     print(f"  [!] not rebuilding again - {MAX_STARVE_REFRESHES} rebuilds already "
                           f"failed to restore the frame rate; runs stay marked instead")
-            if not res["passed"] and res.get("flake_suspect") and args.repeat == 1:
+            if not res["passed"] and not res.get("invalid") and res.get("flake_suspect") and args.repeat == 1:
                 first = [c["name"] for c in res["criteria"] if not c["ok"] and c["gate"]]
                 print(f"  gate failure ({', '.join(first)}) — running it once more before believing it")
                 time.sleep(10)
@@ -1012,12 +1023,13 @@ def _main():
                 # run against the stale objects measures a broken connection, not the course.
                 again = run_scenario(cls, state["rcons"], state["bot"], state["victim"],
                                      art_root, args.record)
-                again["retried"] = True
-                again["first_attempt_failed"] = first
                 if again["passed"]:
                     print(f"  => {cls.id}: PASSED on the retry — the first verdict was the suite, "
                           f"not the course")
-                res = again
+                res = _gate_retry(res, again)
+                if res.get("invalid_retry"):
+                    print(f"  => {cls.id}: INVALID retry ({again.get('invalid_reason')}). "
+                          "Keeping the first failure.")
             # ⛔ CHECK THE RUN THAT IS ACTUALLY RECORDED, NOT ONLY THE FIRST ATTEMPT.
             # The starvation check above inspects the first run and then the flake retry REPLACES
             # res, so the retry's own frame rate was never examined -- and the retry is precisely
@@ -1090,12 +1102,16 @@ def _main():
         # where the reader can see a 29-and-17 pair for themselves.
         fps_col = f"  {r['avg_fps']:.1f}fps" if r.get("avg_fps") is not None else ""
         jarcol = f"  [jar changed mid-series: {r['jar_changed']}]" if r.get("jar_changed") else ""
-        print(f"  {r['id']:28s} {status}{fps_col}{extra}{starved}{jarcol}")
+        retry = "  [INVALID retry, original verdict]" if r.get("invalid_retry") else ""
+        print(f"  {r['id']:28s} {status}{fps_col}{extra}{starved}{jarcol}{retry}")
     import json
     with open(os.path.join(art_root, "summary.json"), "w", encoding="utf-8") as f:
         json.dump(results, f, indent=1, default=str)
     print(f"\n{len(results) - gate_fail - invalid_n}/{len(results)} ok, "
           f"gate failures: {gate_fail}, invalid runs: {invalid_n}")
+    invalid_retries = sum(1 for r in results if r.get("invalid_retry"))
+    if invalid_retries:
+        print(f"  Excluded INVALID gate retries: {invalid_retries}")
     if invalid_n:
         print("  INVALID runs are inconclusive. Inspect each recorded reason and "
               "the gameplay before restoring the stand and repeating the affected course.")
