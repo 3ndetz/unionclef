@@ -74,13 +74,20 @@ public interface AltoGoal {
         }
     }
 
+    /** A composite search on an immutable snapshot. The planner worker
+     * must be able to evaluate both functions without touching the client. */
+    interface Region extends AltoGoal {
+        @Override default Vec3d target() { return null; }
+        double remaining(int x, int y, int z);
+    }
+
     /**
      * Any of several exact feet cells. The planner chooses a reachable destination;
      * there is no representative point to snap onto unrelated ground.
      * Port of baritone/src/main/java/baritone/api/pathing/goals/GoalComposite.java:43-61 (any goal,
      * minimum heuristic). Cells are immutable because the planner reads them on its worker.
      */
-    final class AnyBlock implements AltoGoal {
+    final class AnyBlock implements Region {
         private final java.util.Set<BlockPos> cells;
 
         public AnyBlock(java.util.Collection<BlockPos> positions) {
@@ -91,9 +98,6 @@ public interface AltoGoal {
         }
 
         public java.util.Set<BlockPos> cells() { return cells; }
-
-        @Override
-        public Vec3d target() { return null; }
 
         @Override
         public boolean reached(BlockPos at) { return cells.contains(at); }

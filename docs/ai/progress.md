@@ -1,5 +1,31 @@
 # Progress
 
+## 2026-12-17 - Search beyond the forest and recover the last support
+
+- Investigate. With 14 pearls the search could keep selecting a forest
+  already in view. When exploring new chunks the walker could also start
+  a turn from over lava. In rimA just 0.022 blocks of the player still
+  overlapped the bank. The next step was up. The same position persisted
+  for 804.6 s over 33 readings at 21 fps. No lava entry, no progress.
+- Plan. Use complete rings of unscanned chunks with a choice of reachable
+  goals. Keep the published scan history for each search. Share the
+  descent target with MovementDescend and return to the supporting cell
+  before turning or jumping. Test the actual recovery separately from
+  taking a different route on a fresh search.
+- Implement. In archA (17 fps) from dec15-north-lip, the walker spent
+  29 ticks on the return to (191, 32, 84). At 27 s the saved player
+  was at (207.64, 35, 88.50), still at 20 HP with 14 pearls. The first
+  frame of archA-play is already on the climb. At 302 s the bot had
+  reached X 529.8. The next stone pick wore out. At 271.74 to 273.42 s
+  in archA-fort, approaching wood over lava interrupted a crossing.
+  The bot died. The last periodic save contains a burning player at
+  12.33 HP despite the earlier live reading of 20. No fortress claimed.
+- Audit. Clean 1.21.11 build and remapped jar checks. archCore passed
+  the rejoin (13 recovery ticks), upper lip (13 landing ticks), turn,
+  descent, lava bend, both exploration courses, flat travel and a vine gap (9/9). The old
+  jar already passed the physical upper lip course twice without the
+  counter. That course guards the movement, it cannot show a gain.
+
 ## 2026-12-17 - Save the observed End transitions
 
 - Investigate. Item peaks alone miss a crossing with the same inventory.

@@ -8,6 +8,7 @@ import kaptainwutax.tungsten.combat.CombatPathfinder;
 import kaptainwutax.tungsten.combat.SafetySystem;
 import kaptainwutax.tungsten.util.WindMouseRotation;
 import net.minecraft.client.MinecraftClient;
+import kaptainwutax.tungsten.path.movements.MovementDescend;
 import net.minecraft.client.network.ClientPlayerEntity;
 import kaptainwutax.tungsten.helpers.DirectionHelper;
 import net.minecraft.block.LadderBlock;
@@ -34,6 +35,8 @@ public class BlockPathWalker {
 
     private static List<BlockPos> path = null;
     private static int waypointIdx = 0;
+    private static boolean returningToSupport;
+    public static volatile int walkerRejoinTicks;
     public static volatile int tickOff = 0, tickBfs = 0, tickDir = 0;
     private static final net.minecraft.util.math.BlockPos.Mutable scratch2 =
             new net.minecraft.util.math.BlockPos.Mutable();
@@ -212,6 +215,7 @@ public class BlockPathWalker {
         }
         active = false;
         navigatorLeg = false;
+        returningToSupport = false;
         path = null;
         directTarget = null;
         waypointIdx = 0;
@@ -313,6 +317,38 @@ public class BlockPathWalker {
     public static volatile int walkerNoSprintOvershoot = 0;
     /** Optional jumps declined because the intended carry lacks safe shoulders. */
     public static volatile int walkerUnsafeHop = 0;
+    /** Ticks spent securing a descent whose far side drops into danger. */
+    public static volatile int walkerLandingHeld = 0;
+
+    // MovementDescend.java:231-250,268-285. The walker steers with a
+    // delayed turn. In cornerA it accepted a stair 0.2 above the ground,
+    // carried past the landing and turned from over lava. As in
+    // MovementFall.java:137-157, account for the next tick's motion.
+    private static boolean holdLanding(ClientPlayerEntity player, BlockPos wp, double dist) {
+        if (waypointIdx == 0 || dist >= 1.6 || player.isClimbing()
+                || player.isTouchingWater() || player.isInLava() || player.getY() < wp.getY()) return false;
+        BlockPos src = path.get(waypointIdx - 1);
+        if (wp.getY() >= src.getY() || overshootSafe(player.getEntityWorld(), Vec3d.ofBottomCenter(src), wp)
+                || player.getEntityWorld().getBlockState(wp.down()).isOf(net.minecraft.block.Blocks.SLIME_BLOCK)) {
+            return false;
+        }
+        return !centredOn(player, wp);
+    }
+
+    private static boolean centredOn(ClientPlayerEntity player, BlockPos wp) {
+        if (!player.isOnGround() || !player.getBlockPos().equals(wp)) return false;
+        Vec3d next = player.getEntityPos().add(player.getVelocity());
+        double margin = (1.0 - player.getWidth()) / 2.0;
+        return Math.abs(next.x - wp.getX() - 0.5) <= margin && Math.abs(next.z - wp.getZ() - 0.5) <= margin;
+    }
+
+    // segmentLethal checks the cells entered, excluding the origin. A
+    // grounded player can still be standing on the previous cell by a toe.
+    private static boolean overHazard(ClientPlayerEntity player) {
+        BlockPos feet = player.getBlockPos();
+        return kaptainwutax.tungsten.path.RouteHazards.lethalColumn(player.getEntityWorld(),
+                feet.getX(), feet.getY(), feet.getZ(), new BlockPos.Mutable());
+    }
 
     /**
      * Is the cell one past {@code wp}, continuing the direction from the body to it, safe to be
@@ -630,15 +666,27 @@ public class BlockPathWalker {
         // was at X=13.16. Replanning selected the correct support and
         // immediately skipped it, so the turn over lava was refused 15
         // times. Finish the supported edge first, as holdCorner does below.
-        if (waypointIdx > 0 && player.isOnGround() && navigatorLeg) {
+        // MovementAscend.java:200-221 lines up the approach before
+        // jumping. In rimA only 0.022 blocks of the box touched the
+        // starting support. The next step was UP, so the level-only
+        // rewind skipped it and the same diagonal was refused 500 times.
+        if (returningToSupport && (!player.isOnGround() || centredOn(player, path.get(waypointIdx))
+                || !path.get(waypointIdx).equals(FastNavigator.supportedFeet(player)))) {
+            returningToSupport = false;
+        }
+        if (!returningToSupport && waypointIdx > 0 && player.isOnGround() && navigatorLeg) {
             BlockPos previous = path.get(waypointIdx - 1);
             BlockPos next = path.get(waypointIdx);
-            if (next.getY() <= previous.getY() && previous.getY() == player.getBlockPos().getY()
-                    && !previous.equals(player.getBlockPos())
-                    && previous.equals(FastNavigator.supportedFeet(player))
-                    && kaptainwutax.tungsten.path.RouteHazards.segmentLethal(
-                            player.getEntityWorld(), player.getEntityPos(), Vec3d.ofBottomCenter(next))) {
-                waypointIdx--;
+            if (previous.getY() == player.getBlockPos().getY() && !previous.equals(player.getBlockPos())
+                    && previous.equals(FastNavigator.supportedFeet(player))) {
+                if (overHazard(player)) {
+                    waypointIdx--;
+                    returningToSupport = true;
+                } else if (next.getY() <= previous.getY()
+                        && kaptainwutax.tungsten.path.RouteHazards.segmentLethal(
+                                player.getEntityWorld(), player.getEntityPos(), Vec3d.ofBottomCenter(next))) {
+                    waypointIdx--;
+                }
             }
         }
 
@@ -728,15 +776,10 @@ public class BlockPathWalker {
                 && !player.getBlockPos().equals(wp)
                 && wp.getY() == player.getBlockPos().getY()
                 && path.get(waypointIdx + 1).getY() <= wp.getY()
-                && kaptainwutax.tungsten.path.RouteHazards.segmentLethal(
-                        player.getEntityWorld(), playerPos, Vec3d.ofBottomCenter(path.get(waypointIdx + 1)));
-        boolean landingAtRisk = !player.isOnGround() && !onLadderNow
-                && waypointIdx > 0 && wp.getY() < path.get(waypointIdx - 1).getY()
-                && playerPos.y - wpPos.y >= 0.5 && dist < 1.5
-                && !overshootSafe(player.getEntityWorld(),
-                        Vec3d.ofBottomCenter(path.get(waypointIdx - 1)), wp)
-                && !player.getEntityWorld().getBlockState(wp.down()).isOf(net.minecraft.block.Blocks.SLIME_BLOCK);
-        if (!landingAtRisk && !holdCorner && dist < 1.5 && (!onLadderNow || Math.abs(playerPos.y - wpPos.y) < 0.4)
+                && (overHazard(player) || kaptainwutax.tungsten.path.RouteHazards.segmentLethal(
+                        player.getEntityWorld(), playerPos, Vec3d.ofBottomCenter(path.get(waypointIdx + 1))));
+        boolean landingAtRisk = holdLanding(player, wp, dist);
+        if (!returningToSupport && !landingAtRisk && !holdCorner && dist < 1.5 && (!onLadderNow || Math.abs(playerPos.y - wpPos.y) < 0.4)
                 && !fallingToward && !standingAbove && !ascentNotReached && !finalStandNotReached) {
             waypointIdx++;
             if (waypointIdx >= path.size()) {
@@ -749,6 +792,7 @@ public class BlockPathWalker {
             // diagnostic caught "dist=0.8" while the new waypoint was 3.8 blocks away, and
             // that stale value also feeds the ladder threshold.
             dist = horizontalDist(playerPos, wpPos);
+            landingAtRisk = holdLanding(player, wp, dist);
         }
 
         // ── LADDER: A COLUMN OF WAYPOINTS HAS NO HORIZONTAL EXTENT ──────────────────
@@ -827,7 +871,9 @@ public class BlockPathWalker {
             // manoeuvre needs. Yielding means keeping hands off, not undoing the other owner.
             return;
         }
-        float yaw = AttackTiming.yawTo(playerPos, wpPos);
+        boolean upperLip = landingAtRisk && player.isOnGround() && playerPos.y - wpPos.y > 0.6;
+        Vec3d aim = upperLip ? MovementDescend.safeTarget(path.get(waypointIdx - 1), wp) : wpPos;
+        float yaw = AttackTiming.yawTo(playerPos, aim);
         if (!placerOwnsAim) {
             WindMouseRotation.INSTANCE.setTargetFast(yaw, 0);  // fast nav turn — keep the 45deg gate open
         }
@@ -940,7 +986,9 @@ public class BlockPathWalker {
                 ? Vec3d.ofBottomCenter(path.get(waypointIdx + 1)) : null;
         boolean lavaAhead = onGround && (
                 kaptainwutax.tungsten.path.RouteHazards.segmentLethal(player.getEntityWorld(), playerPos, wpPos)
-                || (nextWpPos != null && dist < 1.5 && kaptainwutax.tungsten.path.RouteHazards
+                // A rewind is a separate step. Recheck the turn when we
+                // have regained the support, before driving the next edge.
+                || (!returningToSupport && nextWpPos != null && dist < 1.5 && kaptainwutax.tungsten.path.RouteHazards
                         .segmentLethal(player.getEntityWorld(), wpPos, nextWpPos)));
         if (lavaAhead) {
             kaptainwutax.tungsten.path.RouteHazards.refusedWalker++;
@@ -949,14 +997,28 @@ public class BlockPathWalker {
             hmc.options.forwardKey.setPressed(false);
             hmc.options.sprintKey.setPressed(false);
             hmc.options.jumpKey.setPressed(false);
-            Debug.logMessage("Walker: route ahead is lethal (hazard) -> stop, replan");
+            Debug.logMessage("Walker: route ahead is lethal (hazard) -> stop, replan"
+                    + (DEBUG ? " feet=" + player.getBlockPos().toShortString() + " wp=" + wp.toShortString()
+                    + " idx=" + waypointIdx + " next=" + nextWpPos : ""));
             boolean cancelApproach = navigatorLeg;
             stop();
             if (cancelApproach) FastNavigator.rejectApproach();
             return;
         }
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (landingAtRisk && dist < 0.5) move = false;
+        if (returningToSupport) {
+            walkerRejoinTicks++;
+            player.setSprinting(false);
+            move = move && yawErr < 20.0;
+        }
+        if (landingAtRisk) {
+            walkerLandingHeld++;
+            player.setSprinting(false);
+            // Walk off the upper support. Once falling, coast over the
+            // landing and only add input when facing it. On contact keep
+            // steering back onto solid ground before taking the turn.
+            if (!onGround && (dist < 0.5 || !facing)) move = false;
+        }
         mc.options.forwardKey.setPressed(move);
         // WHY IS THE BOT STANDING? Measured: on three runs of four it never leaves the pad's
         // lip (minY stays at -53, maxX at 6.7-6.9) even though the drop onto the slime is
@@ -984,7 +1046,7 @@ public class BlockPathWalker {
         // off the top of a step and 20 blocks down into lava. Tungsten's executor also drifts where
         // baritone's does not, so the overshoot cell must be neither lethal (RouteHazards) nor the lip
         // of a drop deeper than 3.
-        boolean overshootSafe = overshootSafe(player.getEntityWorld(), playerPos, wp);
+        boolean overshootSafe = !returningToSupport && !landingAtRisk && overshootSafe(player.getEntityWorld(), playerPos, wp);
         if (!overshootSafe && move) {
             walkerNoSprintOvershoot++;
             // Releasing the key alone leaves an existing sprint latched.
@@ -996,7 +1058,7 @@ public class BlockPathWalker {
         mc.options.backKey.setPressed(false);
         mc.options.leftKey.setPressed(false);
         mc.options.rightKey.setPressed(false);
-        mc.options.sneakKey.setPressed(false);
+        mc.options.sneakKey.setPressed(returningToSupport || (landingAtRisk && playerPos.y - wpPos.y < 0.6));
 
         // DIAGNOSTIC: the harness samples roughly every 3 s because each sample is a py4j
         // round trip, which is far too coarse to see a fall — two samples showed the bot on
@@ -1017,7 +1079,7 @@ public class BlockPathWalker {
         // drop is meant here: a gap whose far side sits a block lower still has to be
         // jumped, so the line is drawn at two blocks, not at any descent at all.
         boolean droppingTo = wp.getY() < player.getBlockPos().getY() - 2;
-        boolean canJump = alignedForStep && TungstenConfig.get().followJumpingEnabled
+        boolean canJump = !returningToSupport && !landingAtRisk && alignedForStep && TungstenConfig.get().followJumpingEnabled
                 && onGround && !droppingTo && !intoHole
                 && (needJumpUp || (move && overshootSafe && SafetySystem.isJumpLandingSafe(
                         playerPos, player.getVelocity(), player.getEntityWorld())));

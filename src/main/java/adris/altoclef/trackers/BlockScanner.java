@@ -428,6 +428,12 @@ public class BlockScanner {
         blacklist.clear();
     }
 
+    /** Chunks covered by published scans in this world. Call on the
+     * client thread. An in-flight scan never counts as explored. */
+    public Set<ChunkPos> scannedChunkPositions() {
+        return Set.copyOf(scannedChunks.keySet());
+    }
+
     public void tick() {
         World world = mod.getWorld();
         // Invalidate before processing a completion, including ticks spent in

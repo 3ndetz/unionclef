@@ -160,6 +160,7 @@ public class BeatMinecraftTask extends Task {
     private boolean pickupCrafting = false;
     private Task rePickupTask = null;
     private Task searchTask = null;
+    private final ExploreChunksTask fortressSearch = new ExploreChunksTask();
     private boolean hasRods = false;
     private boolean gotToBiome = false;
     private GetRidOfExtraWaterBucketTask getRidOfExtraWaterBucketTask = null;
@@ -2694,6 +2695,13 @@ public class BeatMinecraftTask extends Task {
                 double rodDistance = mod.getBlockScanner().distanceToClosest(Blocks.NETHER_BRICKS);
                 double pearlDistance = mod.getBlockScanner().distanceToClosest(Blocks.TWISTING_VINES, Blocks.TWISTING_VINES_PLANT, Blocks.WARPED_HYPHAE, Blocks.WARPED_NYLIUM);
 
+                // ExploreProcess.java:100-105 routes to unexplored chunks.
+                // With enough pearls, finding the same forest cannot finish
+                // the search. groveA spent 250 s between two lava banks.
+                if (!needsEnderPearls && !gotToFortress && !Double.isFinite(rodDistance)) {
+                    setDebugState("Searching for fortress");
+                    return fortressSearch;
+                }
                 if (pearlDistance == Double.POSITIVE_INFINITY && rodDistance == Double.POSITIVE_INFINITY) {
                     setDebugState("Neither fortress or warped forest found... wandering");
                     if (isTaskRunning(mod, searchTask)) {
@@ -2711,7 +2719,7 @@ public class BeatMinecraftTask extends Task {
                         } else {
                             if (!mod.getBlockScanner().anyFound(Blocks.NETHER_BRICKS)) {
                                 setDebugState("Searching for fortress");
-                                return new TimeoutWanderTask();
+                                return fortressSearch;
                             }
 
                             if (WorldHelper.inRangeXZ(mod.getPlayer().getPos(),

@@ -85,7 +85,7 @@ public class Playground {
             "captmax", "captdata", "chatparsedebug", "chatparseddebug_cancel",
             "captcha_dataset", "savemap", "groundblock",
             "cam 0", "cam 1", "cam 2",
-            "sign", "sign2", "signshop", "pickup", "chunk", "structure", "place",
+            "sign", "sign2", "signshop", "pickup", "chunk", "explorechunks", "structure", "place",
             "deadmeme", "stacked", "stacked2", "ravage", "temples", "outer",
             "smelt", "iron", "avoid", "portal", "portalbucket", "shelter", "kill", "killhostile", "kill2", "craft",
             "food", "temple", "blaze", "flint", "unobtainable", "piglin",
@@ -253,6 +253,9 @@ public class Playground {
                 break;
             case "pickup":
                 mod.runUserTask(new PickupDroppedItemTask(new ItemTarget(Items.IRON_ORE, 3), true));
+                break;
+            case "explorechunks":
+                mod.runUserTask(new adris.altoclef.tasks.movement.ExploreChunksTask());
                 break;
             case "chunk": {
                 // We may have missed a chunk that's far away...

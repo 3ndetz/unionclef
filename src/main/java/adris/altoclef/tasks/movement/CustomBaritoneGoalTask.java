@@ -221,7 +221,7 @@ public abstract class CustomBaritoneGoalTask extends Task implements ITaskRequir
     protected void onStart() {
         Nav.cancel();
         if (goal(AltoClef.getInstance()) instanceof AltoGoal.FleeLive
-                || cachedAlto instanceof AltoGoal.AnyBlock
+                || cachedAlto instanceof AltoGoal.Region
                 || usesNearRegion(cachedAlto)) Nav.cancelAll();
         TungstenHelper.reset();
         checker.reset();
@@ -496,7 +496,7 @@ public abstract class CustomBaritoneGoalTask extends Task implements ITaskRequir
         if (Task.diagnosticEvents != null) Task.noteDiagnostic("drive-stop "
                 + getClass().getSimpleName() + " -> "
                 + (interruptTask == null ? "null" : interruptTask.getClass().getSimpleName()));
-        if (cachedAlto instanceof AltoGoal.FleeLive || cachedAlto instanceof AltoGoal.AnyBlock
+        if (cachedAlto instanceof AltoGoal.FleeLive || cachedAlto instanceof AltoGoal.Region
                 || usesNearRegion(cachedAlto)) Nav.cancelAll();
         Nav.cancel();
         TungstenHelper.stop();
@@ -783,7 +783,7 @@ public abstract class CustomBaritoneGoalTask extends Task implements ITaskRequir
             setDebugState("Placing bridge support");
             return true;
         }
-        if (goal instanceof AltoGoal.AnyBlock any) {
+        if (goal instanceof AltoGoal.Region any) {
             lastGoalVec = null;
             lastGoalReachBlock = null;
             // GoalComposite searches all valid destinations. Its immutable cell set
@@ -793,7 +793,7 @@ public abstract class CustomBaritoneGoalTask extends Task implements ITaskRequir
                         any::remaining, any);
             }
             checker.reset();
-            setDebugState("Routing to a reachable destination among " + any.cells().size() + " cells");
+            setDebugState("Routing to " + any);
             return true;
         }
         if (goal instanceof AltoGoal.Near near && usesNearRegion(near)) {

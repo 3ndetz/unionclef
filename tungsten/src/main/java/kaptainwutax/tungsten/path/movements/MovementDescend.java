@@ -68,6 +68,12 @@ public class MovementDescend extends Movement {
         return ImmutableSet.<BetterBlockPos>of(src, dest.above(), dest);
     }
 
+    /** MovementDescend.java:241-250. Aim just far enough to clear the upper support. */
+    public static Vec3d safeTarget(BlockPos src, BlockPos dest) {
+        return new Vec3d((src.getX() + 0.5) * 0.17 + (dest.getX() + 0.5) * 0.83,
+                dest.getY(), (src.getZ() + 0.5) * 0.17 + (dest.getZ() + 0.5) * 0.83);
+    }
+
     /**
      * {@code updateState} — MovementDescend.java:226-266, copied rather than paraphrased.
      *
@@ -96,11 +102,9 @@ public class MovementDescend extends Movement {
         }
 
         if (safeMode()) {
-            double destX = (src.getX() + 0.5) * 0.17 + (dest.getX() + 0.5) * 0.83;
-            double destZ = (src.getZ() + 0.5) * 0.17 + (dest.getZ() + 0.5) * 0.83;
             state.setTarget(new MovementState.MovementTarget(
                     RotationHelper.calcRotationFromVec3d(RotationHelper.playerHead(player),
-                            new Vec3d(destX, dest.getY(), destZ),
+                            safeTarget(src, dest),
                             RotationHelper.playerRotations(player))
                             .withPitch(RotationHelper.playerRotations(player).getPitch()),
                     false

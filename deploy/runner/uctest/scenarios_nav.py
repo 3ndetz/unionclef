@@ -83,6 +83,82 @@ class NavCourse(Scenario):
 
 
 # ── 1. baseline ──────────────────────────────────────────────────────────────
+class NavExploreChunks(Scenario):
+    """Select a heading without a point goal and cross at least two chunk widths."""
+    id = "nav_explore_chunks"
+    tier = "gate"
+    needs_victim = False
+    duration = 55
+    arena_half = 44
+    bot_kit = []
+    start_y = STAND_Y
+
+    def build(self, arena, ctx):
+        arena.flat_field(half=44, wall=True)
+        ctx.geo["bot_spawn"] = f"0.5 {self.start_y} 0.5 -90 0"
+
+    def drive_start(self, ctx):
+        ctx.geo["departure"] = ctx.bot.pos()
+        ctx.bot.cmd("@test explorechunks")
+
+    def drive_tick(self, ctx, elapsed):
+        pos = ctx.samples[-1].get("bot") if ctx.samples else None
+        start = ctx.geo.get("departure")
+        if (pos and start and abs(pos[1] - self.start_y) < 0.1
+                and max(abs(pos[0]), abs(pos[2])) < self.arena_half + 1):
+            radius = ((pos[0] - start[0]) ** 2 + (pos[2] - start[2]) ** 2) ** 0.5
+            if radius >= 32:
+                ctx.geo.setdefault("arrival", (elapsed, radius, pos))
+
+    def early_stop(self, ctx):
+        return "arrival" in ctx.geo
+
+    def judge(self, ctx):
+        arrival = ctx.geo.get("arrival")
+        start = ctx.geo.get("departure")
+        yield Criterion("started on the field",
+                        bool(start and abs(start[1] - self.start_y) < 0.1
+                             and max(abs(start[0] - 0.5), abs(start[2] - 0.5)) < 1),
+                        f"departure={start}")
+        routes = [line for line in ctx.chat_lines() if "Chunk search from " in line]
+        yield Criterion("issued an unscanned chunk goal", bool(routes), f"legs={len(routes)}")
+        yield Criterion("covered two chunk widths on the arena floor", arrival is not None,
+                        f"arrival={arrival}", load_sensitive=True)
+        low = min((s["bot"][1] for s in ctx.samples if s.get("bot")), default=None)
+        yield Criterion("stayed above the void", low is not None and low >= self.start_y - 0.5,
+                        f"min_y={low}")
+
+
+class NavExploreBend(NavExploreChunks):
+    """The first turn of the horizonA bridge, with a lava lake below the corner."""
+    id = "nav_explore_bend"
+    start_y = STAND_Y + 6
+
+    def build(self, arena, ctx):
+        # A T-junction. The diagonal from the last approach cell to
+        # either arm cuts an empty corner above the lake. The narrow
+        # turn is safe if the walker finishes the straight leg first.
+        y = self.start_y - 1
+        arena._fill(-5, FLOOR_Y - 1, -6, 43, FLOOR_Y - 1, 5, "stone")
+        arena._fill(-5, FLOOR_Y, -6, 43, FLOOR_Y, 5, "lava")
+        arena._fill(0, y, -2, 0, y, 1, "cobblestone")
+        arena._fill(-1, y, -2, 40, y, -2, "cobblestone")
+        ctx.geo["bot_spawn"] = f"0.5 {self.start_y} 0.59 180 0"
+
+    def drive_start(self, ctx):
+        ctx.geo["entries0"] = ctx.bot.py.call("lavaEntryStats").get("entries")
+        super().drive_start(ctx)
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        before = ctx.geo.get("entries0")
+        after = ctx.bot.py.call("lavaEntryStats").get("entries")
+        yield Criterion("never entered lava", before is not None and before == after,
+                        f"entries={before}->{after}")
+        low = min((s["bot_hp"] for s in ctx.samples if s.get("bot_hp") is not None), default=None)
+        yield Criterion("stayed unhurt", low is not None and low >= 19.5, f"min_hp={low}")
+
+
 class NavFlat(NavCourse):
     """Plain 30-block walk. Sanity + the time/FPS baseline everything else is
     compared against; if this is red, nothing below is meaningful."""
@@ -904,6 +980,106 @@ class NavLavaDescent(NavLava):
         return (12, STAND_Y + 1, 9)
 
 
+class NavLavaTurn(NavLava):
+    """Descend one block before a right turn on a one-block-wide shelf over lava."""
+    id = "nav_lava_turn"
+    duration = 32
+    start_y = STAND_Y + 4
+    settings = {"navUsesQueue": "false", "verboseDebugLogging": "true"}
+    goal_tolerance = 1.0
+
+    def build(self, arena, ctx):
+        # cornerA at the last replan. The world origin below corresponds
+        # to (187,36,219), five blocks above the lava surface block.
+        y = FLOOR_Y
+        arena._fill(-5, y - 1, -3, 5, y - 1, 8, "stone")
+        arena._fill(-5, y, -3, 5, y, 8, "lava")
+        arena._fill(-4, y + 1, -3, -3, y + 7, 7, "netherrack")
+        arena._fill(-2, y + 1, -3, -2, y + 7, 0, "netherrack")
+        arena._fill(-2, y + 1, 1, -2, y + 5, 1, "netherrack")
+        arena._fill(-1, y + 5, -2, -1, y + 5, -1, "netherrack")
+        arena._fill(-1, y + 1, -3, 0, y + 4, 0, "netherrack")
+        arena._fill(-1, y + 1, 1, -1, y + 4, 1, "netherrack")
+        arena._fill(-2, y + 1, 2, -1, y + 3, 2, "netherrack")
+        arena._fill(-2, y + 1, 3, -2, y + 3, 4, "netherrack")
+        ctx.geo["goal"] = (-2, self.start_y - 1, 4)
+        ctx.geo["bot_spawn"] = f"0.3 {self.start_y} 0.8 26 0"
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        # A player about to slide off the last shelf can still pass a
+        # radius test. Require contact with the actual landing.
+        pos = ctx.bot.pos()
+        supported = bool(pos and -2 <= pos[0] < -1 and 4 <= pos[2] < 5
+                         and abs(pos[1] - (self.start_y - 1)) < 0.1)
+        yield Criterion("on the last shelf", supported, f"position={pos}")
+
+
+class NavLavaLip(NavLavaTurn):
+    """Same shelf with the player already facing the single step down."""
+    id = "nav_lava_lip"
+
+    def build(self, arena, ctx):
+        super().build(arena, ctx)
+        ctx.geo["bot_spawn"] = f"-0.65 {self.start_y} 1.3 -9 0"
+
+    def drive_start(self, ctx):
+        ctx.geo["departure"] = ctx.bot.pos()
+        ctx.geo["guard0"] = ctx.bot.py.call("lavaEntryStats").get("landingsHeld")
+        super().drive_start(ctx)
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        start = ctx.geo.get("departure")
+        yield Criterion("started on the upper lip", bool(start and abs(start[0] + 0.65) < 0.1
+                        and abs(start[1] - self.start_y) < 0.1 and abs(start[2] - 1.3) < 0.1),
+                        f"departure={start}")
+        before = ctx.geo.get("guard0")
+        after = ctx.bot.py.call("lavaEntryStats").get("landingsHeld")
+        held = None if before is None or after is None else int(after) - int(before)
+        yield Criterion("held the descent above lava", held is not None and held > 0,
+                        f"landing ticks={held}")
+
+
+class NavLavaRejoin(NavLava):
+    """Recover a toe hold before taking a step up and turning over lava."""
+    id = "nav_lava_rejoin"
+    duration = 35
+    settings = {"navUsesQueue": "false", "verboseDebugLogging": "true"}
+    goal_tolerance = 1.5
+    # rimA. The centre is outside the block and the body still overlaps it.
+    edge = (0.722, STAND_Y, 0.699)
+
+    def build(self, arena, ctx):
+        y = FLOOR_Y
+        arena._fill(-8, y - 1, -3, 5, y - 1, 4, "stone")
+        arena._fill(-8, y, -3, 5, y, 4, "lava")
+        arena._fill(1, y, 0, 1, y, 0, "warped_nylium")
+        arena._fill(2, y, 0, 2, y + 1, 0, "warped_nylium")
+        arena._fill(-6, y + 1, 1, 2, y + 1, 1, "netherrack")
+        ctx.geo["goal"] = (-5, STAND_Y + 1, 1)
+        # Respawn on solid ground. Only the test position is over the edge.
+        ctx.geo["bot_spawn"] = f"1.5 {STAND_Y} 0.5 60 0"
+
+    def drive_start(self, ctx):
+        x, y, z = self.edge
+        ctx.rcon.cmd(f"tp {ctx.bot.name} {x} {y} {z} 60 0")
+        ctx.geo["start"] = ctx.bot.pos()
+        ctx.geo["ticks"] = ctx.bot.py.call("lavaEntryStats").get("supportRecoveryTicks")
+        super().drive_start(ctx)
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        start = ctx.geo.get("start")
+        yield Criterion("started over the edge", bool(start and len(start) == 3 and
+                        all(abs(a - b) < 0.005 for a, b in zip(start, self.edge))), f"start={start}")
+        before = ctx.geo.get("ticks")
+        after = ctx.bot.py.call("lavaEntryStats").get("supportRecoveryTicks")
+        ticks = None if before is None or after is None else int(after) - int(before)
+        yield Criterion("steered back onto the support", ticks is not None and ticks > 0,
+                        f"recovery ticks={ticks}")
+
+
 class NavPowder(NavCourse):
     """A POWDER SNOW PATCH ACROSS THE CORRIDOR, WITH A CLEAN WALKWAY PAST IT (2026-09-24).
 
@@ -1010,6 +1186,6 @@ class NavTunnel(NavCourse):
         yield Criterion("dig timing (recorded, not gated)", True, str(ds) if ok else "unread")
 
 
-SCENARIOS = [NavFlat, NavStaircase, NavSteep, NavGaps, NavVineGap, NavDescend, NavCliff,
+SCENARIOS = [NavFlat, NavExploreChunks, NavExploreBend, NavStaircase, NavSteep, NavGaps, NavVineGap, NavDescend, NavCliff,
              NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavBridge, NavHazard,
-             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBridge, NavLavaRestock, NavLavaAscent, NavLavaDescent, NavPowder, NavPowderPit, NavTunnel]
+             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBridge, NavLavaRestock, NavLavaAscent, NavLavaDescent, NavLavaTurn, NavLavaLip, NavLavaRejoin, NavPowder, NavPowderPit, NavTunnel]
