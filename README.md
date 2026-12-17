@@ -2,6 +2,8 @@
 
 Letting agents loose in block game.
 
+[Survival progress and next steps](docs/SURVIVAL_ROADMAP.md) · [Release guide](docs/RELEASE.md) · [All goals](TODOS.md)
+
 ![Kill&loot](https://github.com/3ndetz/autoclef/assets/30196290/7377ec79-1c3d-493b-9a1d-5d701f19d9c9)
 
 

@@ -1,5 +1,11 @@
 # Progress
 
+## 2026-12-17 - Pause at the fortress and prepare 0.95.67
+
+- Investigate. A raw continuation at the fortress ended with 14 pearls, no rods and no picks. The earlier blaze kills produced no recorded rod pickups. One paired 180-second comparison from `dec15-brick-approach` saw occupied-grid retractions fall from 108 to zero. Both replacement picks wore out later.
+- Plan. Resume only on the owner's request. Start at `dec15-step-brickC` or use `dec15-brick-last-picks` for the exhaustion boundary. The [survival roadmap](../SURVIVAL_ROADMAP.md) lists the controls, remaining gates and completion evidence.
+- Implement. Saved the logged-out state, verified the last-picks copy and preserved 41 experimental files separately. The release uses the committed sources at `adc730f2`. Runner discovery in an isolated copy ran 225 tests with one skip and no failures. A clean one-worker build completed all 20 tasks. The remapped JAR contains the inventory, tool and flight changes and the embedded Tungsten gravel check. The existing `clientDamage` remap warning remains. No gameplay was started after the pause. The new crafting experiment remains local.
+
 ## 2026-12-17 - Distinguish a blaze kill from a rod pickup
 
 - Investigate. A blaze kill followed by a death and an empty hotbar

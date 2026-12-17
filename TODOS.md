@@ -1,5 +1,7 @@
 # TODOs
 
+> [Survival roadmap and resume instructions](docs/SURVIVAL_ROADMAP.md) · Paused on 17 December 2026 at the Nether fortress. Dragon and survival elytra acceptance remain open.
+
 - [x] Preserve explicit place and break protections through behaviour updates.
   Verified on 1.21.11 on 2026-12-16 with `deploy/runner/explicit_area_test.py`.
   Adding temporary place and break predicates retained the explicit area.
