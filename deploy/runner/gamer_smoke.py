@@ -84,6 +84,14 @@ from py4j.java_gateway import JavaGateway,GatewayParameters
 req=json.loads(sys.argv[1])
 gw=JavaGateway(gateway_parameters=GatewayParameters(address="127.0.0.1",port=req.get("port",25333),auto_convert=True))
 mc=gw.entry_point; op=req["op"]; out={}
+def client_memory():
+    # Keep portals usable with older clients that have no search API.
+    # Capture both before the tracker reset on logout.
+    try: portals=dict(mc.getLastNetherPortals())
+    except Exception: portals={}
+    try: exploration=json.loads(mc.getExplorationHistory())
+    except Exception: exploration=None
+    return dict(portals=portals,exploration=exploration)
 def inventory_summary():
     f=mc.getInventoryFull(); n=0; items=0; ids=[]; food={}; slots=[]; objectives=None
     try:
@@ -127,10 +135,9 @@ elif op=="end-observation":
             ("recent chat",lambda: [str(c) for c in mc.getRecentChat(10)])):
         try: readouts[label]={"value":read()}
         except Exception as error: readouts[label]={"error":str(error)[-200:]}
-    try: portals=dict(mc.getLastNetherPortals())
-    except Exception: portals={}
+    memory=client_memory()
     out=disconnect_gateway(gw)
-    out.update(readouts=readouts,portals=portals)
+    out.update(readouts=readouts,**memory)
 elif op=="chatcmd": mc.ChatMessage(req["c"]); out={"ok":True}
 elif op=="gs":
     gs=mc.getGameState()
@@ -138,7 +145,9 @@ elif op=="gs":
 elif op=="inv":
     out=inventory_summary()
 elif op=="stats": out={"s": str(mc.placeStats() or "")}
-elif op=="portals": out=dict(mc.getLastNetherPortals())
+elif op=="client-memory": out=client_memory()
+elif op=="setexplored":
+    out={"ok": bool(mc.rememberExploredChunks(req["dim"], req["pairs"]))}
 elif op=="setportal": out={"ok": bool(mc.setLastNetherPortal(req["dim"], int(req["x"]), int(req["y"]), int(req["z"])))}
 elif op=="lava":
     d=dict(mc.lavaEntryStats())
@@ -191,13 +200,13 @@ def restore_checkpoint(name):
     return _cp.restore(name)
 
 
-def cp_save(name, note="", *, portals=None):
-    """checkpoint.save plus what the client remembers and the world does not: the last nether
-    portal used in each dimension. MiscBlockTracker holds it in memory only, so a resumed run used
-    to forget the portal it came through and build another (n59/n61, TODOS)."""
+def cp_save(name, note="", *, portals=None, exploration=None):
+    """Keep the last portals and completed search history with this world snapshot."""
     if portals is None:
         try:
-            portals = py4j("portals", t=15)
+            memory = py4j("client-memory", t=15)
+            portals = memory["portals"]
+            exploration = memory.get("exploration")
         except Exception:
             portals = {}
     # Record the observation flags without copying arbitrary server
@@ -206,7 +215,12 @@ def cp_save(name, note="", *, portals=None):
     observation = {"parent": FROM_CP, "raw_resume": bool(FROM_CP and RAW_RESUME),
                    "daylock": DAYLOCK, "forced_weather": bool(WEATHER),
                    "extra_commands": len(GRCON)}
-    return _cp.save(name, note=note, extra={"portals": portals, "observation": observation})
+    extra = {"portals": portals, "observation": observation}
+    if isinstance(exploration, dict):
+        extra["exploration"] = exploration
+    else:
+        print("  no exploration snapshot available")
+    return _cp.save(name, note=note, extra=extra)
 
 
 def _restore_client_memory(meta):
@@ -217,6 +231,29 @@ def _restore_client_memory(meta):
             print(f"  last {dim} portal restored: {x},{y},{z} ok={r.get('ok')}")
         except Exception as e:
             print(f"  last {dim} portal not restored: {str(e)[:80]}")
+    history = meta.get("exploration") or {}
+    if not isinstance(history, dict):
+        print("  invalid search history, skipping")
+        return
+    for dim, pairs in history.items():
+        if (dim not in {"NETHER", "OVERWORLD", "END"} or not isinstance(pairs, list)
+                or not all(isinstance(p, list) and len(p) == 2 and
+                           all(type(n) is int and -1875000 <= n < 1875000 for n in p) for p in pairs)):
+            print(f"  invalid {dim} search history, skipping")
+            continue
+        # Bound each docker exec argument. Windows limits the length of
+        # the command line, including the Python gateway source.
+        restored = 0
+        try:
+            while restored < len(pairs):
+                page = pairs[restored:restored + 256]
+                result = py4j("setexplored", dim=dim, pairs=page, t=15)
+                if result.get("ok") is not True:
+                    break
+                restored += len(page)
+        except Exception as e:
+            print(f"  search history unavailable: {str(e)[:80]}")
+        print(f"  {dim} search history restored {restored}/{len(pairs)} chunks")
 
 
 def _restore_render_flags(flags):
@@ -1642,7 +1679,7 @@ def _run():
         try:
             cp_save(SAVE_END, note=f"end of run {RUN_SEQ[0]} ({MINUTES:g} min), ladder: "
                      + (", ".join(f"{k}@{v}s" for k, v in reached.items()) if reached else "nothing"),
-                    portals=_ending["portals"])
+                    portals=_ending["portals"], exploration=_ending.get("exploration"))
         except Exception as _ce:                      # noqa: BLE001
             print(f"  end checkpoint failed: {str(_ce)[:120]}")
     print("\n=== RESULTS ===")

@@ -1,5 +1,24 @@
 # Progress
 
+## 2026-12-17 - Nine uses left in a Nether tunnel
+
+- Investigate. In stepA the third pick broke with two spare sticks
+  but too little timber to make a new table. The periodic save
+  dec15-pick-nine preserves the previous pick with nine uses left.
+- Plan. Compare identical starts with no interventions on resume.
+  Measure the absence of the search task across each craft. Check
+  inventory and tool use against the archived player and stats.
+- Implement. stepNine confirmed the saved player hash. The search
+  recovered 238 chunks and finished with 308, retaining every one.
+  At 15?16 s the table held a single recipe. At 17?19 s the route
+  went through the station. The player mined it without picking it
+  up. By 132 s the new pick had broken. The 198 s save confirms
+  140 uses, two broken picks, two spare sticks and no table. The
+  player fetched a stem, opened a new table at 318 s and resumed
+  the search. Time out of search on the second craft was 187.6 s
+  (131.7?319.3 in the tick trace). The video is silent. The run
+  ended with 20 HP, 14 pearls and no rods at 22 fps. No new rung.
+
 ## 2026-12-17 - Personal grid and packed crafting
 
 - Investigate. A partial batch of sticks used the absolute target

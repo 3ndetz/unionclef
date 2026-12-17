@@ -4975,6 +4975,51 @@ public class Py4jEntryPoint {
     }
 
     /**
+     * JSON object mapping dimensions to [chunkX, chunkZ] pairs already
+     * considered by an exploration task. Save before disconnecting. Keys
+     * are omitted when that dimension has no search history.
+     */
+    public String getExplorationHistory() {
+        return onClientThread(() -> {
+            Map<String, List<int[]>> out = new TreeMap<>();
+            for (var dimension : adris.altoclef.util.Dimension.values()) {
+                var cells = _mod.getChunkTracker().exploredChunks(dimension);
+                if (!cells.isEmpty()) out.put(dimension.name(), cells.stream()
+                        .sorted(Comparator.comparingInt((net.minecraft.util.math.ChunkPos p) -> p.x)
+                                .thenComparingInt(p -> p.z))
+                        .map(p -> new int[]{p.x, p.z}).toList());
+            }
+            return new com.google.gson.Gson().toJson(out);
+        }, null);
+    }
+
+    /**
+     * Merge a page of at most 256 saved chunk pairs after joining the same
+     * world. Replaying a page is harmless. Returns false on an invalid page
+     * or outside a world. This changes exploration goals only.
+     */
+    public boolean rememberExploredChunks(String dimension, List<?> pairs) {
+        if (dimension == null || pairs == null || pairs.size() > 256) return false;
+        try {
+            var dim = adris.altoclef.util.Dimension.valueOf(dimension);
+            var page = new HashSet<net.minecraft.util.math.ChunkPos>();
+            for (var pair : pairs) {
+                if (!(pair instanceof List<?> xy) || xy.size() != 2
+                        || !(xy.get(0) instanceof Integer x) || !(xy.get(1) instanceof Integer z)
+                        || x < -1875000 || x >= 1875000 || z < -1875000 || z >= 1875000) return false;
+                page.add(new net.minecraft.util.math.ChunkPos(x, z));
+            }
+            return Boolean.TRUE.equals(onClientThread(() -> {
+                if (!AltoClef.inGame()) return false;
+                _mod.getChunkTracker().rememberExploration(dim, page);
+                return true;
+            }, false));
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
+    /**
      * Planned digs driven by FastNavigator: "navDig=runs/digMs/resumeMs" -- how many dig runs, the
      * total time spent mining, and the total time from "mining done" to the next leg starting.
      * resumeMs / runs is the pause after every dig.

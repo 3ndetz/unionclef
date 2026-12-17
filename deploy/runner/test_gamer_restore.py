@@ -3,6 +3,7 @@ import ast
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, call, patch
 
 
 class SnapshotMetadataTests(unittest.TestCase):
@@ -21,6 +22,56 @@ class SnapshotMetadataTests(unittest.TestCase):
                                                 "extra_commands": 1})
         ns["FROM_CP"] = None
         self.assertFalse(ns["cp_save"]("after", portals={})["observation"]["raw_resume"])
+
+
+class SearchHistoryTests(unittest.TestCase):
+    def setUp(self):
+        source = Path(__file__).with_name("gamer_smoke.py").read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        funcs = [n for n in tree.body if isinstance(n, ast.FunctionDef)
+                 and n.name in {"cp_save", "_restore_client_memory"}]
+        self.api = Mock()
+        self.context = dict(py4j=self.api, _cp=SimpleNamespace(save=lambda name, **kw: kw["extra"]),
+                            DAYLOCK=False, WEATHER=None, GRCON=[], FROM_CP="start", RAW_RESUME=True)
+        exec(compile(ast.Module(body=funcs, type_ignores=[]), "gamer_smoke.py", "exec"), self.context)
+        self.save = self.context["cp_save"]
+        self.restore = self.context["_restore_client_memory"]
+
+    def test_paged_round_trip_includes_negative_chunks_and_separate_dimensions(self):
+        nether = [[i - 256, -i] for i in range(514)]
+        history = {"NETHER": nether, "END": [[-256, 0]]}
+        self.api.return_value = {"portals": {"NETHER": "1,2,-3"}, "exploration": history}
+        saved = self.save("new")
+        self.api.assert_called_once_with("client-memory", t=15)
+        self.api.reset_mock()
+        self.api.return_value = {"ok": True}
+        with patch("builtins.print"):
+            self.restore(saved)
+        self.assertEqual(self.api.call_args_list, [
+            call("setportal", dim="NETHER", x=1, y=2, z=-3, t=15),
+            call("setexplored", dim="NETHER", pairs=nether[:256], t=15),
+            call("setexplored", dim="NETHER", pairs=nether[256:512], t=15),
+            call("setexplored", dim="NETHER", pairs=nether[512:], t=15),
+            call("setexplored", dim="END", pairs=[[-256, 0]], t=15)])
+
+    def test_final_capture_never_reads_an_empty_tracker_after_logout(self):
+        history = {"NETHER": [[23, 12]]}
+        saved = self.save("final", portals={}, exploration=history)
+        self.api.assert_not_called()
+        self.assertEqual(history, saved["exploration"])
+
+    def test_old_saves_malformed_chunks_and_rejected_pages(self):
+        with patch("builtins.print") as report:
+            self.restore({"portals": {}})
+            for bad in (None, [], {"OTHER": [[0, 0]]}, {"END": [[1.5, 0]]},
+                        {"NETHER": [[0, 0], [1]]}, {"NETHER": [[True, 1]]},
+                        {"NETHER": [[1875000, 0]]}):
+                self.restore({"exploration": bad})
+            self.api.assert_not_called()
+            self.api.return_value = {"ok": False}
+            self.restore({"exploration": {"NETHER": [[i, 1] for i in range(300)]}})
+            self.api.assert_called_once()
+            report.assert_called_with("  NETHER search history restored 0/300 chunks")
 
 
 class RestoreBoundaryTests(unittest.TestCase):

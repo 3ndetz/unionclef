@@ -5,12 +5,15 @@ import adris.altoclef.Debug;
 import adris.altoclef.eventbus.EventBus;
 import adris.altoclef.eventbus.events.ChunkLoadEvent;
 import adris.altoclef.eventbus.events.ChunkUnloadEvent;
+import adris.altoclef.util.Dimension;
 import adris.altoclef.util.helpers.WorldHelper;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.chunk.EmptyChunk;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -19,12 +22,27 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
- * Keeps track of currently loaded chunks. That's it.
+ * Tracks loaded chunks and the separate search history for this connection.
  */
 public class SimpleChunkTracker {
 
     private final AltoClef mod;
     private final Set<ChunkPos> loaded = new HashSet<>();
+    private final EnumMap<Dimension, Set<ChunkPos>> explored = new EnumMap<>(Dimension.class);
+
+    /**
+     * Baritone ExploreProcess.java:108-127 filters its goals against cached
+     * exploration. Keep only the positions from published scans used in a
+     * search. Restoring those positions cannot mark a chunk loaded, supply
+     * block data or inhibit a live scan. Client thread only.
+     */
+    public void rememberExploration(Dimension dimension, Collection<ChunkPos> positions) {
+        explored.computeIfAbsent(dimension, ignored -> new HashSet<>()).addAll(positions);
+    }
+
+    public Set<ChunkPos> exploredChunks(Dimension dimension) {
+        return Set.copyOf(explored.getOrDefault(dimension, Set.of()));
+    }
 
     public SimpleChunkTracker(AltoClef mod) {
         this.mod = mod;
@@ -96,5 +114,6 @@ public class SimpleChunkTracker {
     public void reset(AltoClef mod) {
         Debug.logInternal("CHUNKS RESET");
         loaded.clear();
+        explored.clear();
     }
 }

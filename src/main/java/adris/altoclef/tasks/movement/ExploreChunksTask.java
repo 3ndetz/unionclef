@@ -33,6 +33,7 @@ public final class ExploreChunksTask extends Task implements ITaskRequiresGround
             rejected.clear();
             dimension = current;
         }
+        explored.addAll(AltoClef.getInstance().getChunkTracker().exploredChunks(current));
         leg = null;
     }
 
@@ -51,7 +52,11 @@ public final class ExploreChunksTask extends Task implements ITaskRequiresGround
             if (!arrived && here.equals(departure)) rejected.addAll(leg.goal.chunks());
         }
         departure = here;
-        explored.addAll(mod.getBlockScanner().scannedChunkPositions());
+        var scanned = mod.getBlockScanner().scannedChunkPositions();
+        // A departure is the point at which the caller has checked this
+        // scan for its objective. Never persist rejected or pending goals.
+        mod.getChunkTracker().rememberExploration(dimension, scanned);
+        explored.addAll(scanned);
         explored.add(here);
         List<ChunkPos> destinations = nearestUnseen(here, explored, rejected);
         leg = new Leg(new Chunks(destinations));
