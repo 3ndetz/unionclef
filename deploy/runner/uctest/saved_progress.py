@@ -92,7 +92,7 @@ def saved_progress(folder, name):
     meta = json.loads(metadata.read_text(encoding="utf-8")) if metadata.is_file() else {}
     return {
         "observation": meta.get("observation"),
-        "save": folder.name, "playerSha256": hashlib.sha256(save.read_bytes()).hexdigest(),
+        "player": name, "save": folder.name, "playerSha256": hashlib.sha256(save.read_bytes()).hexdigest(),
         "dimension": player["Dimension"], "pos": [round(x, 2) for x in player["Pos"]],
         "health": round(player["Health"], 2), "food": player["foodLevel"],
         "fireTicks": player.get("Fire"),
@@ -105,4 +105,32 @@ def saved_progress(folder, name):
         "completed": [key for key in ADVANCEMENTS if progress.get("minecraft:" + key, {}).get("done") is True],
         "seenCredits": bool(player["seenCredits"]) if "seenCredits" in player else None,
         "glideCm": stat("custom", "aviate_one_cm"),
+    }
+
+
+def saved_change(start, end):
+    """Report one observed interval. Never use inherited events for a verdict."""
+    observation = end.get("observation") or {}
+    if start["player"] != end["player"] or observation.get("parent") != start["save"]:
+        raise ValueError("the save is not a continuation of this player and checkpoint")
+    before = set(start["completed"])
+    if before.difference(end["completed"]):
+        raise ValueError("an earlier advancement is missing")
+    if start["seenCredits"] is True and end["seenCredits"] is False:
+        raise ValueError("credits history was cleared")
+
+    def change(a, b):
+        if type(a) is not int or type(b) is not int or a < 0 or b < a:
+            raise ValueError("invalid or decreasing saved statistic")
+        return b - a
+
+    return {
+        "from": start["save"], "to": end["save"], "rawResume": observation.get("raw_resume"),
+        "newAdvancements": [key for key in end["completed"] if key not in before],
+        "firstCredits": (None if None in (start["seenCredits"], end["seenCredits"])
+                         else end["seenCredits"] and not start["seenCredits"]),
+        "carriedChange": {key: n - start["carried"][key] for key, n in end["carried"].items()},
+        "kills": {key: change(start["kills"][key], n) for key, n in end["kills"].items()},
+        **{key: change(start[key], end[key])
+           for key in ("deaths", "damageTenths", "pearlPickups", "glideCm")},
     }

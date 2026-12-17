@@ -19,6 +19,7 @@ from uctest.survival import (GATEWAY_SOURCE, INVENTORY_SOURCE, NetherEntry, Deat
                              ObjectiveSnapshots, PositionSamples, save_in_series,
                              ladder_advances, ladder_credit)
 import checkpoint as _cp
+from uctest.saved_progress import saved_change, saved_progress
 print = functools.partial(print, flush=True)
 SPAWN_FILE=pathlib.Path(__file__).with_name("gamer_spawn.txt")
 RUN_INDEX_FILE=pathlib.Path(__file__).with_name("gamer_run_index.txt")
@@ -1287,6 +1288,14 @@ def _run():
               ("food", ("bread", "cooked_", "apple", "carrot", "berries")),
               ("bucket", ("bucket",)), ("nether", ("obsidian", "flint_and_steel")),
               ("blaze", ("blaze_rod", "blaze_powder")), ("ender", ("ender_pearl", "ender_eye"))]
+    # Take the baseline before periodic saves can evict or replace it.
+    # Saved statistics are cumulative, including deaths on earlier runs.
+    _baseline = None
+    if FROM_CP and SAVE_END:
+        try:
+            _baseline = saved_progress(_cp.ROOT / FROM_CP, BOT)
+        except Exception as error:  # noqa: BLE001 - supplementary evidence only
+            print(f"  saved baseline unavailable: {str(error)[:120]}")
     reached = {}
     # A RUNG YOU SPAWNED WITH IS NOT A RUNG YOU CLIMBED.
     # The gamer world is not wiped between runs, so the bot can start already holding gear it
@@ -1677,11 +1686,20 @@ def _run():
         # THE END OF A RUN IS WHERE THE NEXT TEST STARTS. Frozen after the recording stops so the
         # clip ends with the run, not with a minute of the copy.
         try:
-            cp_save(SAVE_END, note=f"end of run {RUN_SEQ[0]} ({MINUTES:g} min), ladder: "
+            _saved_end = cp_save(SAVE_END, note=f"end of run {RUN_SEQ[0]} ({MINUTES:g} min), ladder: "
                      + (", ".join(f"{k}@{v}s" for k, v in reached.items()) if reached else "nothing"),
                     portals=_ending["portals"], exploration=_ending.get("exploration"))
         except Exception as _ce:                      # noqa: BLE001
             print(f"  end checkpoint failed: {str(_ce)[:120]}")
+        else:
+            # A disk guard can skip this save and leave an old one at the
+            # destination. Only compare after a confirmed replacement.
+            if _saved_end and _baseline is not None:
+                try:
+                    final_state = saved_progress(_cp.ROOT / SAVE_END, BOT)
+                    print("  save changes:", json.dumps(saved_change(_baseline, final_state)))
+                except Exception as error:  # noqa: BLE001 - keep the measured run
+                    print(f"  save comparison unavailable: {str(error)[:120]}")
     print("\n=== RESULTS ===")
     end_inv = _ending["readouts"].get("end inv", {}).get("value")
     print("  objective counts (inventory only):", objective_delta(inv0, end_inv))

@@ -6,7 +6,7 @@ import struct
 import tempfile
 import unittest
 
-from uctest.saved_progress import offline_id, read_player, saved_progress
+from uctest.saved_progress import offline_id, read_player, saved_change, saved_progress
 
 
 def text(s):
@@ -69,6 +69,36 @@ class SavedProgressTests(unittest.TestCase):
         self.assertIsNone(report["seenCredits"])
         with self.assertRaises(FileNotFoundError):
             saved_progress(self.folder, "tester2")
+
+    def test_unchanged_history_and_earlier_deaths_are_not_new_events(self):
+        self.save.write_bytes(gzip.compress(sample()))
+        start = dict(saved_progress(self.folder, "tester1"), deaths=3327)
+        link = {"parent": start["save"], "raw_resume": True}
+        end = dict(start, observation=link, save="end",
+                   completed=start["completed"] + ["end/kill_dragon"],
+                   pearlPickups=24, carried=dict(start["carried"], ender_pearl=12),
+                   kills=dict(start["kills"], ender_dragon=1))
+        report = saved_change(start, end)
+        self.assertEqual(["end/kill_dragon"], report["newAdvancements"])
+        self.assertIsNone(report["firstCredits"])
+        self.assertEqual(0, report["deaths"])
+        self.assertEqual(0, report["glideCm"])
+        self.assertEqual(1, report["kills"]["ender_dragon"])
+        self.assertEqual(1, report["pearlPickups"])
+        self.assertEqual(-1, report["carriedChange"]["ender_pearl"])
+        for old, new, first in ((False, True, True), (True, True, False), (False, False, False)):
+            self.assertIs(first, saved_change(dict(start, seenCredits=old),
+                                              dict(end, seenCredits=new))["firstCredits"])
+
+    def test_changed_player_wrong_parent_and_cleared_history_are_rejected(self):
+        self.save.write_bytes(gzip.compress(sample()))
+        start = dict(saved_progress(self.folder, "tester1"), seenCredits=True)
+        end = dict(start, observation={"parent": start["save"]}, save="end")
+        for changed in (dict(player="tester2"), dict(observation={"parent": "elsewhere"}),
+                        dict(observation=None), dict(completed=[]), dict(glideCm=0),
+                        dict(damageTenths=239), dict(seenCredits=False)):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                saved_change(start, dict(end, **changed))
 
     def test_credits_flag_and_invalid_records(self):
         for flag in (0, 1):

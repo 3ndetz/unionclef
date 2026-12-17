@@ -1,5 +1,27 @@
 # Progress
 
+## 2026-12-17 - Compare saved outcomes across a survival interval
+
+- Investigate. The starting save already had 3,327 deaths and 41
+  enderman kills. Neither a cumulative counter nor the ladder shows
+  which objective changed in the observed interval.
+- Plan. Read the player's saved inventory, statistics and advancements
+  before rotation. Compare only after a confirmed end save of the
+  same player with the right parent. Reject decreasing counters and
+  lost advancements. Leave an unknown credits flag unknown.
+- Implement. Added a save comparison beside the existing survival
+  verdict. In gravelA, a raw resume of dec15-step-reserveB, the bot
+  reached Nether bricks and killed one blaze. The server awarded
+  A Terrible Fortress at 13:05:05 UTC. The client video shows the
+  toast at 742 s and death particles at 749 s, then bridging above
+  lava and a wither skeleton at 757.5 s. The server reported a lava
+  death at 13:05:23 UTC. The saved changes agree on one new fortress
+  advancement, one blaze kill, one death, 260 tenths of damage and
+  14 pearls lost. Zero rods picked up. The run failed. No claim
+  about the origin of the starting kit. dec15-brick-blaze, a checked
+  copy of cp1217-1552-t634, preserves the approach at 20 HP. The
+  later pin at t765 was already a respawn, with 3,328 saved deaths.
+
 ## 2026-12-17 - Leave the personal inventory open across two recipes
 
 - Investigate. With a full pack, replacing planks on the cursor could
