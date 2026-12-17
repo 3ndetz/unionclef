@@ -2,6 +2,7 @@
 # Deploy the freshly built unionclef jar to the local stand and restart the clients.
 #
 #   deploy/deploy_jar.sh [container ...]     (default: uctest-mc-tester1 uctest-mc-tester2)
+#   deploy/deploy_jar.sh --stage-only        (prepare mods for a separately managed client)
 #
 # WHY THIS EXISTS. Deploying by hand with `cp` leaves the PREVIOUS version's jar in
 # run/mods, because the filename carries mod_version and therefore changes on every
@@ -11,6 +12,10 @@
 # about the search rework. Always wipe, then copy exactly one.
 set -e
 cd "$(dirname "$0")/.."
+if [ "${1:-}" = "--stage-only" ] && [ "$#" -ne 1 ]; then
+    echo "--stage-only takes no client arguments" >&2
+    exit 2
+fi
 
 JAR_DIR="versions/1.21.11/build/libs"
 # newest first: stale jars from older mod_versions linger in build/libs too
@@ -69,6 +74,12 @@ mkdir -p deploy/run/mods
 rm -f deploy/run/mods/unionclef-*.jar
 cp "$JAR" deploy/run/mods/
 echo "deployed: $(basename "$JAR")"
+
+# A single-client run may mount a dedicated mods volume. Leave its lifecycle
+# to the runner, which verifies the staged hash inside that client on startup.
+if [ "${1:-}" = "--stage-only" ]; then
+    exit 0
+fi
 
 CONTAINERS="${*:-uctest-mc-tester1 uctest-mc-tester2}"
 # ---------------------------------------------------------------------------------------

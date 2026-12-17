@@ -1,5 +1,18 @@
 # Progress
 
+## 2026-12-17 - Stage a build for one isolated tester
+
+- Investigate. The capped single-client stand uses a separate read-only
+  mods volume. The normal deployment recreates Compose clients.
+- Plan. Keep all freshness checks and let the caller mount the verified
+  files before starting its client.
+- Implement. Added `sh deploy/deploy_jar.sh --stage-only`. The test
+  rejects extra arguments and a failed nested check, then replaces an
+  old mod and preserves its neighbour without invoking Docker. Runner
+  tests passed 197 with one skip. The remapped latch build 84e1aa611479
+  passed the nested JAR comparison. The only running tester loaded the
+  same file from the isolated volume and joined at 25 FPS.
+
 ## 2026-12-17 - Keep both attempts when a gate fails
 
 - Investigate. The first firmMixed mob_endermen_post_edge run died at

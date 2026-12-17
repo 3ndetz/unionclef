@@ -90,6 +90,42 @@ class DeployFreshnessTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("no jar", result.stdout)
 
+    def test_stage_only_validates_and_replaces_exactly_one_mod_without_docker(self):
+        source = Path(__file__).resolve().parents[1] / "deploy_jar.sh"
+        self.script.write_text(source.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+        # A broken stage-only branch must never touch a developer's real clients.
+        tools = self.root / "tools"
+        tools.mkdir()
+        docker = tools / "docker"
+        docker.write_text("#!/bin/sh\ntouch docker-called\nexit 1\n", newline="\n")
+        docker.chmod(0o755)
+        checker = self.script.parent / "check_nested_fresh.py"
+        mods = self.root / "deploy/run/mods"
+        mods.mkdir(parents=True)
+        old = mods / "unionclef-1.21.11-old.jar"
+        old.write_bytes(b"old")
+        neighbour = mods / "other.jar"
+        neighbour.write_bytes(b"unrelated")
+
+        def deploy(extra=""):
+            result = process.run(
+                [self.shell, "-c", 'PATH="$PWD/tools:$PATH" sh deploy/deploy_jar.sh --stage-only' + extra],
+                cwd=self.root, capture_output=True, text=True, encoding="utf-8", timeout=30)
+            self.assertFalse((self.root / "docker-called").exists())
+            return result
+
+        checker.write_text("raise SystemExit(1)\n", encoding="utf-8")
+        self.assertEqual(deploy().returncode, 1)
+        self.assertEqual(old.read_bytes(), b"old")
+        checker.write_text("raise SystemExit(0)\n", encoding="utf-8")
+        self.assertEqual(deploy(" tester1").returncode, 2)
+        self.assertEqual(old.read_bytes(), b"old")
+        result = deploy()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(list(mods.glob("unionclef-*.jar")), [mods / self.jar.name])
+        self.assertEqual((mods / self.jar.name).read_bytes(), self.jar.read_bytes())
+        self.assertEqual(neighbour.read_bytes(), b"unrelated")
+
 
 if __name__ == "__main__":
     unittest.main()
