@@ -339,8 +339,17 @@ class Artifacts:
     """Per-scenario artifact dir: timeline.jsonl, chat, screenshots, verdict."""
 
     def __init__(self, root, scenario):
-        self.dir = os.path.join(root, scenario)
-        os.makedirs(self.dir, exist_ok=True)
+        # A retry used to overwrite a death's timeline and verdict while
+        # leaving fail.png next to the retry's successful verdict.
+        attempt = 1
+        while True:
+            name = scenario if attempt == 1 else f"{scenario}-attempt-{attempt}"
+            self.dir = os.path.join(root, name)
+            try:
+                os.makedirs(self.dir)
+                break
+            except FileExistsError:
+                attempt += 1
         self._timeline = open(os.path.join(self.dir, "timeline.jsonl"), "w", encoding="utf-8")
 
     def path(self, name):

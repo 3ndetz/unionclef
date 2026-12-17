@@ -1,10 +1,13 @@
 """Returning arena players reach dry support before slow setup; support survives clearing."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from uctest.actors import Bot
 from uctest.arena import ArenaBuilder, STAND_Y
+from uctest.harness import Artifacts
 from uctest.scenario import Scenario
 import run_suite
 
@@ -123,10 +126,33 @@ class ArenaStagingTests(unittest.TestCase):
         self.assertFalse(result['passed'])
         self.assertEqual(result['avg_fps'], 29.1)
         self.assertEqual(result['criteria'], first['criteria'])
-        valid = run_suite._gate_retry(first, dict(passed=True, criteria=[], avg_fps=28))
-        self.assertTrue(valid['passed'])
+        again = dict(passed=True, criteria=[], avg_fps=28)
+        valid = run_suite._gate_retry(first, again)
+        self.assertFalse(valid['passed'])
+        self.assertTrue(valid['flaky'])
+        self.assertEqual(valid['criteria'], first['criteria'])
+        self.assertEqual(valid['avg_fps'], 29.1)
+        self.assertEqual(valid['retry_attempt'], again)
         self.assertEqual(valid['first_attempt_failed'], ['one pearl spent'])
         self.assertNotIn('invalid_retry', valid)
+        repeated = run_suite._gate_retry(first, dict(again, passed=False))
+        self.assertFalse(repeated['flaky'])
+        self.assertFalse(repeated['passed'])
+
+    def test_retry_cannot_overwrite_first_attempt(self):
+        with TemporaryDirectory() as root:
+            paths = []
+            for deaths in (1, 0, 0):
+                art = Artifacts(root, "post-edge")
+                try:
+                    art.sample({"deaths": deaths})
+                    art.write_text("chat.txt", str(deaths))
+                    paths.append(Path(art.dir))
+                finally:
+                    art.close()
+            self.assertEqual(len(set(paths)), 3)
+            self.assertIn('"deaths": 1', (paths[0] / "timeline.jsonl").read_text())
+            self.assertEqual([(p / "chat.txt").read_text() for p in paths], ["1", "0", "0"])
 
     def test_failed_returning_join_leaves_world_before_generic_stop_and_keeps_support(self):
         self.assertEqual(self.failed_staging(False),['join','logout','bot-stop','victim-stop'])

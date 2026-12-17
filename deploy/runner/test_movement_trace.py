@@ -5,7 +5,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from uctest import movement_trace
@@ -24,7 +24,8 @@ class MovementTraceTests(unittest.TestCase):
         paths = []
         for attempt in range(2):
             bridge.side_effect = [True, rows[:1], rows[1:], True]
-            movement_trace.start(self.ctx, "gateway")
+            with patch.object(movement_trace.time, "time_ns", return_value=12345):
+                movement_trace.start(self.ctx, "gateway")
             paths.append(Path(self.ctx.geo["trace_path"]))
             self.assertEqual(list(movement_trace.drain(self.ctx)), [{"seq": 1}])
             self.assertEqual(list(movement_trace.drain(self.ctx)), [{"seq": 2}])

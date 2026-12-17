@@ -248,13 +248,17 @@ def _rec_stop(scn_id, art):
 
 
 def _gate_retry(first, again):
-    """Keep the original measurement if the second attempt never qualified."""
+    """Keep a measured failure and report the retry as a second observation."""
     failed = [c["name"] for c in first["criteria"] if not c["ok"] and c["gate"]]
     if again.get("invalid"):
         # A player watching credits can stay at the exit even after /tp replies OK.
         # This says nothing about the previous, fully measured gateway failure.
         return dict(first, retried=True, invalid_retry=again)
-    return dict(again, retried=True, first_attempt_failed=failed)
+    # mob_endermen_post_edge recorded a death at 28.3 FPS followed by
+    # a clean run at 29.5 FPS. Both runs qualified. A retry alone cannot
+    # distinguish a bench fault from an intermittent gameplay defect.
+    return dict(first, retried=True, first_attempt_failed=failed,
+                retry_attempt=again, flaky=again["passed"])
 
 
 def run_scenario(cls, rcons, bot, victim, art_root, record=False):
@@ -615,6 +619,7 @@ def run_scenario(cls, rcons, bot, victim, art_root, record=False):
         bot.py.screenshot(art.path("fail.png"))
     art.write_text("chat.txt", "\n".join(bot.recent_chat(40)))
     verdict = {"id": scn.id, "tier": scn.tier, "passed": passed,
+               "artifacts": os.path.basename(art.dir),
                "invalid": invalid, "invalid_reason": invalid_why, "avg_fps": avg_fps,
                "clip": ctx.geo.get("clip"),
                "criteria": [c.as_dict() for c in crits]}
@@ -644,16 +649,14 @@ def run_scenario(cls, rcons, bot, victim, art_root, record=False):
               f"before blaming either. RE-RUN.")
     else:
         print(f"  => {scn.id}: {'PASS' if passed else 'FAIL'}")
-    # A GATE FAILURE IS A CLAIM, AND ONE RUN CANNOT SUPPORT IT.
+    # Check how often a measured failure recurs before attributing its cause.
     # Measured across a day: nav_gaps failed twice in wide runs (final_dist=26.5, a self-fall,
     # eleven freezes, at avg_fps=16.3 -- the host was NOT starved) and passed 3 out of 3 in
     # isolation on the same build, 8.4 to 12.1 seconds each. nav_slime does the same. So a wide-run
     # verdict depends on WHERE in the suite the course ran, which cost this session two false
     # regression alarms and hid one real regression inside the noise.
-    # Re-running the course immediately does not clear whatever the earlier courses left behind,
-    # but it does separate the two cases that matter: a failure that reproduces at once is REAL,
-    # and one that does not is the suite talking about itself. The retry hook was already here and
-    # hardcoded to False, so nothing ever used it.
+    # Re-running immediately can retain state from earlier courses. Both
+    # measurements matter, even when the second one looks clean.
     verdict["flake_suspect"] = (not passed) and (not invalid) and scn.tier == "gate"
     return verdict
 
@@ -1013,7 +1016,7 @@ def _main():
                           f"failed to restore the frame rate; runs stay marked instead")
             if not res["passed"] and not res.get("invalid") and res.get("flake_suspect") and args.repeat == 1:
                 first = [c["name"] for c in res["criteria"] if not c["ok"] and c["gate"]]
-                print(f"  gate failure ({', '.join(first)}) — running it once more before believing it")
+                print(f"  gate failure ({', '.join(first)}) - checking repeatability")
                 time.sleep(10)
                 # USE state[...], NOT THE OUTER rcons/bot/victim -- those are bound once at suite
                 # start and never updated. If refresh_clients() already fired (invalid retry above,
@@ -1024,21 +1027,18 @@ def _main():
                 again = run_scenario(cls, state["rcons"], state["bot"], state["victim"],
                                      art_root, args.record)
                 if again["passed"]:
-                    print(f"  => {cls.id}: PASSED on the retry — the first verdict was the suite, "
-                          f"not the course")
+                    print(f"  => {cls.id}: FLAKY, passed on retry. Keeping the first failure.")
                 res = _gate_retry(res, again)
                 if res.get("invalid_retry"):
                     print(f"  => {cls.id}: INVALID retry ({again.get('invalid_reason')}). "
                           "Keeping the first failure.")
             # ⛔ CHECK THE RUN THAT IS ACTUALLY RECORDED, NOT ONLY THE FIRST ATTEMPT.
-            # The starvation check above inspects the first run and then the flake retry REPLACES
-            # res, so the retry's own frame rate was never examined -- and the retry is precisely
-            # where a "passed on the second go" verdict comes from. Caught live: narrow_bridge_duel
+            # Check the retry's own frame rate as well. A narrow_bridge_duel
             # failed 11:15 at 28.8 fps, retried at 9.9 fps, came back 17:11, and the sweep recorded
             # an unmarked PASS. Worse on this course than it sounds, because starved runs there
             # flatter the bot systematically -- a whole discarded series at 10.0 fps read as the
             # best result of the session.
-            fps_final = res.get("avg_fps")
+            fps_final = res.get("retry_attempt", res).get("avg_fps")
             if fps_final is not None and fps_final < HEALTHY_FPS_MIN and not res.get("starved"):
                 res["starved"] = True
                 print(f"  [!] {cls.id} recorded a verdict at {fps_final} fps, below the "
@@ -1081,7 +1081,7 @@ def _main():
     gate_fail = 0
     invalid_n = sum(1 for r in results if r.get("invalid"))
     for r in results:
-        status = ("PASS" if r["passed"] else
+        status = ("FLAKY" if r.get("flaky") else "PASS" if r["passed"] else
                   "INVALID" if r.get("invalid") else
                   ("info-fail" if r["tier"] == "info" else "FAIL"))
         if not r["passed"] and not r.get("invalid") and r["tier"] == "gate":
@@ -1103,6 +1103,10 @@ def _main():
         fps_col = f"  {r['avg_fps']:.1f}fps" if r.get("avg_fps") is not None else ""
         jarcol = f"  [jar changed mid-series: {r['jar_changed']}]" if r.get("jar_changed") else ""
         retry = "  [INVALID retry, original verdict]" if r.get("invalid_retry") else ""
+        if "retry_attempt" in r:
+            attempt = r["retry_attempt"]
+            outcome = "PASS" if attempt["passed"] else "FAIL"
+            retry = f"  [retry {outcome}, {attempt.get('avg_fps')} fps]"
         print(f"  {r['id']:28s} {status}{fps_col}{extra}{starved}{jarcol}{retry}")
     import json
     with open(os.path.join(art_root, "summary.json"), "w", encoding="utf-8") as f:

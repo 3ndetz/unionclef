@@ -1,5 +1,20 @@
 # Progress
 
+## 2026-12-17 - Keep both attempts when a gate fails
+
+- Investigate. The first firmMixed mob_endermen_post_edge run died at
+  28.3 FPS with one roof target. The 29.5 FPS retry hit both under cover
+  with no damage. The old summary reported a pass and the retry replaced
+  the first timeline. The recording still shows the change to Mob Defense
+  at 132.36 s and the player leaving the roof at 134.64 s.
+- Plan. Keep each attempt in a separate directory and require the first
+  valid gate measurement to stand. Keep invalid retries separate.
+- Implement. Mark a failed gate followed by a pass as flaky. Store both
+  verdicts and reserve trace paths exclusively even if Windows reports
+  the same timestamp twice. Runner tests passed 196 with one skip,
+  including a frozen clock and three attempts with different timelines.
+  The cause of the combat handoff is still under investigation.
+
 ## 2026-12-17 - Collect wood with all 36 slots occupied
 
 - Investigate. spanA mined 14 stems and picked up none. The empty
