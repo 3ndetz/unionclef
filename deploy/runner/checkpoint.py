@@ -141,30 +141,31 @@ def enforce_budget(keep=()):
         print(f"[checkpoint] budget: dropped {d.name} ({b >> 20} MB); folder now {total >> 20} MB")
 
 
-def _parse_pos(s):
-    try:
-        nums = [float(x.rstrip("d")) for x in s.strip("[]").split(",")]
-        return nums[0], nums[2]
-    except Exception:
-        return None
+def player_summary(player):
+    """Report the exact archived player in the same format as the live RCON view."""
+    ids = [stack["id"] for stack in player["Inventory"] if stack]
+    out = {"Pos": "[" + ", ".join(f"{x}d" for x in player["Pos"]) + "]",
+           "Dimension": json.dumps(player["Dimension"]),
+           "Health": f"{player['Health']:.2f}f",
+           "foodLevel": str(player["foodLevel"]),
+           "inventory_stacks": len(ids), "inventory_ids": sorted(set(ids))}
+    for key in ("XpLevel", "Fire", "OnGround"):
+        if key in player:
+            out[key] = str(player[key])
+    return out
 
 
-def _pos_from_playerdata():
-    """(dimension, (x, z)) of the bot read straight from its player .dat, for a bot that is offline.
-
-    This bench uses offline-mode identities (compose.test.yml). Selecting the
-    newest file could copy another tester's regions after the bot logs out."""
-    player_id = offline_id(BOT)
-    f = f"{WORLD_IN_CONTAINER}/playerdata/{player_id}.dat"
-    tmp = ROOT / "_pd.dat"
-    ROOT.mkdir(parents=True, exist_ok=True)
-    sh(["docker", "cp", f"{SERVER}:{f}", str(tmp)], 60, check=True)
+def _flushed_origin(dst, filename):
+    # A live RCON poll in archA reported 20 HP at Y=34. By save-all the
+    # bot was burning at Y=32.83 with 12.33 HP. Choose the regions using
+    # the flushed file too, including when a dimension change intervenes.
+    tmp = dst / "origin.dat"
+    source = f"{SERVER}:{WORLD_IN_CONTAINER}/playerdata/{filename}"
+    sh(["docker", "cp", source, str(tmp)], 60, check=True)
     try:
         player = read_player(tmp)
         x, _, z = player["Pos"]
         return player["Dimension"], (x, z)
-    except Exception:
-        return "", None
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -201,7 +202,7 @@ def save(name, note="", extra=None):
             shutil.rmtree(backup)
     print(f"[checkpoint] saved {name}: {meta['world_bytes'] // (1 << 20)} MB in {meta['copy_seconds']} s; "
           f"bot: {meta['bot'].get('Pos', '(offline)')} hp={meta['bot'].get('Health', '?')} "
-          f"stacks={meta['bot'].get('inventory_stacks', '?')}")
+          f"stacks={meta['bot'].get('inventory_stacks', '?')} fireTicks={meta['bot'].get('Fire', '?')}")
     enforce_budget(keep=(name,))
     return meta
 
@@ -242,15 +243,10 @@ def _write_snapshot(dst, name, note, extra):
     t0 = time.time()
     meta = {"name": name, "note": note, "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             "seed": rcon("seed").replace("Seed: ", "").strip("[]"),
-            "daytime": rcon("time query daytime"), "bot": bot_summary(), "light": True}
+            "daytime": rcon("time query daytime"), "light": True}
     # client-side state a resumed run needs back (e.g. the last nether portals); see gamer_smoke
     meta.update(extra or {})
-    dim = str(meta["bot"].get("Dimension", "")).strip('"')
-    xz = _parse_pos(meta["bot"].get("Pos", ""))
-    if xz is None:
-        dim, xz = _pos_from_playerdata()
-        meta["bot_offline_pos"] = [dim, xz]
-    print(f"[checkpoint] saving {name} (light): dim={dim or '?'} pos={xz}")
+    filename = offline_id(BOT) + ".dat"
     W = WORLD_IN_CONTAINER
     picks = ["level.dat", "playerdata", "stats", "advancements", "data"]
     try:
@@ -260,6 +256,8 @@ def _write_snapshot(dst, name, note, extra):
         if "Saved the game" not in rcon("save-all flush", 120):
             raise RuntimeError("server did not confirm the world flush")
         time.sleep(2)
+        dim, xz = _flushed_origin(dst, filename)
+        print(f"[checkpoint] saving {name} (light): dim={dim} pos={xz}")
         # One size query for all dimensions. The old Nether-only snapshot
         # lost the entire Overworld, including the other end of the portal.
         usage = sh(["docker", "exec", SERVER, "sh", "-c",
@@ -291,6 +289,16 @@ def _write_snapshot(dst, name, note, extra):
         tf.extractall(dst / "world", filter="data")
     if not (dst / "world" / "level.dat").is_file() or not (dst / "world" / "playerdata").is_dir():
         raise RuntimeError("checkpoint is missing level.dat or playerdata")
+    save = dst / "world" / "playerdata" / filename
+    if not save.is_file():
+        raise RuntimeError(f"checkpoint is missing the player file for {BOT}")
+    player = read_player(save)
+    x, _, z = player["Pos"]
+    required = _terrain_files(player["Dimension"], (x, z), meta.get("portals") or {}, sizes)
+    if not set(required).issubset(picks):
+        raise RuntimeError("saved player left the selected terrain during the copy")
+    meta["bot"] = player_summary(player)
+    meta["bot_source"] = "playerdata"
     (dst / "cp.tar").unlink()
     size = _dir_bytes(dst / "world")
     meta["world_bytes"] = size
@@ -337,8 +345,16 @@ def list_():
         m = d / "meta.json"
         meta = json.loads(m.read_text(encoding="utf-8")) if m.exists() else {}
         bot = meta.get("bot", {})
+        if meta.get("bot_source") != "playerdata":
+            save = d / "world" / "playerdata" / (offline_id(BOT) + ".dat")
+            if save.is_file():
+                try:
+                    bot = player_summary(read_player(save))
+                except (KeyError, OSError, TypeError, ValueError, EOFError) as error:
+                    print(f"{d.name}: unreadable player file ({error})")
+                    continue
         print(f"{d.name:24s} {meta.get('saved_at', '?'):20s} {meta.get('world_bytes', 0) // (1 << 20):5d} MB "
-              f"pos={bot.get('Pos', '-')} hp={bot.get('Health', '-')} stacks={bot.get('inventory_stacks', '-')} "
+              f"pos={bot.get('Pos', '-')} hp={bot.get('Health', '-')} stacks={bot.get('inventory_stacks', '-')} fireTicks={bot.get('Fire', '-')} "
               f"{meta.get('note', '')}")
 
 

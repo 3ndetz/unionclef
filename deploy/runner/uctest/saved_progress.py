@@ -95,6 +95,8 @@ def saved_progress(folder, name):
         "save": folder.name, "playerSha256": hashlib.sha256(save.read_bytes()).hexdigest(),
         "dimension": player["Dimension"], "pos": [round(x, 2) for x in player["Pos"]],
         "health": round(player["Health"], 2), "food": player["foodLevel"],
+        "fireTicks": player.get("Fire"),
+        "onGround": bool(player["OnGround"]) if "OnGround" in player else None,
         "carried": {item: counts["minecraft:" + item]
                     for item in ("ender_pearl", "blaze_rod", "blaze_powder", "ender_eye", "elytra")},
         "deaths": stat("custom", "deaths"), "damageTenths": stat("custom", "damage_taken"),

@@ -1,4 +1,6 @@
+import gzip
 import io
+import struct
 from pathlib import Path
 import tarfile
 import tempfile
@@ -7,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import checkpoint
+from test_saved_progress import sample, field
 
 
 class RestoreTests(unittest.TestCase):
@@ -84,6 +87,8 @@ class CheckpointWriteTests(unittest.TestCase):
         self.commands = []
         self.failure = None
         self.include_playerdata = True
+        self.include_bot = True
+        self.player = gzip.compress(sample(field(2, "Fire", struct.pack(">h", 296))))
         self.enterContext(patch.object(checkpoint, "ROOT", self.root))
         self.enterContext(patch.object(checkpoint, "disk_free_gb", return_value=80))
         self.enterContext(patch.object(checkpoint, "bot_summary", return_value={
@@ -106,6 +111,9 @@ class CheckpointWriteTests(unittest.TestCase):
         if args[:2] == ["docker", "cp"]:
             if self.failure == "copy":
                 raise OSError("copy failed")
+            if str(args[-1]).endswith("origin.dat"):
+                Path(args[-1]).write_bytes(self.player)
+                return SimpleNamespace(stdout="")
             with tarfile.open(args[-1], "w") as archive:
                 level = tarfile.TarInfo("level.dat")
                 level.size = 3
@@ -114,6 +122,10 @@ class CheckpointWriteTests(unittest.TestCase):
                     data = tarfile.TarInfo("playerdata")
                     data.type = tarfile.DIRTYPE
                     archive.addfile(data)
+                    if self.include_bot:
+                        save = tarfile.TarInfo("playerdata/" + checkpoint.offline_id(checkpoint.BOT) + ".dat")
+                        save.size = len(self.player)
+                        archive.addfile(save, io.BytesIO(self.player))
         return SimpleNamespace(stdout="")
 
     def test_failed_flush_and_copy_preserve_last_and_resume_saving(self):
@@ -138,6 +150,35 @@ class CheckpointWriteTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "missing"):
             checkpoint.save("last")
         self.assertTrue((self.old / "marker").is_file())
+
+    def test_missing_bot_cannot_replace_the_last_checkpoint(self):
+        self.include_bot = False
+        with self.assertRaisesRegex(RuntimeError, "missing the player"):
+            checkpoint.save("last")
+        self.assertEqual(self.commands[-1], "save-on")
+        self.assertTrue((self.old / "marker").exists())
+
+    def test_summary_and_regions_come_from_saved_player(self):
+        with patch.object(checkpoint, "_terrain_files", wraps=checkpoint._terrain_files) as terrain:
+            meta = checkpoint.save("last")
+        self.assertEqual(terrain.call_args_list[0].args[:2], ("minecraft:the_nether", (135.5, 127.1)))
+        self.assertEqual(meta["bot_source"], "playerdata")
+        self.assertEqual(meta["bot"]["Health"], "18.50f")
+        self.assertEqual(meta["bot"]["Fire"], "296")
+        self.assertEqual(meta["bot"]["Dimension"], '"minecraft:the_nether"')
+        self.assertEqual(meta["bot"]["inventory_stacks"], 2)
+        self.assertEqual(meta["bot"]["inventory_ids"], ["minecraft:ender_pearl"])
+        self.assertFalse((self.old / "origin.dat").exists())
+
+    def test_older_metadata_cannot_hide_a_burning_player(self):
+        save = self.old / "world" / "playerdata" / (checkpoint.offline_id(checkpoint.BOT) + ".dat")
+        save.parent.mkdir(parents=True)
+        save.write_bytes(self.player)
+        (self.old / "meta.json").write_text('{"bot":{"Health":"20.0f"}}')
+        with patch("sys.stdout", new_callable=io.StringIO) as output:
+            checkpoint.list_()
+        self.assertIn("hp=18.50f", output.getvalue())
+        self.assertIn("fireTicks=296", output.getvalue())
 
     def test_install_failure_rolls_back_original(self):
         rename = Path.rename

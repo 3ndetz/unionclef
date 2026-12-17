@@ -1,5 +1,19 @@
 # Progress
 
+## 2026-12-17 - Read health and terrain selection from the flushed player
+
+- Investigate. The old metadata for death336-1217-0331-t322 said 20 HP.
+  The saved player was falling at Y 32.83 with 12.33 HP and 296 fire ticks.
+- Plan. Select the region files after the flush. Verify that the player in
+  the archive still fits the selection. Report the archived health and fire
+  ticks for both new and old saves.
+- Implement. spanA reported X 413.7 before the save. The flushed origin
+  and dec15-span-traverse both read X 416.34, Y 41, Z 73.50. The 69 MB
+  archive took 10.4 s, retained 14 pearls, both portals and 20 HP. Listing
+  the older save now shows 12.33 HP and 296 ticks. Tests include missing
+  player data, retention of the previous backup and legacy metadata.
+  The runner passed 179 tests with one skip.
+
 ## 2026-12-17 - Separate invalid arena retries from the measured course
 
 - Investigate. In archGateSearch the client reached credits instead of the
