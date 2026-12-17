@@ -1106,7 +1106,7 @@ public class MobDefenseChain extends SingleTaskChain {
                     // Under a finished enderman shelter the shelter task fights endermen from where it
                     // stands; chasing one here would walk the body out from under the roof.
                     if (hostile instanceof EndermanEntity
-                            && adris.altoclef.tasks.entity.EndermanShelterTask.holding()) {
+                            && adris.altoclef.tasks.entity.EndermanShelterTask.controlsEndermen()) {
                         continue;
                     }
                     boolean isRangedOrPoisonous = (hostile instanceof SkeletonEntity
@@ -1304,6 +1304,8 @@ public class MobDefenseChain extends SingleTaskChain {
         // now lasts while that mob is within the range the chain takes mobs on at (plus a margin),
         // and the kill task is for that mob only.
         if (needsChangeOnAttack && lockedOnEntity != null && lockedOnEntity.isAlive()
+                && !(lockedOnEntity instanceof EndermanEntity
+                     && adris.altoclef.tasks.entity.EndermanShelterTask.controlsEndermen())
                 && lockedOnEntity.squaredDistanceTo(mod.getPlayer())
                    < Math.pow(annoyingRangeOf(mod, lockedOnEntity) + LOCK_RANGE_MARGIN, 2)) {
             mdRet9++;
@@ -1479,9 +1481,16 @@ public class MobDefenseChain extends SingleTaskChain {
         List<Entity> entities = mod.getEntityTracker().getCloseEntities();
         // WHICH ONE IS THE FIGHT? The closest living hostile -- that is the one tungsten strikes;
         // the rest keep the old broad swat, because a force field's job is breadth.
+        // Baritone Avoidance.java:78 separates calm and angry endermen.
+        // Our shelter owns its encounter until it lets go. The chase branch
+        // already respects this, but in mob_endermen_packed the parallel
+        // trigger used 173 ticks and the shelter got neither target. Leave
+        // other mobs in the usual priority order, including during a climb.
+        boolean inCover = adris.altoclef.tasks.entity.EndermanShelterTask.fightingFromCover();
         Entity nearest = null;
         double nearestSq = Double.MAX_VALUE;
         for (Entity e : entities) {
+            if (inCover && e instanceof EndermanEntity) continue;
             if (!(e instanceof net.minecraft.entity.LivingEntity) || !e.isAlive()) {
                 continue;
             }
@@ -1493,6 +1502,7 @@ public class MobDefenseChain extends SingleTaskChain {
         }
         try {
             for (Entity entity : entities) {
+                if (inCover && entity instanceof EndermanEntity) continue;
                 boolean shouldForce = false;
                 if (mod.getBehaviour().shouldExcludeFromForcefield(entity)) continue;
                 if (AbstractKillEntityTask.hasImmunity(entity)) continue;

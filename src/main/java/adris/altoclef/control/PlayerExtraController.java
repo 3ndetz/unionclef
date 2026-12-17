@@ -69,12 +69,19 @@ public class PlayerExtraController {
     public boolean attack(Entity entity, boolean doRotates) {
         _succesfulHit = false;
         LookHelper.smoothLook(mod, entity);
-        boolean attackable;
-        if (MinecraftClient.getInstance().targetedEntity != null) {
-            attackable = MinecraftClient.getInstance().targetedEntity.isAttackable();
-        } else {
-            attackable = false;
-        }
+        Entity target = MinecraftClient.getInstance().targetedEntity;
+        return pressAttack(entity, target != null && target.isAttackable());
+    }
+
+    /** Keep an already chosen aim point and wait for that exact entity under the crosshair. */
+    public boolean attackIfTargeted(Entity entity) {
+        _succesfulHit = false;
+        var hit = MinecraftClient.getInstance().crosshairTarget;
+        return pressAttack(entity, hit instanceof net.minecraft.util.hit.EntityHitResult target
+                && target.getEntity() == entity && entity.isAttackable());
+    }
+
+    private boolean pressAttack(Entity entity, boolean attackable) {
         if (attackable) {
             // Don't release RMB while eating — slot/key changes during eating
             // generate suspicious packets that trigger server anti-cheat.

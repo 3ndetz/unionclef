@@ -2633,6 +2633,15 @@ public class BeatMinecraftTask extends Task {
                     mod.getInputControls().release(Input.CLICK_LEFT);
                 }
 
+                // Avoidance.java:78 treats angry endermen as threats.
+                // Keep the shelter's pickup veto in force in the parent
+                // task too. Otherwise the first drop can call us off the
+                // roof while the second enderman is still attacking.
+                if (needsEnderPearls && adris.altoclef.tasks.entity.EndermanShelterTask.fightingFromCover()) {
+                    setDebugState("Finishing the encounter under cover");
+                    return new KillEndermanTask(enderPearlTarget);
+                }
+
                 // ⛔ FOOD IN THE NETHER (2026-09-26). The food priority task lives in the Overworld
                 // gather list; this branch never asked. n51 ended 30 minutes with 9 pearls, no food
                 // and health falling; resumed, it wandered "Searching for fortress" at 0.6 health by

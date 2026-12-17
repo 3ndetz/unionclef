@@ -18,6 +18,13 @@ public final class GetToAnyBlockTask extends CustomBaritoneGoalTask implements I
 
     public boolean contains(BlockPos pos) { return destinations.reached(pos); }
 
+    /** A caller accepting a landing beside its goal must also check the landing surface. */
+    public boolean near(BlockPos pos, int radius) {
+        for (BlockPos cell : destinations.cells())
+            if (cell.getSquaredDistance(pos) <= radius * radius) return true;
+        return false;
+    }
+
     /** Whether this exact destination snapshot still owns a running search or route. */
     boolean ownsRoute() {
         return kaptainwutax.tungsten.task.FastNavigator.isNearestSearch(destinations);

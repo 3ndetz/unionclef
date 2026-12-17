@@ -1,5 +1,7 @@
 package kaptainwutax.tungsten.helpers;
 
+import kaptainwutax.tungsten.path.movements.Rotation;
+import kaptainwutax.tungsten.path.movements.RotationHelper;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
@@ -318,6 +320,51 @@ public final class BlockPlaceHelper {
         return pts;
     }
 
+    /** True when a supporting face for this cell is already within sight and reach.
+     * The queue still checks material, placement rules, collisions and the actual crosshair. */
+    public static boolean canSeePlacementFace(BlockPos target) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        ClientPlayerEntity player = mc.player;
+        if (player == null || mc.world == null) return false;
+        Vec3d eye = RotationHelper.playerHead(player);
+        double reach = RotationHelper.blockReachDistance(player);
+        Rotation current = RotationHelper.playerRotations(player);
+        for (Direction dir : Direction.values()) {
+            if (rotationForFace(mc, player, target, dir, eye, current, reach) != null) return true;
+        }
+        return false;
+    }
+
+    private static Rotation rotationForFace(MinecraftClient mc, ClientPlayerEntity player, BlockPos target, Direction dir,
+                                            Vec3d eye, Rotation current, double reach) {
+        BlockPos against = target.offset(dir);
+        if (!RealPlacement.canPlaceAgainst(mc.world, against)) return null;
+        // SEVERAL POINTS ON THE FACE, NOT ONE (2026-11-27). This used to aim at the single
+        // point of MovementHelper.attemptToPlaceABlock:822-824, which for a floor face lies
+        // a quarter block INSIDE the block below; a bed half beside the cell cut that one
+        // ray while the face itself stood in plain view. Live bw153 (walking off): four cells
+        // with a clear floor face, all deferNoFace. The builder's own upstream samples the
+        // face instead -- BuilderProcess.possibleToPlace:511-525 with aabbSideMultipliers
+        // :578-593: five points on a top/bottom face, two on a side, on the support's
+        // outline box -- and takes the first whose trace lands on that face.
+        Vec3d[] points = kaptainwutax.tungsten.TungstenConfig.get().builderSamplesFacePoints
+                ? candidateAimPoints(mc.world, against, dir)
+                // the old single point, attemptToPlaceABlock:822-824, for A/B
+                : new Vec3d[]{new Vec3d((target.getX() + against.getX() + 1.0D) * 0.5D,
+                        (target.getY() + against.getY() + 0.5D) * 0.5D,
+                        (target.getZ() + against.getZ() + 1.0D) * 0.5D)};
+        for (Vec3d point : points) {
+            Rotation r = RotationHelper.calcRotationFromVec3d(eye, point, current);
+            HitResult res = RotationHelper.rayTraceTowards(player, r, reach);
+            if (res instanceof BlockHitResult bhr && res.getType() == HitResult.Type.BLOCK
+                    && bhr.getBlockPos().equals(against)
+                    && bhr.getBlockPos().offset(bhr.getSide()).equals(target)) {
+                return r;
+            }
+        }
+        return null;
+    }
+
     private static synchronized void drainQueue() {
         if (QUEUE.isEmpty()) return;
         MinecraftClient mc = MinecraftClient.getInstance();
@@ -390,35 +437,7 @@ public final class BlockPlaceHelper {
             // A builder placing a ceiling has only the block above to click, and this loop could
             // not see it.
             for (Direction dir : Direction.values()) {
-                BlockPos against = target.offset(dir);
-                if (!RealPlacement.canPlaceAgainst(mc.world, against)) continue;
-                // SEVERAL POINTS ON THE FACE, NOT ONE (2026-11-27). This used to aim at the single
-                // point of MovementHelper.attemptToPlaceABlock:822-824, which for a floor face lies
-                // a quarter block INSIDE the block below; a bed half beside the cell cut that one
-                // ray while the face itself stood in plain view. Live bw153 (walking off): four cells
-                // with a clear floor face, all deferNoFace. The builder's own upstream samples the
-                // face instead -- BuilderProcess.possibleToPlace:511-525 with aabbSideMultipliers
-                // :578-593: five points on a top/bottom face, two on a side, on the support's
-                // outline box -- and takes the first whose trace lands on that face.
-                kaptainwutax.tungsten.path.movements.Rotation place = null;
-                Vec3d[] points = kaptainwutax.tungsten.TungstenConfig.get().builderSamplesFacePoints
-                        ? candidateAimPoints(mc.world, against, dir)
-                        // the old single point, attemptToPlaceABlock:822-824, for A/B
-                        : new Vec3d[]{new Vec3d((target.getX() + against.getX() + 1.0D) * 0.5D,
-                                (target.getY() + against.getY() + 0.5D) * 0.5D,
-                                (target.getZ() + against.getZ() + 1.0D) * 0.5D)};
-                for (Vec3d point : points) {
-                    kaptainwutax.tungsten.path.movements.Rotation r = kaptainwutax.tungsten.path.movements
-                            .RotationHelper.calcRotationFromVec3d(eye, point, current);
-                    HitResult res = kaptainwutax.tungsten.path.movements.RotationHelper
-                            .rayTraceTowards(player, r, reach);
-                    if (res instanceof BlockHitResult bhr && res.getType() == HitResult.Type.BLOCK
-                            && bhr.getBlockPos().equals(against)
-                            && bhr.getBlockPos().offset(bhr.getSide()).equals(target)) {
-                        place = r;
-                        break;
-                    }
-                }
+                Rotation place = rotationForFace(mc, player, target, dir, eye, current, reach);
                 if (place == null) continue;   // no point of that face is in view from here - next face
                 // This face works from where the player stands. Equip, turn the camera to it
                 // through the mouse pipeline, and place the moment the crosshair agrees.

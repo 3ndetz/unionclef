@@ -1,5 +1,28 @@
 # Progress
 
+## 2026-12-17 - Keep the way back under a finished roof
+
+- Investigate. The enderman hunt gave mob defence a free chase when
+  knocked off the centre cell of a low roof. In firmMixed one death
+  followed the switch at 132 s. A retry and five instrumented runs
+  with the same post passed. None reproduced the original event.
+- Plan. Measure the switch with an explicit 0.58 block displacement
+  after the first attack in mob_endermen_return. Require a clear
+  return under a finished roof. Keep the corner and pillar courses.
+- Implement. Let the shelter retain the fight on a clear last step
+  under cover. Keep the hold and return states separate. A crowded
+  strike can use an axe and requires the intended target under the
+  crosshair. The adjacent post uses the placement face the builder
+  would accept. Keep the first drop from interrupting an active fight.
+  The displaced control passed 3/5. Two chases lasted 52 ticks each.
+  In sillReturn all five trials gave two credited kills, zero damage
+  and no chase or retreat at 25.2 to 29.1 FPS. The trace still showed
+  54 to 60 ticks to resume the hold. The silent recording shows the
+  first strike at 65.5 s, the incorrect arrival message at 66.5 s and
+  the resumed strike at 69.5 s. Return latency remains open.
+  A separate survival loss in sillA followed an exposed fight over
+  lava. The server credited the kill before the player died.
+
 ## 2026-12-17 - Measure the lost shelter and the missing sticks
 
 - Investigate. In firmMixed the handoff from the approach under

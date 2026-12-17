@@ -182,12 +182,18 @@ public abstract class AbstractKillEntityTask extends AbstractDoToEntityTask {
      * prefers a sword to an axe the way the numbers do, not by naming the type.
      */
     public static Item bestWeapon(AltoClef mod) {
-        List<ItemStack> invStacks = mod.getItemStorage().getItemStacksPlayerInventory(true);
+        return highestDps(mod, true);
+    }
 
-        Item bestItem = StorageHelper.getItemStackInSlot(PlayerSlot.getEquipSlot()).getItem();
-        float bestDps = ItemHelper.meleeDps(bestItem);
-
-        for (ItemStack invStack : invStacks) {
+    private static Item highestDps(AltoClef mod, boolean allowSweep) {
+        ItemStack held = mod.getPlayer().getMainHandStack();
+        Item bestItem = allowSweep || !held.isIn(net.minecraft.registry.tag.ItemTags.SWORDS)
+                ? held.getItem() : null;
+        float bestDps = bestItem == null ? -1 : ItemHelper.meleeDps(bestItem);
+        for (ItemStack invStack : mod.getItemStorage().getItemStacksPlayerInventory(true)) {
+            if (invStack.isEmpty() || (!allowSweep && invStack.isIn(net.minecraft.registry.tag.ItemTags.SWORDS))) {
+                continue;
+            }
             Item item = invStack.getItem();
             float dps = ItemHelper.meleeDps(item);
             if (dps > bestDps) {
@@ -238,17 +244,25 @@ public abstract class AbstractKillEntityTask extends AbstractDoToEntityTask {
     }
 
     public static boolean equipWeapon(AltoClef mod) {
-        Item bestWeapon = bestWeapon(mod);
-        Item equippedWeapon = StorageHelper.getItemStackInSlot(PlayerSlot.getEquipSlot()).getItem();
-        if (bestWeapon != null && bestWeapon != equippedWeapon) {
-            mod.getSlotHandler().forceEquipItem(bestWeapon);
-            return true;
-        }
-        return false;
+        return equipIfDifferent(mod, bestWeapon(mod));
     }
 
     public static boolean equipWeapon(AltoClef mod, boolean preferAxe) {
-        Item bestWeapon = bestWeapon(mod, preferAxe);
+        return equipIfDifferent(mod, bestWeapon(mod, preferAxe));
+    }
+
+    /** Keep the ordinary DPS ranking, excluding items that can hit a bystander. */
+    static boolean equipSingleTarget(AltoClef mod) {
+        Item safe = highestDps(mod, false);
+        if (safe != null) return equipIfDifferent(mod, safe);
+        // Only swords. Stow the held one if there is an empty slot.
+        var slot = mod.getItemStorage().getSlotThatCanFitInPlayerInventory(mod.getPlayer().getMainHandStack(), false);
+        if (slot.isEmpty() || !StorageHelper.getItemStackInSlot(slot.get()).isEmpty()) return false;
+        mod.getSlotHandler().forceEquipSlot(slot.get());
+        return true;
+    }
+
+    private static boolean equipIfDifferent(AltoClef mod, Item bestWeapon) {
         Item equippedWeapon = StorageHelper.getItemStackInSlot(PlayerSlot.getEquipSlot()).getItem();
         if (bestWeapon != null && bestWeapon != equippedWeapon) {
             mod.getSlotHandler().forceEquipItem(bestWeapon);

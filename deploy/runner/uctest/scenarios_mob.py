@@ -14,6 +14,7 @@ a floor, laid the same way every run.
 """
 import json
 import re
+from . import movement_trace
 from . import process as subprocess
 import time
 
@@ -1444,7 +1445,7 @@ class MobEndermenHurt(MobEndermen):
 class MobEndermenShelter(MobEndermenHurt):
     """THE HURT FIGHT WITH BLOCKS IN THE PACK: THE SHELTER TACTIC (2026-09-25).
 
-    The pearl hunt builds a three-block pillar in the open or uses a low roof when
+    The pearl hunt builds a four-block pillar in the open or uses a low roof when
     headroom is limited. The Nether kit carries netherrack, so this gives it 32. Endermen are
     summoned further out and calm, so the bot has to build, provoke and let them come. The
     fight is the pearl hunt itself (`@test huntender` = KillEndermanTask), not a bare kill task. Same gates as
@@ -1561,6 +1562,227 @@ class MobEndermenLowRoof(MobEndermenShelter):
                 ctx.rcon.cmd(f"fill {-r} {STAND_Y + h} {-r} {r} {STAND_Y + h} {r} air replace netherrack",
                              allow_reject=True)
         super().cleanup(ctx)
+
+
+class MobEndermenNeighbour(MobEndermenLowRoof):
+    """Can the hunt finish beside a neutral mob without hitting it?"""
+
+    id = "mob_endermen_neighbour"
+    spawn_positions = ((6.5, 0.5), (10.5, 0.5))
+    neighbour = "@e[type=zombified_piglin,tag=ucNeighbour,limit=1]"
+
+    def health(self, ctx):
+        value = ctx.rcon.cmd(f"data get entity {self.neighbour} Health", allow_reject=True)
+        match = re.search(r"(?:^|\s)(\d+(?:\.\d+)?)f?\s*$", value or "")
+        return float(match.group(1)) if match else None
+
+    def build_cover(self, ctx):
+        super().build_cover(ctx)
+        bot = ctx.bot.name
+        ctx.rcon.cmd(f"item replace entity {bot} weapon.mainhand with stone_sword")
+        ctx.rcon.cmd(f"item replace entity {bot} inventory.17 with stone_axe")
+        for tool, objective in (("stone_sword", "ucSword"), ("stone_axe", "ucAxe")):
+            ctx.rcon.cmd(f"scoreboard objectives add {objective} minecraft.used:minecraft.{tool}",
+                         allow_reject=True)
+            ctx.rcon.cmd(f"scoreboard players set {bot} {objective} 0")
+        # Stand just inside the roof, off the sight line along +X. Normal
+        # enderman AI, normal player cooldown and vanilla sweeping damage.
+        ctx.rcon.cmd(f"kill {self.neighbour}", allow_reject=True)
+        ctx.rcon.cmd(f"summon zombified_piglin 1.8 {STAND_Y} 1.32 "
+                     "{Tags:[\"ucNeighbour\"],NoAI:1b,PersistenceRequired:1b}")
+        ctx.geo["neutral_before"] = self.health(ctx)
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        before, after = ctx.geo.get("neutral_before"), self.health(ctx)
+        sword, axe = (ctx.rcon.score(ctx.bot.name, obj) for obj in ("ucSword", "ucAxe"))
+        yield Criterion("the neutral neighbour stayed unhurt", before == after == 20,
+                        f"neighbourHP={before}->{after} sword={sword} axe={axe}")
+        yield Criterion("used the single-target tool", (axe or 0) > 0,
+                        f"sword={sword} axe={axe}")
+
+    def cleanup(self, ctx):
+        ctx.rcon.cmd(f"kill {self.neighbour}", allow_reject=True)
+        super().cleanup(ctx)
+
+
+class MobEndermenPacked(MobEndermenLowRoof):
+    """After building, switch away from blocks even when the tool is in the pack."""
+
+    id = "mob_endermen_packed"
+
+    def build_cover(self, ctx):
+        super().build_cover(ctx)
+        bot = ctx.bot.name
+        ctx.rcon.cmd(f"clear {bot} minecraft:diamond_sword", allow_reject=True)
+        ctx.rcon.cmd(f"item replace entity {bot} weapon.mainhand with netherrack 32")
+        ctx.rcon.cmd(f"item replace entity {bot} inventory.17 with diamond_sword")
+        ctx.geo["initial_hand"] = ctx.rcon.held_item(bot)
+        check = ctx.rcon.cmd(f"execute if items entity {bot} inventory.17 diamond_sword", allow_reject=True)
+        ctx.geo["packed"] = "passed" in check.lower()
+        ctx.rcon.cmd("scoreboard objectives add ucPackedUse minecraft.used:minecraft.diamond_sword",
+                     allow_reject=True)
+        ctx.rcon.cmd(f"scoreboard players set {bot} ucPackedUse 0")
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        held = ctx.geo.get("initial_hand")
+        yield Criterion("started with a block and the tool outside the hotbar",
+                        "netherrack" in (held or "") and ctx.geo["packed"], f"held={held}")
+        uses = ctx.rcon.score(ctx.bot.name, "ucPackedUse")
+        yield Criterion("server counted use of the packed item", uses is not None and uses > 0,
+                        f"uses={uses}")
+
+
+class MobEndermenPillar(MobEndermenShelter):
+    """Resume the hunt on the narrow three-block column left by a previous task."""
+
+    id = "mob_endermen_pillar"
+
+    def build_cover(self, ctx):
+        ctx.rcon.cmd(f"fill 2 {STAND_Y} 0 2 {STAND_Y + 2} 0 netherrack")
+        ctx.geo["pillar"] = True
+        ctx.rcon.cmd(f"tp {ctx.bot.name} 2.5 {STAND_Y + 3} 0.5 -90 0")
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        targets = _stat(ctx, "pillarTargets")
+        damage = _stat(ctx, "dmgTaken")
+        ledger = _stat(ctx, "dw")
+        yield Criterion("both targets attacked from the column", targets == "2",
+                        f"pillarTargets={targets} finalPosition={ctx.bot.pos()}")
+        yield Criterion("no damage taken", _unhurt_under_cover(damage, ledger),
+                        f"dmgTaken={damage} dw={ledger}")
+
+    def cleanup(self, ctx):
+        if ctx.geo.get("pillar"):
+            ctx.rcon.cmd(f"fill 2 {STAND_Y} 0 2 {STAND_Y + 2} 0 air replace netherrack",
+                         allow_reject=True)
+        super().cleanup(ctx)
+
+
+class _RoofTrace(MobEndermenLowRoof):
+    trace_name = "post-edge"
+
+    def drive_start(self, ctx):
+        # The first firmMixed run left the completed roof at 132 s
+        # on video. A retry in the same suite stayed under cover.
+        movement_trace.start(ctx, self.trace_name)
+        super().drive_start(ctx)
+
+    def drive_tick(self, ctx, t):
+        super().drive_tick(ctx, t)
+        self.observe(ctx)
+
+    @staticmethod
+    def observe(ctx):
+        for row in movement_trace.drain(ctx):
+            if row["event"] != "end-client-tick":
+                continue
+            tasks = row["tasks"]
+            x, y, z = row["pos"]
+            sample = (row["seq"], round(x, 3), round(y, 3), round(z, 3), row["hp"])
+            grounded = row["ground"] and abs(y - STAND_Y) < 0.01
+            # The server correction clears onGround for one client tick.
+            # Test that packet's position, not any later walk to the west.
+            if ("correction" in ctx.geo and row["seq"] > ctx.geo["correction"]
+                    and abs(x + 0.08) < 0.001 and abs(y - STAND_Y) < 0.001 and abs(z - 0.5) < 0.001):
+                ctx.geo.setdefault("at_edge", sample)
+            if "EndermanShelterTask" in tasks:
+                ctx.geo["last_shelter"] = sample
+                if "GetToBlockTask" in tasks:
+                    ctx.geo["last_approach"] = sample
+                # The builder crosses the future centre repeatedly. In
+                # latchPost the first crossing was tick 187, the hold 585.
+                if "PlaceBlockTask" in tasks:
+                    ctx.geo.pop("centres", None)
+                if grounded and tasks[-1] == "EndermanShelterTask":
+                    for cx, cz in ((-1, 0), (0, 1)):
+                        if cx <= x < cx + 1 and cz <= z < cz + 1:
+                            ctx.geo.setdefault("centres", {}).setdefault((cx, cz), sample)
+                    if "at_edge" in ctx.geo and 0 <= x < 1 and 0 <= z < 1:
+                        ctx.geo.setdefault("returned", sample)
+            # Keep the transition on the first frame that actually shows it.
+            # The task chain can be idle by judgement after respawn or pickup.
+            for action in ("KillEntitiesTask", "RunAwayFromHostilesTask"):
+                if action in tasks and "last_shelter" in ctx.geo:
+                    ctx.geo.setdefault("handoffs", {}).setdefault(
+                        action, (ctx.geo.get("last_approach"), ctx.geo["last_shelter"], sample))
+
+    def drive_stop(self, ctx):
+        try:
+            self.observe(ctx)
+        finally:
+            super().drive_stop(ctx)
+
+    def cleanup(self, ctx):
+        try:
+            movement_trace.stop(ctx)
+        finally:
+            super().cleanup(ctx)
+
+
+class MobEndermenReturn(_RoofTrace):
+    """Displace the fighter by half a block during the first engagement."""
+    id = "mob_endermen_return"
+    trace_name = "roof-return"
+
+    def drive_tick(self, ctx, t):
+        super().drive_tick(ctx, t)
+        if ("correction" not in ctx.geo and _stat(ctx, "roofTargets") == "1"
+                and _count(ctx, "enderman") == 2):
+            # A server position correction puts the player just outside
+            # the centre, still under the same solid roof. Leave aim and
+            # health untouched. An immediate chase can take it into the open.
+            ctx.geo["correction"] = ctx.geo["sequence"]
+            ctx.rcon.cmd(f"tp {ctx.bot.name} -0.08 {STAND_Y} 0.5")
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        edge = ctx.geo.get("at_edge")
+        back = ctx.geo.get("returned")
+        yield Criterion("correction reached the client under the roof", edge is not None,
+                        f"issuedAfter={ctx.geo.get('correction')} edge={edge}")
+        yield Criterion("regained the centre without a chase or retreat",
+                        bool(edge and back and back[0] > edge[0] and not ctx.geo.get("handoffs")),
+                        f"returned={back} handoffs={ctx.geo.get('handoffs')}")
+
+
+class MobEndermenPostEdge(_RoofTrace):
+    """One sunken corner makes the starting footprint too small for a roof."""
+
+    id = "mob_endermen_post_edge"
+
+    def build_cover(self, ctx):
+        ctx.rcon.cmd(f"setblock 1 {STAND_Y-2} -1 stone", allow_reject=True)
+        ctx.rcon.cmd(f"setblock 1 {STAND_Y-1} -1 air")
+        ctx.geo["edge"] = True
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        # Both adjacent flat centres are valid. Check the ceiling itself,
+        # since the player may already have moved to collect drops.
+        for cx, cz in ((-1, 0), (0, 1)):
+            cells = [f"if block {x} {STAND_Y+2} {z} netherrack"
+                     for x in range(cx-1, cx+2) for z in range(cz-1, cz+2)]
+            seen = ctx.rcon.cmd("execute " + " ".join(cells), allow_reject=True)
+            if "Test passed" in seen:
+                yield Criterion("built on neighbouring ground", True, f"centre=({cx},{cz})")
+                arrival = ctx.geo.get("centres", {}).get((cx, cz))
+                yield Criterion("observed the shelter task at the roof centre", arrival is not None,
+                                f"first_grounded={arrival} handoffs={ctx.geo.get('handoffs')}")
+                return
+        yield Criterion("built on neighbouring ground", False,
+                        f"no complete adjacent roof, handoffs={ctx.geo.get('handoffs')}")
+
+    def cleanup(self, ctx):
+        try:
+            if ctx.geo.get("edge"):
+                ctx.rcon.cmd(f"setblock 1 {STAND_Y-1} -1 stone", allow_reject=True)
+                ctx.rcon.cmd(f"fill -5 {STAND_Y} -5 5 {STAND_Y+5} 5 air replace netherrack",
+                             allow_reject=True)
+        finally:
+            super().cleanup(ctx)
 
 
 class MobEndermenPost(MobEndermenLowRoof):
@@ -1707,6 +1929,48 @@ class MobEndermenSeparateFloor(MobEndermenShelter):
         ctx.rcon.cmd(f"fill -30 {STAND_Y + 4} -10 30 {STAND_Y + 5} 10 air", allow_reject=True)
         ctx.rcon.cmd(f"fill -4 {STAND_Y - 1} -4 4 {STAND_Y - 1} 4 stone", allow_reject=True)
         ctx.rcon.cmd(f"fill 25 {STAND_Y - 1} -2 28 {STAND_Y - 1} 2 stone", allow_reject=True)
+        super().cleanup(ctx)
+
+
+class MobEndermenForestShelf(MobEndermenSeparateFloor):
+    """Prefer a populated forest on a higher terrace to an empty patch below."""
+
+    id = "mob_endermen_forest_shelf"
+
+    def drive_start(self, ctx):
+        ctx.rcon.cmd("time set midnight")
+        ctx.rcon.cmd("difficulty normal")
+        ctx.rcon.cmd("kill @e[type=enderman]")
+        ctx.rcon.cmd(f"fill -30 {STAND_Y} -10 30 {STAND_Y + 12} 10 air", allow_reject=True)
+        ctx.rcon.cmd(f"fill -28 {STAND_Y - 1} -2 -25 {STAND_Y - 1} 2 warped_nylium")
+        for step in range(7):
+            ctx.rcon.cmd(f"fill {4 + step} {STAND_Y} -5 {4 + step} {STAND_Y + step} 5 netherrack")
+        ctx.rcon.cmd(f"fill 11 {STAND_Y} -5 27 {STAND_Y + 5} 5 netherrack")
+        ctx.rcon.cmd(f"fill 11 {STAND_Y + 6} -5 27 {STAND_Y + 6} 5 warped_nylium")
+        ctx.rcon.cmd(f"summon enderman 23.5 {STAND_Y + 7} 0.5 {{NoAI:1b}}")
+        ctx.geo["spawned"] = _count(ctx, "enderman")
+        ctx.bot.py.call("resetRunCounters")
+        time.sleep(2)
+        ctx.bot.cmd("@test huntender")
+
+    def early_stop(self, ctx):
+        return any(pos and 11 <= pos[0] < 28 and abs(pos[1] - STAND_Y - 7) < 0.5
+                   and -5 <= pos[2] < 6 for pos in (s.get("bot") for s in ctx.samples))
+
+    def judge(self, ctx):
+        yield Criterion("one enderman on the high patch", ctx.geo["spawned"] == 1,
+                        f"spawned={ctx.geo['spawned']}")
+        yield Criterion("reached the occupied shelf", self.early_stop(ctx),
+                        f"position={ctx.bot.pos()}")
+        yield Criterion("skipped the empty patch", not any(s.get("bot") and s["bot"][0] <= -24
+                        for s in ctx.samples), f"samples={len(ctx.samples)}")
+        damage, ledger = _stat(ctx, "dmgTaken"), _stat(ctx, "dw")
+        yield Criterion("no damage on approach", _unhurt_under_cover(damage, ledger),
+                        f"dmgTaken={damage} dw={ledger}")
+
+    def cleanup(self, ctx):
+        ctx.rcon.cmd(f"fill 4 {STAND_Y} -5 27 {STAND_Y + 12} 5 air", allow_reject=True)
+        ctx.rcon.cmd(f"fill -28 {STAND_Y - 1} -2 -25 {STAND_Y - 1} 2 stone", allow_reject=True)
         super().cleanup(ctx)
 
 
@@ -2085,6 +2349,7 @@ class ArrowDodgeLedge(ArrowDodge):
 
 
 SCENARIOS = [MobMelee, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
-             MobEndermenShelter, MobEndermenCanopy, MobEndermenAwning, MobEndermenPost, MobEndermenLowRoof,
-             MobEndermenAlcove, MobEndermenSideView, MobEndermenSeparateFloor, MobEndermenDistantWall,
+             MobEndermenShelter, MobEndermenPillar, MobEndermenPacked, MobEndermenNeighbour, MobEndermenCanopy, MobEndermenAwning, MobEndermenPost, MobEndermenPostEdge, MobEndermenLowRoof,
+             MobEndermenReturn, MobEndermenAlcove, MobEndermenSideView, MobEndermenSeparateFloor, MobEndermenDistantWall,
+             MobEndermenForestShelf,
              MobHungry, NightShelterFlat, MobPigs, NightShelterExit, DrownTunnel, ArrowDodge, ArrowDodgeOff, ArrowDodgeLedge]
