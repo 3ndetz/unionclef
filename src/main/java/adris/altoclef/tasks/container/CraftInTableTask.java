@@ -51,6 +51,22 @@ public class CraftInTableTask extends ResourceTask {
                 || inv.getItemCountInventoryOnly(ItemHelper.LOG) > 0;
     }
 
+    /** Whether the pack covers a table and the requested handles at this site. */
+    public static boolean canCraftWithSticksHere(AltoClef mod, int sticks) {
+        var inv = mod.getItemStorage();
+        int missing = Math.max(0, sticks - inv.getItemCountInventoryOnly(Items.STICK));
+        int wood = 2 * ((missing + 3) / 4);
+        boolean placed = mod.getBlockScanner().anyFound(
+                p -> p.isWithinDistance(mod.getPlayer().getPos(), mod.getPlayer().getBlockInteractionRange())
+                        && WorldHelper.canReach(p), Blocks.CRAFTING_TABLE);
+        if (!placed) {
+            if (!DoCraftInTableTask.hasTableSite(mod)) return false;
+            if (!inv.hasItem(Items.CRAFTING_TABLE)) wood += 4;
+        }
+        return wood <= inv.getItemCountInventoryOnly(ItemHelper.PLANKS)
+                + 4 * inv.getItemCountInventoryOnly(ItemHelper.LOG);
+    }
+
     static boolean isTableMaterial(Item item) {
         return org.apache.commons.lang3.ArrayUtils.contains(ItemHelper.PLANKS, item)
                 || org.apache.commons.lang3.ArrayUtils.contains(ItemHelper.LOG, item);
@@ -502,7 +518,7 @@ class DoCraftInTableTask extends DoStuffInContainerTask {
 
     // BuilderProcess.java:492-515 checks support and entity overlap before
     // choosing to place. Do not commit to a new station on a narrow bridge.
-    private static boolean hasTableSite(AltoClef mod) {
+    static boolean hasTableSite(AltoClef mod) {
         if (!mod.getPlayer().isOnGround()) return false;
         BlockPos feet = mod.getPlayer().getBlockPos();
         for (var side : net.minecraft.util.math.Direction.Type.HORIZONTAL) {

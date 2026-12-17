@@ -110,6 +110,7 @@ public class BeatMinecraftTask extends Task {
     private final List<PriorityTask> gatherResources = new LinkedList<>();
     /** Food fetched from inside the Nether (see the NETHER branch). */
     private Task netherFoodTask;
+    private Task tunnelPicks;
     /** Gold helmet fetched before the nether trip, on a budget; see "Getting a gold helmet". */
     private static final int GOLD_BUDGET_S = 360;
     private Task goldHelmetTask;
@@ -1368,6 +1369,33 @@ public class BeatMinecraftTask extends Task {
      */
     private static boolean canCheaplyMakeCraftingTable(AltoClef mod) {
         return adris.altoclef.tasks.container.CraftInTableTask.hasTableMaterials(mod);
+    }
+
+    // Baritone ToolSet.java:147-152 reserves the last uses of a tool.
+    // Exploration digs through the navigator, bypassing MineAndCollectTask's
+    // preparation. In stepA one batch of handles made one pick. The next
+    // table then required a long barehanded tunnel despite two spare sticks.
+    // Make both picks together only when all ingredients are here already.
+    private Task tunnelPicks(AltoClef mod) {
+        if (tunnelPicks != null && isTaskRunning(mod, tunnelPicks)) return tunnelPicks;
+        tunnelPicks = null;
+        var inv = mod.getItemStorage();
+        if (inv.hasItem(Items.DIAMOND_PICKAXE, Items.NETHERITE_PICKAXE, Items.IRON_PICKAXE)
+                || inv.getItemCountInventoryOnly(Items.COBBLESTONE) < 6
+                || !mod.getPlayer().isOnGround() || mod.getPlayer().isUsingItem()
+                || mod.getPlayer().currentScreenHandler != mod.getPlayer().playerScreenHandler
+                || !StorageHelper.getItemStackInCursorSlot().isEmpty()
+                || mod.getControllerExtras().isBreakingBlock() || !Nav.isSafeToCancel()) return null;
+        int held = 0;
+        for (ItemStack stack : inv.getItemStacksPlayerInventory(true)) {
+            if (!stack.isOf(Items.STONE_PICKAXE)) continue;
+            if (++held > 1 || !StorageHelper.shouldSaveStack(mod, Blocks.NETHERRACK, stack)) return null;
+        }
+        if (!CraftInTableTask.canCraftWithSticksHere(mod, 4)
+                || (!inv.hasEmptyInventorySlot() && StorageHelper.getGarbageSlot(mod).isEmpty())) return null;
+        Debug.logMessage("Preparing two tunnel picks with " + held + " worn pick(s)");
+        tunnelPicks = TaskCatalogue.getItemTask(Items.STONE_PICKAXE, held + 2);
+        return tunnelPicks;
     }
 
     /** G78: a cell the sky does not reach -- a cave, by the only test that survives a valley at
@@ -2690,6 +2718,15 @@ public class BeatMinecraftTask extends Task {
                     return netherFoodTask;
                 }
 
+
+                if (!needsEnderPearls && !gotToFortress && !hasRods
+                        && !mod.getBlockScanner().anyFound(Blocks.NETHER_BRICKS)) {
+                    Task batch = tunnelPicks(mod);
+                    if (batch != null) {
+                        setDebugState("Packing a spare pick for the fortress search");
+                        return batch;
+                    }
+                }
 
                 // make new pickaxe if old one breaks
                 ItemStorageTracker itemStorage = mod.getItemStorage();

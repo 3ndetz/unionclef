@@ -1,5 +1,24 @@
 # Progress
 
+## 2026-12-17 - Budget both picks before leaving a Nether workbench
+
+- Investigate. From dec15-pick-nine the last stone pick had nine uses.
+  stepNine made four sticks, spent two and left a table behind. At
+  cp1217-1206-t198 the player had broken both tools and held two sticks
+  and one plank. There was a 188 s gap in the fortress search.
+- Plan. Before an exploration leg, budget a reachable table or a dry
+  placement site, all the handles and the stone for both picks. Leave
+  better tools and an existing reserve alone.
+- Implement. BeatMinecraftTask requests one batch when a lone stone
+  pick is worn or missing. All three raw branches restored the same
+  238 explored chunks. batchNine and stowNine each made two picks at
+  the first table. The first run later ran out and stalled at a shaft.
+  With the cursor changes under test, stowNine finished six minutes
+  with two picks, 14 pearls and 337 chunks. From dec15-step-stepA,
+  reserveB at cp1217-1429-t553 had made four picks and broken two.
+  Three remained, with 14 pearls and no rods. Issue #38 still
+  needs coverage when the pack runs low on wood.
+
 ## 2026-12-17 - Pick up the table on contact in a full tunnel
 
 - Investigate. On stepNine the route broke a crafting table after the
