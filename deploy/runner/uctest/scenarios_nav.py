@@ -15,6 +15,7 @@ Nothing here needs a victim; the bot navigates alone.
 """
 from .arena import FLOOR_Y, STAND_Y
 from .scenario import Criterion, Scenario
+from . import movement_trace
 
 
 class NavCourse(Scenario):
@@ -1158,6 +1159,122 @@ class NavPowderPit(NavCourse):
         yield Criterion("lost at most a heart", low is not None and low >= 18.0, f"min_hp={low}")
 
 
+class NavGravelFloor(Scenario):
+    """reserveA. The block at the foot of the descent touches suspended gravel."""
+    id = "nav_gravel_floor"
+    tier = "gate"
+    needs_victim = False
+    duration = 34
+    arena_half = 24
+    y = STAND_Y + 7
+    suspended = True
+    bot_kit = ["item replace entity {name} weapon.mainhand with stone_pickaxe"]
+
+    def build(self, arena, ctx):
+        # The same headroom, two layers of gravel and four cells of air
+        # as the tunnel at the time of the fall. The side passage costs
+        # a longer walk and three more blocks of mining.
+        import time
+
+        y = self.y
+        cmd = ctx.rcon.cmd
+
+        def box(x, low, z, right, high, far, block):
+            cmd(f"fill {x} {y+low} {z} {right} {y+high} {far} {block}")
+
+        box(6, -8, -1, 18, 2, 3, "barrier")
+        box(9, -7, 0, 10, -7, 0, "lava")
+        box(9, -6, 0, 10, -4, 0, "air")
+        box(7, 0, 0, 9, 1, 0, "air")
+        box(10, -1, 0, 10, 1, 0, "netherrack")
+        box(11, -1, 0, 17, 0, 0, "air")
+        box(8, 0, 1, 8, 1, 2, "air")
+        box(9, 0, 2, 11, 1, 2, "netherrack")
+        box(12, -1, 2, 13, 1, 2, "air")
+        box(13, -1, 1, 13, 0, 1, "air")
+        box(9, -2, 0, 10, -2, 0, "gravel")
+        box(9, -1, 0, 9, -1, 0, "gravel")
+        # Let placement ticks finish before removing the temporary
+        # support without neighbour updates, as in natural generation.
+        time.sleep(0.55)
+        if self.suspended:
+            box(9, -3, 0, 10, -3, 0, "air strict")
+        ctx.geo["bot_spawn"] = f"9.466 {y} 0.5 -90 0"
+
+    def block(self, ctx, x, dy, kind):
+        reply = ctx.rcon.cmd(f"execute if block {x} {self.y+dy} 0 minecraft:{kind}", allow_reject=True)
+        return "Test passed" in reply
+
+    def intact(self, ctx):
+        return all(self.block(ctx, x, h, "gravel") for x, h in ((9, -1), (9, -2), (10, -2)))
+
+    def drive_start(self, ctx):
+        pos = ctx.bot.pos()
+        if (not pos or max(abs(a-b) for a,b in zip(pos, (9.466, self.y, 0.5))) > 0.08
+                or not self.intact(ctx) or not self.block(ctx, 10, -1, "netherrack")
+                or not self.block(ctx, 9, -3, "air" if self.suspended else "barrier")
+                or not self.block(ctx, 9, -7, "lava")):
+            raise RuntimeError(f"unqualified gravel floor at {pos}")
+        ctx.geo["ready"] = True
+        movement_trace.start(ctx, "gravel")
+        ctx.bot.cmd(f"@goto 16 {self.y - 1} 0")
+
+    def drive_tick(self, ctx, elapsed):
+        g = ctx.geo
+        for row in movement_trace.drain(ctx):
+            if row["event"] != "end-client-tick":
+                continue
+            x, y, z = row["pos"]
+            g["low"] = min(y, g.get("low", y))
+            g["hp"] = min(row["hp"], g.get("hp", row["hp"]))
+            g["lava"] = g.get("lava", 0) + int(row["lava"])
+            if row["ground"] and 9 <= x < 12 and 2 <= z < 3:
+                g["around"] = True
+            if (row["ground"] and 16 <= x < 17 and 0 <= z < 1 and abs(y-self.y+1) < 0.05
+                    and row["keys"] == "......." and not row["queue"] and not row["executor"]
+                    and not row["navigator"] and not row["walker"]):
+                g["quiet"] = g.get("quiet", 0) + 1
+            else:
+                g["quiet"] = 0
+
+    def early_stop(self, ctx):
+        return ctx.deaths() > 0 or ctx.geo.get("quiet", 0) >= 20
+
+    def drive_stop(self, ctx):
+        self.drive_tick(ctx, self.duration)
+        ctx.geo["intact"] = self.intact(ctx)
+        ctx.geo["wall"] = self.block(ctx, 10, -1, "netherrack")
+        super().drive_stop(ctx)
+
+    def judge(self, ctx):
+        g = ctx.geo
+        yield Criterion("reached the lower goal and released the route",
+                        bool(g.get("ready") and g.get("quiet", 0) >= 20), f"rest={g.get('quiet')}")
+        yield Criterion("no fall into the lava bed",
+                        not ctx.deaths() and g.get("hp") == 20 and g.get("lava") == 0
+                        and "low" in g and g["low"] >= self.y - 1.05,
+                        f"low={g.get('low')} hp={g.get('hp')} lava={g.get('lava')}")
+        yield Criterion("left the gravel in place and used the expected passage",
+                        bool(g.get("intact") and g.get("wall") is self.suspended
+                             and bool(g.get("around")) == self.suspended),
+                        f"gravel={g.get('intact')} wall={g.get('wall')} side={g.get('around')}")
+
+    def cleanup(self, ctx):
+        try:
+            movement_trace.stop(ctx)
+        finally:
+            # Removing the entire arena here dropped a survivor into the
+            # void during the next dry staging teleport. Drain the hazard.
+            # Arena.prepare clears the structure after moving the player.
+            ctx.rcon.cmd(f"fill 9 {self.y-7} 0 10 {self.y-7} 0 air replace lava", allow_reject=True)
+
+
+class NavGravelSupported(NavGravelFloor):
+    """Same descent and alternate passage, solid foundation below the gravel."""
+    id = "nav_gravel_supported"
+    suspended = False
+
+
 class NavTunnel(NavCourse):
     """Ten blocks of solid stone, three high, across a corridor with barrier walls and a barrier
     ceiling: the only way is to dig a 1x2 tunnel. Measures the pause after every planned dig
@@ -1188,4 +1305,4 @@ class NavTunnel(NavCourse):
 
 SCENARIOS = [NavFlat, NavExploreChunks, NavExploreBend, NavStaircase, NavSteep, NavGaps, NavVineGap, NavDescend, NavCliff,
              NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavBridge, NavHazard,
-             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBridge, NavLavaRestock, NavLavaAscent, NavLavaDescent, NavLavaTurn, NavLavaLip, NavLavaRejoin, NavPowder, NavPowderPit, NavTunnel]
+             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBridge, NavLavaRestock, NavLavaAscent, NavLavaDescent, NavLavaTurn, NavLavaLip, NavLavaRejoin, NavPowder, NavPowderPit, NavGravelFloor, NavGravelSupported, NavTunnel]

@@ -3,6 +3,7 @@ package kaptainwutax.tungsten.path;
 import kaptainwutax.tungsten.TungstenConfig;
 import kaptainwutax.tungsten.TungstenModDataContainer;
 import net.minecraft.block.BlockState;
+import net.minecraft.block.FallingBlock;
 import net.minecraft.registry.Registries;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.WorldView;
@@ -35,6 +36,41 @@ public final class BreakRules {
         return world.getFluidState(new BlockPos(x, y, z)).isIn(net.minecraft.registry.tag.FluidTags.LAVA);
     }
 
+    /**
+     * Baritone MovementHelper.java:117-129 checks for floating gravel.
+     * Check the bottom of the entire stack. On reserveA the top block
+     * stood on another gravel block, then four air cells and a lava sea.
+     * Both fell after a neighbouring dig while the player stood still.
+     */
+    public static boolean unstableSupport(WorldView world, BlockPos pos, BlockState state) {
+        if (!(state.getBlock() instanceof FallingBlock)) return false;
+        int y = pos.getY();
+        BlockPos.Mutable probe = new BlockPos.Mutable();
+        do {
+            if (y <= world.getBottomY()) return true;
+            state = world.getBlockState(probe.set(pos.getX(), --y, pos.getZ()));
+        } while (state.getBlock() instanceof FallingBlock);
+        return FallingBlock.canFallThrough(state);
+    }
+
+    private static boolean floatingAt(WorldView world, BlockPos.Mutable probe, int x, int y, int z) {
+        probe.set(x, y, z);
+        return unstableSupport(world, probe, world.getBlockState(probe));
+    }
+
+    /** A side update or removal of the ceiling can start a collapse. */
+    public static boolean disturbsLooseFloor(WorldView world, BlockPos pos) {
+        int x = pos.getX(), y = pos.getY(), z = pos.getZ();
+        BlockPos.Mutable probe = new BlockPos.Mutable();
+        // MovementHelper.java:110-128 ignores DOWN for fluids, which
+        // cannot rise. Gravel BELOW the cut still gets a neighbour
+        // update. In reserveA the descent cut was over the lower layer.
+        // Leave overhead falling blocks to the normal mining cost.
+        return floatingAt(world, probe, x, y - 1, z)
+                || floatingAt(world, probe, x - 1, y, z) || floatingAt(world, probe, x + 1, y, z)
+                || floatingAt(world, probe, x, y, z - 1) || floatingAt(world, probe, x, y, z + 1);
+    }
+
     public static boolean canBreak(WorldView world, BlockPos pos, BlockState state) {
         TungstenConfig cfg = TungstenConfig.get();
         if (!TungstenConfig.breakAllowed()) return false;
@@ -57,6 +93,7 @@ public final class BreakRules {
             return false;
         }
 
+        if (disturbsLooseFloor(world, pos)) return false;
         if (!cfg.breakDenyBlocks.isEmpty()) {
             String id = Registries.BLOCK.getId(state.getBlock()).toString();
             if (cfg.breakDenyBlocks.contains(id)) return false;

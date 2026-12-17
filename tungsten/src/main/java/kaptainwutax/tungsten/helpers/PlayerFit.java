@@ -54,8 +54,8 @@ public final class PlayerFit {
      * VoxelShape operation. Only genuinely partial blocks (slabs, stairs, fences,
      * trapdoors, carpets, snow) fall through to the precise path.
      * 0 = empty, 1 = full cube, 2 = partial (must be measured),
-     * 3 = no collision yet blocks the body and is no floor (powder snow; baritone
-     *     canWalkThroughBlockState NO and canWalkOn false).
+     * 3 = blocks a route through the cell but cannot support a planned step
+     *     (powder snow or unsupported gravity blocks).
      */
     // ── PER-SEARCH MEMO ────────────────────────────────────────────────────────────
     // EVERY world read the block-space search makes funnels through classify(), and there
@@ -135,6 +135,9 @@ public final class PlayerFit {
         // to the body (routes break it -- RouteHazards.blocksBody -- or go round), but NOT a floor:
         // standing on it sinks you into it, so supportTop must not see a full cube here.
         if (state.getBlock() == net.minecraft.block.Blocks.POWDER_SNOW) return 3;
+        // A dig can schedule the floor to fall after the approach has
+        // been planned. Keep the obstruction, refuse its top as a floor.
+        if (kaptainwutax.tungsten.path.BreakRules.unstableSupport(world, pos, state)) return 3;
         VoxelShape shape = state.getCollisionShape(world, pos);
         if (shape.isEmpty()) return 0;
         if (shape == net.minecraft.util.shape.VoxelShapes.fullCube()) return 1;
@@ -168,7 +171,7 @@ public final class PlayerFit {
                     p.set(bx, by, bz);
                     int kind = classify(world, p);
                     if (kind == 0) continue;             // air: cheap, exact
-                    if (kind == 1 || kind == 3) return false; // full cube / powder snow in the body
+                    if (kind == 1 || kind == 3) return false; // full cube or unsafe floor in the body
                     // partial block: measure it properly
                     if (VoxelShapes.matchesAnywhere(shapeAt(world, p), boxShape,
                             BooleanBiFunction.AND)) {
@@ -230,7 +233,7 @@ public final class PlayerFit {
         // when the body drops into it. Never treat air or a removed portal as a stand.
         if (under == 0 && kaptainwutax.tungsten.task.FastNavigator.permitsEndPortal(world, below)
                 && world.getBlockState(below).isOf(net.minecraft.block.Blocks.END_PORTAL)) return cell.getY();
-        if (under == 0 || under == 3) return Double.NaN;   // air, or powder snow: nothing holds you
+        if (under == 0 || under == 3) return Double.NaN;   // air or unstable support
         if (under == 1) return below.getY() + 1.0;          // full cube: exact, no shape math
         return below.getY() + world.getBlockState(below).getCollisionShape(world, below)
                 .getMax(Direction.Axis.Y);

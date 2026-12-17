@@ -297,7 +297,8 @@ public interface WorldHelper {
         // mining cannot open a lava pool onto the bot either. See BreakRules.holdsLavaBack.
         boolean okAvoid = !altoClef.getExtraBaritoneSettings().shouldAvoidBreaking(pos)
                 && !altoClef.shouldAvoidBreaking(altoClef.getWorld().getBlockState(pos).getBlock())
-                && !kaptainwutax.tungsten.path.BreakRules.holdsLavaBack(altoClef.getWorld(), pos);
+                && !kaptainwutax.tungsten.path.BreakRules.holdsLavaBack(altoClef.getWorld(), pos)
+                && !kaptainwutax.tungsten.path.BreakRules.disturbsLooseFloor(altoClef.getWorld(), pos);
         boolean okPlausible = okHardness && okAvoid && plausibleToBreak(altoClef.getWorld(), pos);
         boolean okReach = okPlausible && canReach(pos);
         if (!okHardness) {

@@ -166,6 +166,7 @@ public final class RouteHazards {
             // Walking ONTO powder snow sinks the body into it (no collision): a free-form driver
             // stepping onto a snow field is exactly how the 0.95.41 playthrough froze to death.
             if (st.getBlock() == net.minecraft.block.Blocks.POWDER_SNOW) return true;
+            if (BreakRules.unstableSupport(w, s, st)) return true;
             // The server transfers a player on contact, before reaching
             // the lava beneath an active portal. Other portals failed hazardAt.
             if (st.isOf(net.minecraft.block.Blocks.END_PORTAL)) return false;

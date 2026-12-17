@@ -214,8 +214,8 @@ public final class MovementHelperB {
                 // therefore if directlyAbove is true, we will actually ignore if this is falling
                 && block instanceof FallingBlock // obviously, this check is only valid for falling blocks
                 && AVOID_UPDATING_FALLING_BLOCKS // and if the setting is enabled
-                && FallingBlock.canFallThrough(get(world, x, y - 1, z))) { // and if it would fall (i.e. it's unsupported)
-            return true; // dont break a block that is adjacent to unsupported gravel because it can cause really weird stuff
+                && BreakRules.unstableSupport(world, new BlockPos(x, y, z), state)) {
+            return true;
         }
         // only pure liquids for now
         // waterlogged blocks can have closed bottom sides and such
@@ -482,6 +482,8 @@ public final class MovementHelperB {
         if (state.isOf(Blocks.END_PORTAL)) {
             return kaptainwutax.tungsten.task.FastNavigator.permitsEndPortal(world, new BlockPos(x, y, z));
         }
+        if (state.getBlock() instanceof FallingBlock
+                && BreakRules.unstableSupport(world, new BlockPos(x, y, z), state)) return false;
         Ternary canWalkOn = canWalkOnBlockState(state);
         if (canWalkOn == Ternary.YES) {
             return true;

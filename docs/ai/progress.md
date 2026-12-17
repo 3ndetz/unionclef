@@ -1,5 +1,32 @@
 # Progress
 
+## 2026-12-17 - Reject cuts above unsupported gravel
+
+- Investigate. reserveA stopped at X392 Y38 Z132 as the cut at
+  X393 opened a step down. The next neighbour update dislodged two
+  gravel layers above four air cells and lava. No movement key was
+  down at the start of the fall. The player died and lost 14 pearls.
+- Plan. Check support through all gravity blocks at the sides of
+  and below a cut. Price neither loose support nor a route depending
+  on it as solid ground. Keep a safe descent over supported gravel.
+- Implement. BreakRules shares the column check with PlayerFit, the
+  ported movements, the route and combat checks, and WorldHelper.
+  Both courses start on gravel above lava. Only the support below the
+  stack differs. On reserveGravel both unsupported trials fell seven
+  blocks, touched lava and ended at 2 HP. Both supported trials passed.
+  Two invalid staging attempts were repeated. Teardown now drains the
+  hazard and leaves the floor until the next dry staging teleport.
+  On gravelPair the unsupported trials both dug six blocks on the side
+  passage with the shortcut and gravel intact. The supported trials
+  both made the direct three-block cut. All four reached the goal at
+  20 HP and spent zero ticks in lava, then released the route for 24
+  to 40 consecutive ticks. Checked frames at 41.5 to 47.5 s in
+  reserveGravel-play and 38 to 49 s and 126 to 130 s in gravelPair-play.
+  This isolates the failure mechanism. The raw reserveB branch went
+  elsewhere on the control build. On gravelAudit, nav_break, nav_tunnel,
+  nav_descend, nav_lava_lip and nav_powder_pit passed on the first try
+  at 25.3 to 29.7 fps.
+
 ## 2026-12-17 - Count the final rung on arrival
 
 - Investigate. The shaft route spent one block, but PillarTask reported

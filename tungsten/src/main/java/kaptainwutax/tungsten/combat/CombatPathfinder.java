@@ -568,7 +568,10 @@ public class CombatPathfinder {
         Block block = state.getBlock();
         if (block == Blocks.LAVA && kaptainwutax.tungsten.path.RouteHazards.swimmableLava(
                 world, pos.getX(), pos.getY(), pos.getZ(), new BlockPos.Mutable())) return false;
+        // MovementHelper.java:117-129 avoids updates beside unsupported
+        // gravel. A live bypass also needs a floor that survives one.
         return block == Blocks.LAVA
+                || kaptainwutax.tungsten.path.BreakRules.unstableSupport(world, pos, state)
                 || block instanceof FireBlock
                 || block == Blocks.MAGMA_BLOCK
                 || block instanceof CampfireBlock
