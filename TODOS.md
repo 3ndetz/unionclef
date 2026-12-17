@@ -648,6 +648,16 @@ collision with their own natural next step is more likely here than almost anywh
 codebase right now. Left as a precise pointer: if the new logging catches another NPE from either
 of these two sites, this note already has the fix's shape.
 
+- [x] [#37](https://github.com/3ndetz/unionclef/issues/37#issuecomment-7797417361)
+  (2026-12-17). Deferred optional disposal in confined mines in d4905983.
+  Two controls dropped sand 10 and 8 times. All six subsequent chamber
+  runs mined four or five coal ore with zero sand drops, sand pickups
+  or wooden pick drops. Verified the answer and closed state.
+- [ ] [#38](https://github.com/3ndetz/unionclef/issues/38). Plan supplies
+  for sustained mining. A worn pick can now be replaced near a table.
+  In a long Nether tunnel three stone picks wore out and two unused
+  sticks were left behind at the second table.
+
 - [x] [#36](https://github.com/3ndetz/unionclef/issues/36#issuecomment-7779670665)
   (2026-12-16). Checked all 141 published releases. No assets target
   Minecraft 26.2 or 26.3. Identified the Minecraft and mod versions in
