@@ -85,10 +85,18 @@ class PositionSamples:
 
 
 class ObjectiveSnapshots:
-    """Track inventory peaks within one observation, separately from the ladder."""
+    """Track inventory peaks and live End crossings independently of the ladder."""
 
-    def __init__(self, initial):
+    def __init__(self, initial, dimension=None):
         self.peak = self._counts(initial)
+        self.dimension = self._dimension(dimension)
+        self.saved_crossings = set()
+
+    @staticmethod
+    def _dimension(value):
+        return {"overworld": "overworld", "end": "end", "the_end": "end",
+                "nether": "nether", "the_nether": "nether"}.get(
+                    str(value).strip().lower().removeprefix("minecraft:"))
 
     @staticmethod
     def _counts(inv):
@@ -97,22 +105,32 @@ class ObjectiveSnapshots:
             return None
         return dict(items)
 
-    def capture(self, inv, *, alive, rung_saved, save):
+    def capture(self, inv, *, alive, rung_saved, save, dimension=None):
         """One snapshot per poll. A failed save can be retried on the next reading."""
+        if not alive:
+            return False
         current = self._counts(inv)
-        if current is None or not alive:
-            return False
-        if self.peak is None:
+        if self.peak is None and current is not None:
             self.peak = current
+        gains = {key: n for key, n in (current or {}).items() if n > self.peak.get(key, 0)}
+        changes = [f"{key}={n}" for key, n in sorted(gains.items())]
+        here = self._dimension(dimension)
+        crossing = (self.dimension, here)
+        if crossing in (("overworld", "end"), ("end", "overworld")) and crossing not in self.saved_crossings:
+            # Crossing is an observation. Neither a dragon kill nor credits
+            # can be inferred from the dimension alone.
+            changes.append(" -> ".join(crossing))
+        else:
+            crossing = None
+        if changes and not rung_saved and not save("observed " + ", ".join(changes)):
             return False
-        gains = {key: n for key, n in current.items() if n > self.peak.get(key, 0)}
-        if not gains:
-            return False
-        note = "observed " + ", ".join(f"{key}={n}" for key, n in sorted(gains.items()))
-        if not rung_saved and not save(note):
-            return False
-        self.peak.update(gains)
-        return not rung_saved
+        if gains:
+            self.peak.update(gains)
+        if crossing:
+            self.saved_crossings.add(crossing)
+        if here:
+            self.dimension = here
+        return bool(changes) and not rung_saved
 
 
 def save_in_series(series, keep, name, note, *, save, drop):

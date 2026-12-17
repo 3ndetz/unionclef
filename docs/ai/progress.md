@@ -1,5 +1,17 @@
 # Progress
 
+## 2026-12-17 - Save the observed End transitions
+
+- Investigate. Item peaks alone miss a crossing with the same inventory.
+  That leaves no close checkpoint for testing the first step off the platform.
+- Plan. With --checkpoint-objectives, combine the first observed crossing
+  in each direction and item gains in one snapshot. Keep the existing life
+  checks, retry a failed write and count a simultaneous rung save once.
+- Implement. Added both directions and tests for a resumed player, missing
+  readings, simultaneous gains, deduplication and failed writes. Runner suite
+  ran 173 tests with one skip. A change of dimension earns no credit for
+  killing the dragon. Actual End crossings in survival remain to be tested.
+
 ## 2026-12-17 - Spawn on the requested side of zero
 
 - Investigate. At 15 s in cornerLip-play the player was already burning,

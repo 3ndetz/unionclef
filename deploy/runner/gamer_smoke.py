@@ -1289,7 +1289,6 @@ def _run():
     offline_run=0; offline_max=0
     fps_samples = []
     _cp_last = time.time(); _cp_prefix = time.strftime("cp%m%d-%H%M"); _cp_series = []
-    _objectives_seen = ObjectiveSnapshots(inv0)
 
     def _save_series(note):
         name = f"{_cp_prefix}-t{int(time.time() - t0)}"
@@ -1334,6 +1333,7 @@ def _run():
     # rung-ender lost its first snapshot and overwrote nether-fresh mid-tunnel.
     entry = NetherEntry.from_checkpoint(_cp_meta if FROM_CP else None)
     entry.observe(_initial_dimension)
+    _objectives_seen = ObjectiveSnapshots(inv0, _initial_dimension)
     if entry.seen_nether:
         print("  run starts in the nether -- preserving the entry checkpoint")
     while time.time()-t0 < MINUTES*60:
@@ -1463,6 +1463,7 @@ def _run():
             if CP_OBJECTIVES and _objectives_seen.capture(
                     inv, alive=_life_observed and not _lava_died[0] and bool(pos)
                     and isinstance(hp, (int, float)) and hp > 0,
+                    dimension=(gs.get("self") or {}).get("dimension"),
                     rung_saved=bool(_rung_saved), save=_save_series):
                 _cp_last = time.time()
             if ht.get("busy"): busy_cnt+=1

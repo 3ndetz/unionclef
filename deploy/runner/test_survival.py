@@ -63,6 +63,31 @@ class ObjectiveSnapshotTests(unittest.TestCase):
             self.assertFalse(peaks.capture({"objectives": {"elytra": 1}}, alive=True,
                                            rung_saved=rung_saved, save=self.fail))
 
+    def test_end_crossings_merge_item_gains_once_and_retry_failed_writes(self):
+        inv = {"objectives": {}}
+        peaks = ObjectiveSnapshots(inv, "OVERWORLD")
+        result = []
+        def observe(dimension, save=lambda note: result.append(note) or True, alive=True):
+            return peaks.capture(inv, dimension=dimension, alive=alive, rung_saved=False, save=save)
+        self.assertFalse(observe("end", alive=False))
+        self.assertFalse(observe("minecraft:the_end", save=lambda _: False))
+        self.assertTrue(observe("END"))
+        self.assertFalse(observe(None))
+        self.assertFalse(observe("end"))
+        inv["objectives"]["elytra"] = 1
+        self.assertTrue(observe("minecraft:overworld"))
+        self.assertFalse(observe("the_end"))
+        self.assertFalse(observe("overworld"))
+        self.assertEqual(result, ["observed overworld -> end", "observed elytra=1, end -> overworld"])
+
+    def test_no_end_entry_for_resumed_unobserved_or_unrelated_world(self):
+        inv = {"objectives": {}}
+        for start in ("minecraft:the_end", "NETHER", "custom:end", None):
+            peaks = ObjectiveSnapshots(inv, start)
+            self.assertFalse(peaks.capture(inv, dimension="END", alive=True, rung_saved=False, save=self.fail))
+            self.assertFalse(peaks.capture(inv, dimension="OVERWORLD", alive=True, rung_saved=True, save=self.fail))
+            self.assertFalse(peaks.capture(inv, dimension="OVERWORLD", alive=True, rung_saved=False, save=self.fail))
+
     def test_only_successful_saves_rotate(self):
         series, dropped = ["cp-1", "cp-2"], []
         for result in ({}, {"world_bytes": 64}):
