@@ -16,7 +16,8 @@ from uctest import process as subprocess
 from uctest.recording import finish_recording
 from uctest.survival import (GATEWAY_SOURCE, INVENTORY_SOURCE, NetherEntry, DeathCounters,
                              watchdog_crashed, save_nether_entry, rejoined_during_run, objective_delta,
-                             ObjectiveSnapshots, PositionSamples, save_in_series)
+                             ObjectiveSnapshots, PositionSamples, save_in_series,
+                             ladder_advances, ladder_credit)
 import checkpoint as _cp
 print = functools.partial(print, flush=True)
 SPAWN_FILE=pathlib.Path(__file__).with_name("gamer_spawn.txt")
@@ -1385,19 +1386,19 @@ def _run():
                 if rung in reached or rung in preexisting: continue
                 if any(any(nd in i for nd in needles) for i in inv.get("ids") or []):
                     reached[rung] = round(time.time()-t0, 1)
-                    last_rung_at = time.time()
                     print(f"  RUNG '{rung}' at {reached[rung]}s")
                     _new_rungs.append(rung)
             _order = [r for r, _ in LADDER]
-            _behind = [r for r in _new_rungs
-                       if any(_order.index(p) > _order.index(r) for p in preexisting)]
-            if _behind and not _lava_died[0]:
-                # A rung BEHIND where the run started is not a stage entry either: a bot resumed in
-                # the nether with a diamond pickaxe that crafts its first table is not "has just
-                # reached crafting". Measured 2026-09-25: nether-nofood wrote rung-crafting,
-                # rung-furnace and rung-food from the Overworld at 7 hp with a full nether kit.
-                print(f"  rung checkpoint skipped: behind the starting rungs ({', '.join(_behind)})")
-                _new_rungs = [r for r in _new_rungs if r not in _behind]
+            # firmA: crafting a replacement table at 442 s was correctly
+            # excluded from saves but still counted as progress after a
+            # 452.7 s stall. Use the same filter for saves, stalls and verdict.
+            advances = ladder_advances(_order, preexisting, _new_rungs)
+            _behind = [r for r in _new_rungs if r not in advances]
+            if _behind:
+                print(f"  behind the starting rungs ({', '.join(_behind)})")
+            _new_rungs = advances
+            if _new_rungs:
+                last_rung_at = time.time()
             if _new_rungs and _lava_died[0]:
                 # A rung climbed again after a death is a respawn with an empty inventory, not an
                 # entry point for the stage. Measured 2026-09-25: a nether death at 39 min re-climbed
@@ -1676,8 +1677,10 @@ def _run():
     # and it is the same family as the false greens already removed: a bar that cannot answer the
     # question it is asked. Reaching anything DEEPER than the required rung is passing it.
     order = [name for name, _ in LADDER]
-    deepest = max((order.index(r) for r in reached), default=-1)
-    satisfied = want in reached or (want in order and deepest >= order.index(want))
+    credit = ladder_credit(order, preexisting, reached, want)
+    satisfied = credit is not None
+    if reached and not want and not satisfied:
+        print("  no new stage beyond the starting kit")
     # A respawn can climb the early rungs again after losing the original pack.
     # Published056 native pair6 did exactly that after a Drowned trident death,
     # reporting PASS on crafting/wood tools while the outer safety gate failed.
@@ -1685,14 +1688,14 @@ def _run():
     # progress after a survival failure cannot satisfy this run's verdict.
     died = bool(deaths) or _lava_died[0]
     left_game = offline_max >= 3
-    ok = not died and not left_game and responsive>=3 and busy_cnt>=2 and (satisfied if want else bool(reached))
+    ok = not died and not left_game and responsive>=3 and busy_cnt>=2 and satisfied
     if left_game:
         print(f"  client left the game: {offline_max} consecutive offline polls; the run cannot PASS")
     if died:
         print("  survival failed: the run died; ladder progress cannot count as PASS")
     if want:
         how = ("reached" if want in reached else
-               ("passed (got as far as '%s')" % order[deepest]) if satisfied else "NOT reached")
+               ("passed (got as far as '%s')" % credit) if satisfied else "NOT reached")
         print(f"  required rung '{want}':", how)
     # A STARVED CLIENT DID NOT MEASURE THE BOT.
     # Same convention as run_suite: the run is INVALID, never PASS -- it has to be run again rather

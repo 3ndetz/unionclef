@@ -1,5 +1,19 @@
 # Progress
 
+## 2026-12-17 - Score a resumed survival run against its starting kit
+
+- Investigate. firmA skipped the checkpoint for a replacement table
+  at 442 s but still reported PASS. The player then stood still for
+  452.7 s with the GUI open.
+- Plan. Use the same filter for default credit, checkpoint creation and
+  the time of the last advance. A requested lower rung can be tested
+  explicitly. A pearl and a blaze rod are independent ingredients.
+- Implement. In latchA from dec15-tunnel-pick the table at 257.2 s
+  earned no new rung. The run failed at 26 FPS despite 39 responsive
+  position samples and no deaths. Two pickaxes were crafted, three
+  broke, and the final save still had 14 pearls and no rods. Unit
+  tests cover explicit crafts, consumed wood and both ingredient orders.
+
 ## 2026-12-17 - Stage a build for one isolated tester
 
 - Investigate. The capped single-client stand uses a separate read-only

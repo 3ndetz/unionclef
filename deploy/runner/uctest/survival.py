@@ -174,6 +174,33 @@ class NetherEntry:
         return False
 
 
+def ladder_advances(order, initial, observed):
+    """Keep actual advances in observation order. Pearls and rods can come in either order."""
+    def stage(rung):
+        return order.index("blaze" if rung == "ender" and "blaze" in order else rung)
+
+    frontier = max((stage(r) for r in initial), default=-1)
+    return [r for r in observed if r not in initial and stage(r) >= frontier]
+
+
+def ladder_credit(order, initial, observed, wanted=None):
+    """Return the new stage that earns credit, or None.
+
+    An explicitly requested craft can be measured with a late kit. A default
+    survival run cannot pass by rebuilding the same kit. Neither of the two
+    ingredients for eyes proves that the other one has been obtained.
+    """
+    if wanted is not None and wanted not in order:
+        return None
+    if wanted is not None and wanted in observed and wanted not in initial:
+        return wanted
+    newer = ladder_advances(order, initial, observed)
+    if wanted is not None:
+        newer = [r for r in newer if order.index(r) > order.index(wanted)
+                 and {r, wanted} != {"blaze", "ender"}]
+    return max(newer, key=order.index, default=None)
+
+
 def inventory_counts(inv):
     """Count the player's slots once. heldItem mirrors the selected hotbar slot."""
     if not isinstance(inv, dict) or inv.get("ok") is not True:

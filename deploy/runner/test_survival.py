@@ -5,7 +5,33 @@ from types import SimpleNamespace
 from uctest.survival import (disconnect_before_stop, disconnect_gateway, GATEWAY_SOURCE,
                              INVENTORY_SOURCE, NetherEntry, DeathCounters, watchdog_crashed,
                              save_nether_entry, rejoined_during_run, objective_delta,
-                             ObjectiveSnapshots, PositionSamples, save_in_series)
+                             ObjectiveSnapshots, PositionSamples, save_in_series,
+                             ladder_advances, ladder_credit)
+
+
+class SurvivalLadderTests(unittest.TestCase):
+    order = ["wood", "crafting", "stone tools", "nether", "blaze", "ender"]
+
+    def test_table_in_the_nether_does_not_pass_a_survival_run(self):
+        initial = {"stone tools", "nether", "ender"}
+        observed = {"crafting": 442.0}
+        self.assertIsNone(ladder_credit(self.order, initial, observed))
+        self.assertEqual(ladder_credit(self.order, initial, observed, "crafting"), "crafting")
+        self.assertIsNone(ladder_credit(self.order, initial, observed, "wood"))
+        self.assertEqual(ladder_advances(self.order, initial, observed), [])
+
+    def test_pearl_and_rod_are_independent(self):
+        for first, second in (("ender", "blaze"), ("blaze", "ender")):
+            self.assertEqual(ladder_credit(self.order, {first}, [second]), second)
+            self.assertIsNone(ladder_credit(self.order, set(), [first], second))
+            self.assertEqual(ladder_advances(self.order, {first}, [first, second]), [second])
+
+    def test_consumed_wood_and_unrecognised_requests(self):
+        self.assertEqual(ladder_credit(self.order, set(), ["crafting"], "wood"), "crafting")
+        self.assertEqual(ladder_credit(self.order, set(), ["crafting", "wood"]), "crafting")
+        self.assertIsNone(ladder_credit(self.order, set(), ["stone tools"], "typo"))
+        self.assertIsNone(ladder_credit(self.order, {"stone tools"}, ["stone tools"]))
+        self.assertIsNone(ladder_credit(self.order, set(), []))
 
 
 class PositionSampleTests(unittest.TestCase):
