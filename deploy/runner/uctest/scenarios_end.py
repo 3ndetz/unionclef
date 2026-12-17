@@ -20,6 +20,7 @@ import time
 
 from .arena import FLOOR_Y, STAND_Y
 from .scenario import Criterion, Scenario
+from . import movement_trace
 
 # The End's main island sits around y=64. We build our own slab rather than trusting generated
 # terrain, for the same reason the nav arena is hand-built: a course has to measure the bot, not
@@ -322,6 +323,7 @@ class EndGateway(EndCourse):
 
     id = "end_gateway"
     duration = 150
+    START_X = 0
     GATE_X = 26
     GATE_Y = 75
     FEET_Y = 75
@@ -329,7 +331,7 @@ class EndGateway(EndCourse):
 
     def build(self, arena, ctx):
         r = ctx.rcon
-        r.cmd(f"execute in {END} run forceload add -6 -6 {self.GATE_X + 6} 6")
+        r.cmd(f"execute in {END} run forceload add {self.START_X - 6} -6 {self.GATE_X + 6} 6")
         r.cmd(f"execute in {END} run forceload add 832 0 847 15")
         # Give the portal a repeatable, loaded exit instead of generating an
         # island in a time-limited test. No teleports are issued after start.
@@ -337,8 +339,8 @@ class EndGateway(EndCourse):
         r.cmd(f"execute in {END} run fill 833 89 1 846 89 14 end_stone")
         x, y = self.GATE_X, self.GATE_Y
         floor = self.FEET_Y - 1
-        r.cmd(f"execute in {END} run fill -6 73 -6 {x + 6} 82 6 air")
-        r.cmd(f"execute in {END} run fill -4 {floor} -4 {x + 4} {floor} 4 end_stone")
+        r.cmd(f"execute in {END} run fill {self.START_X - 6} 73 -6 {x + 6} 82 6 air")
+        r.cmd(f"execute in {END} run fill {self.START_X - 4} {floor} -4 {x + 4} {floor} 4 end_stone")
         ex, ey, ez = self.LANDING
         nbt = "{exit_portal:[I;%d,%d,%d],ExactTeleport:1b}" % (ex, ey, ez)
         r.cmd(f"execute in {END} run setblock {x} {y} 0 minecraft:end_gateway{nbt}")
@@ -369,20 +371,24 @@ class EndGateway(EndCourse):
         r.cmd(f"clear {name}", allow_reject=True)
         r.cmd(f"give {name} minecraft:ender_pearl 1", allow_reject=True)
         r.cmd(f"give {name} minecraft:cobblestone 64", allow_reject=True)
-        r.cmd(f"execute in {END} run tp {name} 0.5 {self.FEET_Y} 0.5 -90 0")
+        r.cmd(f"execute in {END} run tp {name} {self.START_X + 0.5} {self.FEET_Y} 0.5 -90 0")
         time.sleep(3)
         ctx.geo["dim_at_start"] = self._dimension(ctx)
         ctx.geo["start_pos"] = ctx.bot.pos()
         ctx.geo["start_pearls"] = _held(ctx, "ender_pearl")
         if not self.ready(ctx):
             raise RuntimeError("End gateway requires one pearl at the marked start in the End")
+        self.check_entrance(ctx)
         ctx.bot.cmd("@test outer")
+
+    def check_entrance(self, ctx):
+        pass
 
     def ready(self, ctx):
         pos = ctx.geo.get("start_pos")
         return (str(ctx.geo.get("dim_at_start")).lower() in ("end", "the_end", END)
                 and ctx.geo.get("start_pearls") == 1 and pos is not None
-                and abs(pos[0] - 0.5) < 1 and abs(pos[2] - 0.5) < 1
+                and abs(pos[0] - self.START_X - 0.5) < 1 and abs(pos[2] - 0.5) < 1
                 and abs(pos[1] - self.FEET_Y) < 0.5)
 
     def judge(self, ctx):
@@ -444,6 +450,92 @@ class EndGatewayTransit(EndGateway):
                         and ctx.geo.get("reached_at") is not None,
                         f"end={end} at={ctx.geo.get('reached_at')}")
         yield Criterion("no death", ctx.deaths() == 0, f"deaths={ctx.deaths()}")
+
+
+class EndGatewaySearch(EndGatewayTransit):
+    """The exit fountain is visible, the gateway to the outer islands is not."""
+
+    id = "end_gateway_search"
+    START_X = -48
+    GATE_X = 96
+    GATE_Y = 75
+    FEET_Y = 74
+
+    def build(self, arena, ctx):
+        goal = super().build(arena, ctx)
+        # Match the vanilla gateway ring and keep an alternative exit at
+        # the origin. A walk into the fountain takes the player home.
+        ctx.geo["live_search_surfaces"] = True
+        ctx.rcon.cmd(f"execute in {END} run fill -1 {self.FEET_Y} -1 1 {self.FEET_Y} 1 end_portal")
+        return goal
+
+    def check_entrance(self, ctx):
+        x, y, z = ctx.geo["goal"]
+        block = ctx.rcon.cmd(f"execute in {END} run data get block {x} {y} {z} id")
+        ctx.geo["gate_exists"] = '"minecraft:end_gateway"' in (block or "")
+        ctx.geo["gate_view"] = ctx.bot.py.call("getBlockAt", x, y, z).get("id")
+        ctx.geo["exit_view"] = ctx.bot.py.call("getBlockAt", 0, self.FEET_Y, 0).get("id")
+
+        movement_trace.start(ctx, "gateway")
+
+    def observe_approach(self, ctx):
+        # The last six blocks took less than one position poll in both
+        # spanGateSearch attempts. The teleport skipped straight to X 840.
+        for row in movement_trace.drain(ctx):
+            if row["event"] != "end-client-tick":
+                continue
+            x, y, z = row["pos"]
+            if abs(x - self.GATE_X - 0.5) < 6 and abs(y - self.FEET_Y) < 2 and abs(z - 0.5) < 6:
+                ctx.geo.setdefault("near_gate", dict(seq=row["seq"], pos=row["pos"]))
+
+    def drive_tick(self, ctx, elapsed):
+        self.observe_approach(ctx)
+        super().drive_tick(ctx, elapsed)
+        pos = ctx.samples[-1].get("bot") if ctx.samples else None
+        if pos and pos[1] < 0 and EndPortalEntry.dimension(ctx) == "overworld":
+            ctx.geo.setdefault("went_home", elapsed)
+
+    def early_stop(self, ctx):
+        return "went_home" in ctx.geo or super().early_stop(ctx)
+
+    def clear_surfaces(self, ctx):
+        if ctx.geo.get("live_search_surfaces"):
+            ctx.rcon.cmd(f"execute in {END} run fill -1 {self.FEET_Y} -1 1 {self.FEET_Y} 1 air",
+                         allow_reject=True)
+            ctx.rcon.cmd(f"execute in {END} run setblock {self.GATE_X} {self.GATE_Y} 0 air",
+                         allow_reject=True)
+            ctx.geo["live_search_surfaces"] = False
+
+    def cleanup(self, ctx):
+        try:
+            # A failed trace or setup can bypass drive_stop.
+            self.clear_surfaces(ctx)
+        finally:
+            try:
+                movement_trace.stop(ctx)
+            finally:
+                super().cleanup(ctx)
+
+    def drive_stop(self, ctx):
+        try:
+            self.observe_approach(ctx)
+        finally:
+            try:
+                self.clear_surfaces(ctx)
+            finally:
+                super().drive_stop(ctx)
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        yield Criterion("started with a visible exit and an unseen gateway",
+                        ctx.geo.get("exit_view") == "minecraft:end_portal"
+                        and ctx.geo.get("gate_exists") is True
+                        and ctx.geo.get("gate_view") in ("minecraft:air", "minecraft:void_air"),
+                        f"exit={ctx.geo.get('exit_view')} gate={ctx.geo.get('gate_view')} "
+                        f"server={ctx.geo.get('gate_exists')}")
+        yield Criterion("approached the gateway and stayed in the End",
+                        "went_home" not in ctx.geo and ctx.geo.get("near_gate") is not None,
+                        f"near={ctx.geo.get('near_gate')} returned={ctx.geo.get('went_home')}")
 
 
 class EndDragon(EndCourse):
@@ -582,4 +674,4 @@ class EndDragon(EndCourse):
         yield Criterion("bot survived", ctx.deaths() == 0, f"deaths={ctx.deaths()}", gate=False)
 
 
-SCENARIOS = [EndWalk, EndPortalEntry, EndPortalAvoid, EndGateway, EndGatewayTransit, EndShipWings, EndDragon]
+SCENARIOS = [EndWalk, EndPortalEntry, EndPortalAvoid, EndGateway, EndGatewayTransit, EndGatewaySearch, EndShipWings, EndDragon]

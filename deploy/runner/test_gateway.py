@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from uctest.scenarios_end import EndGatewayTransit
+from uctest.scenarios_end import EndGatewaySearch, EndGatewayTransit
 
 
 class GatewayObservationTests(unittest.TestCase):
@@ -22,6 +22,48 @@ class GatewayObservationTests(unittest.TestCase):
     def accepted(self):
         checks = list(self.course.judge(self.ctx))
         return len(checks) == 4 and all(c.ok for c in checks)
+
+    def test_tick_trace_fills_a_gap_between_polls_without_accepting_a_lateral_miss(self):
+        course = EndGatewaySearch()
+        def row(seq, x, z):
+            return dict(seq=seq, event="end-client-tick", pos=[x, 74, z])
+
+        with patch("uctest.movement_trace.drain", return_value=[
+                row(1, 84, 0), row(2, 94, 10), row(3, 840.5, 8.5)]):
+            course.observe_approach(self.ctx)
+        self.assertNotIn("near_gate", self.ctx.geo)
+        with patch("uctest.movement_trace.drain", return_value=[
+                row(4, 92.4, 0.5), row(5, 93, 0.5), row(6, 840.5, 8.5)]):
+            course.observe_approach(self.ctx)
+        self.assertEqual(self.ctx.geo["near_gate"], dict(seq=4, pos=[92.4, 74, 0.5]))
+
+    def test_surfaces_cleared_even_if_final_trace_is_incomplete(self):
+        c = EndGatewaySearch()
+        self.ctx.geo["live_search_surfaces"] = True
+        with patch.object(c, "observe_approach", side_effect=RuntimeError("gap")), \
+                patch.object(EndGatewayTransit, "drive_stop") as release:
+            with self.assertRaisesRegex(RuntimeError, "gap"):
+                c.drive_stop(self.ctx)
+        c.clear_surfaces(self.ctx)
+        self.assertEqual(self.ctx.rcon.cmd.call_count, 2)
+        release.assert_called_once_with(self.ctx)
+
+    def test_gateway_search_arms_on_a_real_exit_and_a_hidden_gateway(self):
+        c = EndGatewaySearch()
+        self.ctx.geo.update(start_pos=(-47.5, 74, 0.5), exit_view="minecraft:end_portal",
+                            gate_view="minecraft:air", gate_exists=True, near_gate=34)
+        def passed():
+            checks = list(c.judge(self.ctx))
+            return len(checks) == 6 and all(item.ok for item in checks)
+        self.assertTrue(passed())
+        for key, wrong in (("gate_view", "minecraft:end_gateway"), ("gate_view", None),
+                           ("exit_view", "minecraft:air"), ("gate_exists", False), ("near_gate", None)):
+            saved = self.ctx.geo[key]
+            self.ctx.geo[key] = wrong
+            self.assertFalse(passed(), key)
+            self.ctx.geo[key] = saved
+        self.ctx.geo["went_home"] = 20
+        self.assertFalse(passed())
 
     def test_each_observation_required(self):
         self.assertTrue(self.accepted())

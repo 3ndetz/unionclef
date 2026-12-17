@@ -1,5 +1,25 @@
 # Progress
 
+## 2026-12-17 - Reach a gateway beyond the loaded End chunks
+
+- Investigate. In end_gateway_search the client saw the active exit
+  and void air at the server gateway. The previous task returned to
+  the fountain, spent no pearl and rolled the credits. A second attempt
+  never reached dry staging. Only the first measured the task.
+- Plan. Remember the active exit in this world. Check the twenty possible
+  sites from EnderDragonFight as chunks load. Keep the scanner available
+  for gateways outside the ring. Require a real block and a clear throw.
+- Implement. Both span runs reached the outer pad in 40.52 and 41.25 s.
+  Both failed the approach check. The polls missed the last six blocks.
+  Log consecutive client ticks to separate files per trial and reject gaps.
+  With room, tick 799 showed X 90.773, Y 75.252, Z 0.849. The server
+  check at 41.78 s found the player at X 840.46, Y 90, Z 8.52 with one
+  pearl spent and no deaths. Search passed once at 25.8 FPS. Direct
+  transit, ship collection and walking also passed at 30, 30 and 29.3
+  FPS. The ship frame emptied and the display frame stayed intact. All
+  four courses used a prepared End. Survival still needs the stronghold,
+  dragon and a ship. The runner ran 187 tests with one skip.
+
 ## 2026-12-17 - Read the task list on the client thread
 
 - Investigate. The hillB poll before t=464 s printed an error in place

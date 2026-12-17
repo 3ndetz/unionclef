@@ -108,6 +108,13 @@ public final class ExploreChunksTask extends Task implements ITaskRequiresGround
         public String toString() { return "any of " + chunks.size() + " unexplored chunks"; }
     }
 
+    /** One leg to any of a caller's unvisited chunks. The caller owns
+     * the observations that decide when to refresh the destinations. */
+    static Task toAny(List<ChunkPos> chunks) {
+        if (chunks.isEmpty()) throw new IllegalArgumentException("No chunks to explore");
+        return new Leg(new Chunks(List.copyOf(chunks)));
+    }
+
     private static final class Leg extends CustomBaritoneGoalTask implements ITaskRequiresGrounded {
         final Chunks goal;
         boolean started;

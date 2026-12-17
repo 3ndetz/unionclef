@@ -15,9 +15,12 @@ import net.minecraft.block.Blocks;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.item.Items;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Optional;
 
@@ -84,6 +87,68 @@ public class GetToOuterEndIslandsTask extends Task {
         return new GetToAnyBlockTask(floor.isEmpty() ? bridge : floor);
     }
 
+    // EnderDragonFight.generateNewEndGateway (1.21.11, bytecode 34-96)
+    // has 20 possible sites. The order depends on the fight. Never read a
+    // seed or assume a site is occupied. Inspect loaded blocks only.
+    private static List<BlockPos> gatewaySites() {
+        var sites = new ArrayList<BlockPos>(20);
+        for (int i = 0; i < 20; i++) {
+            double angle = 2.0 * (-Math.PI + Math.PI / 20 * i);
+            sites.add(BlockPos.ofFloored(96 * Math.cos(angle), 75, 96 * Math.sin(angle)));
+        }
+        return List.copyOf(sites);
+    }
+
+    private static final List<BlockPos> SITES = gatewaySites();
+    private final Set<BlockPos> inspected = new HashSet<>();
+    private net.minecraft.world.World searchWorld;
+    private Task searchLeg;
+    private boolean sawExit;
+
+    // CachedChunk.java:105 remembers END_GATEWAY. ExploreProcess.java:100-158
+    // filters visited chunks and offers the remaining choices together.
+    // Once the fountain is active the fight is over. Following the exit
+    // instead of looking for a gateway sent end_gateway_search to credits.
+    private Task findOuterPassage(AltoClef mod) {
+        var world = mod.getWorld();
+        if (world != searchWorld) {
+            searchWorld = world;
+            inspected.clear();
+            searchLeg = null;
+            sawExit = false;
+        }
+        Optional<BlockPos> known = mod.getBlockScanner().getNearestBlock(p ->
+                mod.getChunkTracker().isChunkLoaded(p) && world.getBlockState(p).isOf(Blocks.END_GATEWAY),
+                Blocks.END_GATEWAY);
+        if (known.isPresent()) return useGateway(mod, known.get());
+
+        if (!sawExit) sawExit = mod.getBlockScanner().anyFound(Blocks.END_PORTAL);
+        if (!sawExit) return prepareEnd(mod);
+        int previous = inspected.size();
+        for (BlockPos site : SITES) {
+            if (!mod.getChunkTracker().isChunkLoaded(site)) continue;
+            if (world.getBlockState(site).isOf(Blocks.END_GATEWAY)) return useGateway(mod, site);
+            inspected.add(site);
+        }
+        if (searchLeg == null || inspected.size() != previous) {
+            var unseen = SITES.stream().filter(p -> !inspected.contains(p))
+                    .map(ChunkPos::new).distinct().toList();
+            // The scanner still recognises gateways outside the vanilla
+            // ring on modified worlds.
+            searchLeg = unseen.isEmpty() ? new ExploreChunksTask() : ExploreChunksTask.toAny(unseen);
+        }
+        setDebugState("Looking for an End gateway (" + inspected.size() + "/" + SITES.size() + " checked)");
+        return searchLeg;
+    }
+
+    private Task useGateway(AltoClef mod, BlockPos gate) {
+        if (!mod.getItemStorage().hasItemInventoryOnly(Items.ENDER_PEARL)) {
+            setDebugState("Getting an ender pearl");
+            return new KillEndermanTask(1, true);
+        }
+        return approach(mod, gate);
+    }
+
     @Override
     protected void onStart() {
         AltoClef mod = AltoClef.getInstance();
@@ -99,21 +164,12 @@ public class GetToOuterEndIslandsTask extends Task {
         // A successful throw consumes the last pearl before the server moves us.
         if (_crossing != null && !_crossing.isFinished()) return _crossing;
         _crossing = null;
-        if (WorldHelper.getCurrentDimension() == Dimension.END
-                && mod.getBlockScanner().anyFound(Blocks.END_GATEWAY)) {
-            if (!mod.getItemStorage().hasItemInventoryOnly(Items.ENDER_PEARL)) {
-                setDebugState("Getting an ender pearl");
-                // The catalogue supplier heads to the Nether when no target
-                // is loaded. On the main island the next spawn is local.
-                return new KillEndermanTask(1, true);
-            }
-            Optional<BlockPos> gatewayOpt = mod.getBlockScanner().getNearestBlock(Blocks.END_GATEWAY);
-            if (!gatewayOpt.isPresent()) {
-                setDebugState("Waiting for END_GATEWAY position...");
-                return null;
-            }
-            return approach(mod, gatewayOpt.get());
-        }
+        if (WorldHelper.getCurrentDimension() == Dimension.END) return findOuterPassage(mod);
+        searchWorld = null;
+        return prepareEnd(mod);
+    }
+
+    private Task prepareEnd(AltoClef mod) {
         setDebugState("Beating the Game to get to an end gateway");
         // Use the same portal search and survival kit as @gamer. A ship
         // request can reach this branch before the first End gateway exists.
