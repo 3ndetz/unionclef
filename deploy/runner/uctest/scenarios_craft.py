@@ -2415,8 +2415,11 @@ class PickupPackedWood(PickupDrop):
             raise RuntimeError("expected 36 occupied pack slots")
         ctx.geo["packed"] = True
         ctx.bot.py.call("resetRunCounters")
-        r.cmd(f'summon minecraft:item 4.5 {STAND_Y} 1.5 '
-              '{Item:{id:"minecraft:oak_log",count:1},PickupDelay:0s}')
+        self.start_pickup(ctx)
+
+    def start_pickup(self, ctx):
+        ctx.rcon.cmd(f'summon minecraft:item 4.5 {STAND_Y} 1.5 '
+                     '{Item:{id:"minecraft:oak_log",count:1},PickupDelay:0s}')
         ctx.bot.cmd(f"@get oak_log {self.carried + 1}")
 
     def early_stop(self, ctx):
@@ -2457,6 +2460,78 @@ class PickupExactWood(PickupPackedWood):
     """One log fits in the last slot of a stack. Keep every other item."""
     id = "pickup_exact_wood"
     carried = 63
+
+
+class GamerPackedTable(PickupPackedWood):
+    """stepNine. A player with no timber walks over a loose station with a full pack."""
+    id = "gamer_packed_table"
+    duration = 14
+    item = "crafting_table"
+    objectives = {"ucTableGot": "minecraft.picked_up:minecraft.crafting_table",
+                  "ucTableMade": "minecraft.crafted:minecraft.crafting_table",
+                  "ucSandOut": "minecraft.dropped:minecraft.sand",
+                  "ucStoneOut": "minecraft.dropped:minecraft.andesite"}
+
+    def build(self, arena, ctx):
+        super().build(arena, ctx)
+        # Reproduce the tunnel ceiling. Open sky enables optional pack
+        # clearing for a moving player even if there is no useful drop.
+        arena._fill(-5, STAND_Y+2, -5, 5, STAND_Y+2, 5, "stone")
+
+    def start_pickup(self, ctx):
+        pos = ctx.bot.pos()
+        if not pos or max(abs(a-b) for a, b in zip(pos, (0.5, STAND_Y, 0.5))) > 0.2:
+            raise RuntimeError(f"unexpected start over the drop: {pos}")
+        ctx.rcon.cmd(f'summon minecraft:item 0.5 {STAND_Y} 0.5 '
+                     '{Item:{id:"minecraft:crafting_table",count:1},PickupDelay:0s}')
+        for obj in self.objectives:
+            if _read_score(ctx, obj) != 0:
+                raise RuntimeError(f"unexpected starting score {obj}")
+        if inventory_counts(ctx.bot.py.call("getInventoryFull")) != self.starting_items():
+            raise RuntimeError("room appeared before the task started")
+        movement_trace.start(ctx, "packed-table")
+        ctx.bot.cmd("@gamer")
+
+    @staticmethod
+    def observe(ctx):
+        for row in movement_trace.drain(ctx):
+            if row["event"] != "end-client-tick" or "BeatMinecraftTask" not in row["tasks"]:
+                continue
+            ctx.geo["played"] = True
+            if "EnsureFreeInventorySlotTask" in row["tasks"]:
+                ctx.geo["made_room"] = True
+
+    def drive_tick(self, ctx, elapsed):
+        self.observe(ctx)
+
+    def drive_stop(self, ctx):
+        try:
+            self.observe(ctx)
+        finally:
+            super().drive_stop(ctx)
+
+    def judge(self, ctx):
+        scores = ctx.geo.get("scores", {})
+        final = ctx.geo.get("final") or {}
+        expected = self.starting_items()
+        expected.pop("minecraft:sand")
+        expected["minecraft:crafting_table"] = 1
+        yield Criterion("survival made room at the loose table",
+                        all(ctx.geo.get(k) is True for k in ("packed", "played", "made_room"))
+                        and scores.get("ucTableGot") == 1 and scores.get("ucTableMade") == 0,
+                        f"room={ctx.geo.get('made_room')} scores={scores}")
+        yield Criterion("kept the station and only spent the sand", final == expected
+                        and scores.get("ucSandOut") == 1 and scores.get("ucStoneOut") == 0,
+                        f"table={final.get('minecraft:crafting_table')} pearls={final.get('minecraft:ender_pearl')}")
+
+    def cleanup(self, ctx):
+        try:
+            movement_trace.stop(ctx)
+        finally:
+            try:
+                ctx.rcon.cmd(f"fill -5 {STAND_Y+2} -5 5 {STAND_Y+2} 5 air", allow_reject=True)
+            finally:
+                super().cleanup(ctx)
 
 
 class PickupShaftWood(CraftTable):
@@ -2877,4 +2952,4 @@ SCENARIOS = [CraftTable, CraftWoodPickaxe, CraftPickaxeMixedWood, CraftFullInven
              CraftIronPickaxe, WanderRecovery, CraftAtDistantTable, CraftSpareTable,
              ChopTree, ChopCanopy, MineDiamond, MineCoal, GotoThenMine, EscapeLava, EscapeLavaPool, EscapeLavaStep, EscapeLavaDeep, EscapeLavaDeepKit, EscapeLavaDeepFed,
              PickupDrop, PickupDropSide, PickupDropLedge, PickupDropPit,
-             PickupPackedWood, PickupExactWood, PickupShaftWood, PickupShaftLip, PickupShaftOffset, PickupShaftRim, PickupMinableDrop, PickupAfterGoto, PortalLavaLake, LavaFarLake, LavaBoxedSource]
+             PickupPackedWood, PickupExactWood, GamerPackedTable, PickupShaftWood, PickupShaftLip, PickupShaftOffset, PickupShaftRim, PickupMinableDrop, PickupAfterGoto, PortalLavaLake, LavaFarLake, LavaBoxedSource]

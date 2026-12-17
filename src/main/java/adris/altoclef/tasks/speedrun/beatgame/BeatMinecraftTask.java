@@ -1791,7 +1791,31 @@ public class BeatMinecraftTask extends Task {
         // a bank reached for through forty-six shimmies (00:38). A player picks the table up when
         // it is a step away and otherwise makes another. So: only a table on the way -- twelve
         // blocks across at most and within two of the feet in height -- is picked up.
-        if (!endPortalOpened && WorldHelper.getCurrentDimension() != Dimension.END && config.rePickupCraftingTable && !itemStorage.hasItem(Items.CRAFTING_TABLE) && !thisOrChildSatisfies(isCraftingTableTask) && !canCheaplyMakeCraftingTable(mod) && (mod.getBlockScanner().anyFound(blockPos -> WorldHelper.canBreak(blockPos) && WorldHelper.canReach(blockPos) && onTheWay(mod, blockPos), Blocks.CRAFTING_TABLE) || mod.getEntityTracker().itemDropped(Items.CRAFTING_TABLE)) && pickupCrafting) {
+        boolean reclaimTable = !endPortalOpened && config.rePickupCraftingTable
+                && WorldHelper.getCurrentDimension() != Dimension.END
+                && !itemStorage.hasItem(Items.CRAFTING_TABLE)
+                && !thisOrChildSatisfies(isCraftingTableTask)
+                && !canCheaplyMakeCraftingTable(mod);
+        // Baritone MineProcess.java:349-362 considers drops separately from
+        // placed blocks. In stepNine the route mined our table after a craft,
+        // outside the gather task that sets pickupCrafting. Only make space
+        // on actual contact. Never send the player back to dig out a table.
+        if (reclaimTable && !itemStorage.hasEmptyInventorySlot()
+                && mod.getPlayer().currentScreenHandler == mod.getPlayer().playerScreenHandler
+                && StorageHelper.getItemStackInCursorSlot().isEmpty()
+                && mod.getPlayer().isOnGround() && !mod.getPlayer().isUsingItem()
+                && !mod.getControllerExtras().isBreakingBlock() && Nav.isSafeToCancel()
+                && mod.getEntityTracker().getClosestItemDrop(
+                        drop -> mod.getEntityTracker().isCollidingWithPlayer(drop), Items.CRAFTING_TABLE).isPresent()
+                && StorageHelper.getGarbageSlot(mod).filter(slot -> mod.getModSettings()
+                        .isThrowaway(StorageHelper.getItemStackInSlot(slot).getItem())).isPresent()) {
+            setDebugState("Making room for a loose crafting table");
+            return new adris.altoclef.tasks.slot.EnsureFreeInventorySlotTask();
+        }
+        if (reclaimTable && pickupCrafting && (mod.getBlockScanner().anyFound(
+                blockPos -> WorldHelper.canBreak(blockPos) && WorldHelper.canReach(blockPos)
+                        && onTheWay(mod, blockPos), Blocks.CRAFTING_TABLE)
+                || mod.getEntityTracker().itemDropped(Items.CRAFTING_TABLE))) {
             setDebugState("Picking up the crafting table while we are at it.");
             return new MineAndCollectTask(Items.CRAFTING_TABLE, 1, new Block[]{Blocks.CRAFTING_TABLE}, MiningRequirement.HAND);
         }

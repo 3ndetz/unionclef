@@ -6,10 +6,24 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from uctest.scenario import Ctx
-from uctest.scenarios_craft import PickupExactWood, PickupPackedWood, PickupShaftWood
+from uctest.scenarios_craft import GamerPackedTable, PickupExactWood, PickupPackedWood, PickupShaftWood
 
 
 class PackedPickupTests(unittest.TestCase):
+    def test_survival_reclaim_requires_contact_disposal_and_server_credit(self):
+        case = GamerPackedTable()
+        items = case.starting_items()
+        items.pop("minecraft:sand")
+        items["minecraft:crafting_table"] = 1
+        scores = dict(ucTableGot=1, ucTableMade=0, ucSandOut=1, ucStoneOut=0)
+        ctx = SimpleNamespace(geo=dict(final=items, scores=scores, packed=True, played=True, made_room=True))
+        self.assertTrue(all(c.ok for c in case.judge(ctx)))
+        for data in (scores, ctx.geo, items):
+            for key in list(data):
+                value = data.pop(key)
+                self.assertFalse(all(c.ok for c in case.judge(ctx)), key)
+                data[key] = value
+
     def test_shaft_requires_a_loaded_drop_route_and_a_quiet_finish(self):
         case = PickupShaftWood()
         items = {"minecraft:warped_stem": 1, "minecraft:ender_pearl": 14}

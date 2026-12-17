@@ -1,5 +1,21 @@
 # Progress
 
+## 2026-12-17 - Pick up the table on contact in a full tunnel
+
+- Investigate. On stepNine the route broke a crafting table after the
+  recipe and left it behind. The usual collection task did not own the
+  drop. Both batchGrid controls walked away under a roof, then discarded
+  sand out in the open. The server credited neither table.
+- Plan. Require contact, a safe handover, a shortage of timber and a
+  designated throwaway. Leave the existing table search policy intact.
+- Implement. BeatMinecraftTask can make room without starting a detour.
+  In both stowGrid gamer_packed_table trials the server recorded one
+  pickup, no table made, one sand dropped and no andesite dropped.
+  Both inventories retained 14 pearls. The controls and trials used
+  the same 36 occupied slots and a low ceiling. Adjacent bed and birch
+  runs passed twice each. The separate craft_slot_refill case still
+  dropped a spare plank. This test ends at pickup, before the next dig.
+
 ## 2026-12-17 - A real pillar out of a two-block shaft
 
 - Investigate. On dec15-step-batchNine the bot waited under a loose stem.
