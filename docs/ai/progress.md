@@ -1,5 +1,24 @@
 # Progress
 
+## 2026-12-17 - A real pillar out of a two-block shaft
+
+- Investigate. On dec15-step-batchNine the bot waited under a loose stem.
+  In the matching two-block shaft with lava beyond the rim, batchShaftDiag
+  chose an adjacent two-block ascent. Neither trial reached the upper
+  floor in 688 and 681 client ticks of pickup. Both quiet controls failed too.
+- Plan. Separate a pillar at the source from an ascent into the next
+  cell, as in Baritone Moves.java:43-51,103-146. Charge the real move,
+  including its placement checks. Keep fractional-height steps legal.
+- Implement. FastPlanner checks the actual rise against jump height.
+  Add four staged cases and reject an unrecognised catalogue command.
+  On stowShaft the offset lava pair reached the upper floor after 45
+  and 26 ticks from GetToDropTask. Both collected one stem, used one
+  block, kept 14 pearls and 20 HP and spent zero ticks in lava.
+  All six dry or centred controls passed. Checked the first exit in
+  stowShaft-play at 45.5 to 49.5 s. The wall, hazard and steep gates
+  passed on batchStep and stowTerrain. Moving pursuit over ridges
+  still fails. Survival recovery and a quiet rerun remain separate checks.
+
 ## 2026-12-17 - Measuring the pause after a dig
 
 - Investigate. One of 263 completed samples on stepA reported a

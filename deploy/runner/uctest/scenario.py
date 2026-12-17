@@ -441,7 +441,7 @@ class Ctx:
     BAD_CHAT = ("unknown command", "command not found", "no such command",
                 "does not exist.", "invalid command", "[error]",
                 "unknown or incomplete command", "incorrect argument",
-                "expected coordinates and/or dimension")
+                "expected coordinates and/or dimension", "no catalogued item named")
 
     def chat_lines(self):
         """This scenario's chat. The ring is cleared at scenario start, so read the WHOLE

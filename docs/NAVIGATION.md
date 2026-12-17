@@ -766,9 +766,10 @@ Breaking through a wall works end to end. Roots fixed, in order:
 - The cell-occupancy test used `passableAt(cell, 0.1)` — see rule 2 above — so every wall
   block counted as already open and the move could never fire once.
 - The planner preferred to **climb over** a 2-block wall (~30) rather than mine it (~34.6),
-  but above jump height the only way up is to pillar, which this planner cannot emit. An
-  unexecutable move is worse than no move; such climbs are now only offered when pillaring
-  is actually available.
+  but a two-block ascent into a neighbouring cell exceeds jump height. FastPlanner now
+  checks the rise between actual support surfaces. To climb higher it must first emit a
+  separate pillar at the source or dig a step. A pillar costs a block and requires
+  clearance and a placement face. The pickup_shaft_lip gate exercises that distinction.
 - `PathExecutor` **silently wiped the mining queue** on the `stop` flag. A mining segment
   runs with an EMPTY path, so a drift abort — a statement about a *replay* — has nothing to
   say about it. Narrowed on the executor side; weakening the abort itself regressed

@@ -141,13 +141,9 @@ public final class FastPlanner {
      * because they are what killed the "boosted bounce" idea.
      */
     private static final double BOUNCE_HEIGHT_RETURN = 0.66;
-    /**
-     * Highest ledge we still plan a route over. Anything above a plain jump
-     * (PlayerFit.JUMP_HEIGHT) is emitted as a physics-required step: the walker
-     * stops there and the physics engine climbs it. Refusing these outright is
-     * what made the chase stop at the foot of a mountain.
-     */
-    private static final int CLIMB_MAX = 3;
+    // Include fractional take-offs and landings. The difference between the
+    // support surfaces, not their integer cell indices, decides reachability.
+    private static final int STEP_SCAN_UP = (int) Math.ceil(PlayerFit.JUMP_HEIGHT);
 
     private static final int[][] CARDINALS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     private static final int[][] DIAGONALS = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
@@ -846,7 +842,7 @@ public final class FastPlanner {
         if (!isWater(world, from.x, from.y, from.z, scratch)) {
             // straight + diagonal steps and one-block climbs
             for (int[] d : CARDINALS) {
-                step(world, from, support, d[0], d[1], goal, map, open, scratch, ActionCosts.WALK_ONE_BLOCK_COST, placeBudget);
+                step(world, from, support, d[0], d[1], goal, map, open, scratch, ActionCosts.WALK_ONE_BLOCK_COST);
             }
             // MovementDiagonal.java:157-164,188-189 rejects either
             // dangerous corner. Use the same column depth as the walker
@@ -862,7 +858,7 @@ public final class FastPlanner {
                 for (int[] d : DIAGONALS) {
                     if (!(d[0] > 0 ? east : west) || !(d[1] > 0 ? south : north)) continue;
                     step(world, from, support, d[0], d[1], goal, map, open, scratch,
-                            ActionCosts.WALK_ONE_BLOCK_COST * SQRT2, placeBudget);
+                            ActionCosts.WALK_ONE_BLOCK_COST * SQRT2);
                 }
             }
         } else if (TungstenConfig.get().moveBreakThrough) {
@@ -1272,7 +1268,7 @@ public final class FastPlanner {
     /** One horizontal move, trying the same level, one up, and drops. */
     private static void step(WorldView world, Node from, double support, int dx, int dz,
                              BlockPos goal, NodeMap map, Heap open, BlockPos.Mutable scratch,
-                             double baseCost, int placeBudget) {
+                             double baseCost) {
         int nx = from.x + dx, nz = from.z + dz;
 
         // Mining is offered ALONGSIDE stepping, not only as a last resort. The loop below
@@ -1285,22 +1281,17 @@ public final class FastPlanner {
         if (TungstenConfig.get().moveBreakThrough)
             breakThrough(world, from, dx, dz, goal, map, open, scratch);
 
-        // same level / climb / drop down to MAX_FALL. CLIMB_MAX covers ledges a
-        // plain jump cannot reach: the route is still emitted, flagged so the
-        // physics engine executes that step (pillar/parkour). Without it the
-        // planner simply refused every cliff and the chase stopped dead at the
-        // foot of a mountain while the prey climbed away (stand-measured).
-        for (int dy = CLIMB_MAX; dy >= -MAX_FALL; dy--) {
+        // Baritone Moves.java:43-51,103-146 separates PILLAR at the source
+        // from ASCEND into an adjacent cell. In batchShaftDiag the planner
+        // jumped straight from (0,-60,0) to (1,-58,0), bypassing the cost
+        // of a pillar beside lava and steering into the wall. Higher landings
+        // need a real pillarUp or dig edge before the ordinary ascent.
+        for (int dy = STEP_SCAN_UP; dy >= -MAX_FALL; dy--) {
             scratch.set(nx, from.y + dy, nz);
             double top = PlayerFit.supportTop(world, scratch);
-            // DIAGNOSTIC: four attempts to make a 2-block ledge reachable failed because the
-            // candidate was rejected somewhere in here and nobody knew where. Print the exact
-            // check that kills a would-be climb instead of guessing at it again.
-            boolean diag = TungstenConfig.get().verboseDebugLogging
-                    && !Double.isNaN(top) && (top - support) > 1.25;
             if (Double.isNaN(top)) continue;
             double rise = top - support;
-            if (rise > CLIMB_MAX) {
+            if (rise > PlayerFit.JUMP_HEIGHT) {
                 cntClimb++;
                 continue;                                                // out of reach entirely
             }
@@ -1330,37 +1321,10 @@ public final class FastPlanner {
                     continue;
                 }
             }
-            // Above a plain jump the ONLY real way up is to pillar — place a block under
-            // yourself — and this planner emits no place moves, so without them such a
-            // "climb" is a move nobody can perform. It was emitted anyway, priced at about
-            // 30, which made it CHEAPER than mining the same wall (~34.6): the planner
-            // preferred a fantasy climb over a real tunnel, handed it to physics, and
-            // physics burned its whole budget reporting "goal unreachable". Only offer it
-            // when pillaring is actually available.
-            // A CLIMB ABOVE JUMP HEIGHT IS A PLACEMENT, SO IT NEEDS BLOCKS IN THE POCKET.
-            // The flag alone was the whole condition, and an empty inventory was never checked —
-            // so with placement enabled the search happily emitted a climb the bot could not
-            // possibly perform. Measured on nav_water, whose kit is EMPTY (`bot_kit = []`):
-            // "PLAN complete=true firstPhysics=1 flagged=1" x102, 24 hand-offs, physics takes it
-            // ZERO times, bridge and pillar counts both zero — the flag unlocked no placement at
-            // all, only this climb — and the bot never left the start (final_dist 25.5, 3 of 3).
-            // placeAcross and pillarUp already respect placeBudget; this generator did not.
-            // ...AND THE PLACE POLICY HAS TO ALLOW BUILDING AT ALL. Both of the executor's throwaway
-            // gates (MovementPillar.java:445-447, MovementTraverse.java:556-558) return false the
-            // moment allowPlace is off, so with it off this climb is a move no executor performs.
-            // This calculation's budget does not replace the explicit placement-policy check.
-            boolean climb = rise > PlayerFit.JUMP_HEIGHT;
-            if (climb && (!TungstenConfig.get().planPlaceMoves || !TungstenConfig.get().allowPlace
-                    || placeBudget <= 0)) {
-                cntClimb++;
-                continue;
-            }
-            cntClimb++;
             double cost = baseCost
                     + (rise > PlayerFit.STEP_HEIGHT ? ActionCosts.JUMP_PENALTY : 0)
-                    + (climb ? ActionCosts.JUMP_PENALTY * 2 * rise : 0)
                     + (rise < -0.5 ? ActionCosts.FALL_ONE_BLOCK_COST * -rise : 0);
-            relax(map, open, from, nx, from.y + dy, nz, cost, goal, climb);
+            relax(map, open, from, nx, from.y + dy, nz, cost, goal, false);
             return;   // nearest reachable level in this direction wins
         }
 

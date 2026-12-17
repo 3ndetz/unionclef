@@ -2459,6 +2459,136 @@ class PickupExactWood(PickupPackedWood):
     carried = 63
 
 
+class PickupShaftWood(CraftTable):
+    """batchNine. Recover a loose log from two blocks above a one-cell shaft."""
+    id = "pickup_shaft_wood"
+    bot_kit = []
+    duration = 34
+    start = (0.5, STAND_Y, 0.5)
+    pack = {"minecraft:stone_axe": 1, "minecraft:netherrack": 48,
+            "minecraft:cooked_mutton": 4, "minecraft:ender_pearl": 14}
+
+    def build(self, arena, ctx):
+        super().build(arena, ctx)
+        y = STAND_Y
+        arena._fill(-5, y-2, -5, 5, y+1, 5, "netherrack")
+        # No lava in this test. Isolate planning up to a higher landing
+        # from hazard handling at the side of the shaft.
+        arena._fill(-5, y+1, -5, 5, y+1, 5, "warped_nylium")
+        ctx.rcon.cmd(f"fill 0 {y} 0 0 {y+1} 0 air")
+        ctx.rcon.cmd(f"fill 0 {y-1} -1 0 {y} -1 air")
+        ctx.geo["bot_spawn"] = " ".join(map(str, self.start)) + " -90 0"
+
+    def drive_start(self, ctx):
+        name, cmd = ctx.bot.name, ctx.rcon.cmd
+        cmd("time set day")
+        cmd("kill @e[type=item]", allow_reject=True)
+        cmd(f"clear {name}", allow_reject=True)
+        for item, amount in self.pack.items():
+            cmd(f"give {name} {item} {amount}")
+        cmd("scoreboard objectives add ucShaftGot minecraft.picked_up:minecraft.warped_stem")
+        cmd(f"scoreboard players set {name} ucShaftGot 0")
+        cmd(f'summon minecraft:item 2.85 {STAND_Y+2} 0.25 '
+            '{Item:{id:"minecraft:warped_stem",count:1},PickupDelay:0s,Tags:["uc_shaft"]}')
+        time.sleep(1)
+        pos = ctx.bot.pos()
+        drop = ctx.rcon.entity_pos("@e[type=item,tag=uc_shaft,limit=1]")
+        if (not pos or not drop
+                or max(abs(a-b) for a,b in zip(pos, self.start)) > 0.04
+                or max(abs(a-b) for a,b in zip(drop, (2.85, STAND_Y+2, 0.25))) > 0.1
+                or inventory_counts(ctx.bot.py.call("getInventoryFull")) != self.pack
+                or _read_score(ctx, "ucShaftGot") != 0):
+            raise RuntimeError(f"unqualified shaft at {pos} with drop {drop}")
+        ctx.geo["staged"] = True
+        movement_trace.start(ctx, "shaft")
+        # Use the same any-dimension log target as CollectPlanksTask.
+        # The specific wood catalogue can require travel to the Nether.
+        ctx.bot.cmd("@get log 1")
+
+    def drive_tick(self, ctx, elapsed):
+        g = ctx.geo
+        for row in movement_trace.drain(ctx):
+            if row["event"] != "end-client-tick":
+                continue
+            g["min_hp"] = min(g.get("min_hp", row["hp"]), row["hp"])
+            g["lava_ticks"] = g.get("lava_ticks", 0) + int(row["lava"])
+            if "GetToDropTask" in row["tasks"]:
+                g.setdefault("start_age", row["age"])
+            if "start_age" not in g:
+                continue
+            above = row["ground"] and row["pos"][1] >= STAND_Y+2
+            if above:
+                g.setdefault("up_age", row["age"])
+            if above and not row["tasks"] and row["keys"] == "......." and not any(
+                    row.get(key) for key in ("queue", "walker", "navigator", "executor", "pillar", "bridge")):
+                g["rest"] = g.get("rest", 0) + 1
+            else:
+                g["rest"] = 0
+
+    def early_stop(self, ctx):
+        return ctx.deaths() > 0 or ctx.geo.get("rest", 0) >= 20
+
+    def drive_stop(self, ctx):
+        try:
+            self.drive_tick(ctx, self.duration)
+            ctx.geo["taken"] = _read_score(ctx, "ucShaftGot")
+            ctx.geo["final"] = inventory_counts(ctx.bot.py.call("getInventoryFull"))
+        finally:
+            super().drive_stop(ctx)
+
+    def judge(self, ctx):
+        g = ctx.geo
+        final = g.get("final") or {}
+        yield Criterion("started below the loose log and collected it",
+                        bool(g.get("staged") and "start_age" in g and g.get("taken") == 1
+                             and final.get("minecraft:warped_stem") == 1
+                             and final.get("minecraft:ender_pearl") == 14 and not ctx.deaths()),
+                        f"start={g.get('start_age')} pickups={g.get('taken')} inventory={final}")
+        yield Criterion("released the route on the upper floor after the pickup",
+                        "start_age" in g and g.get("up_age", -1) > g["start_age"] and g.get("rest", 0) >= 20,
+                        f"top={g.get('up_age')} quiet={g.get('rest', 0)}")
+
+    def cleanup(self, ctx):
+        try:
+            movement_trace.stop(ctx)
+        finally:
+            cmd = ctx.rcon.cmd
+            cmd("scoreboard objectives remove ucShaftGot", allow_reject=True)
+            cmd("kill @e[type=item,tag=uc_shaft]", allow_reject=True)
+            cmd(f"fill -5 {STAND_Y} -5 5 {STAND_Y+1} 5 air", allow_reject=True)
+
+
+class PickupShaftLip(PickupShaftWood):
+    """The same drop with the measured offset and lava behind a solid rim."""
+    id = "pickup_shaft_lip"
+    start = (0.49, STAND_Y, 0.70)
+
+    def build(self, arena, ctx):
+        super().build(arena, ctx)
+        y = STAND_Y
+        arena._fill(-4, y+1, 1, -1, y+1, 3, "lava")
+        arena._fill(-4, y+1, 0, -2, y+1, 0, "lava")
+        ctx.rcon.cmd(f"setblock 1 {y+1} -1 netherrack")
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        yield Criterion("held full health out of lava at the rim", ctx.geo.get("min_hp") == 20
+                        and ctx.geo.get("lava_ticks") == 0,
+                        f"min HP={ctx.geo.get('min_hp')} lava ticks={ctx.geo.get('lava_ticks')}")
+
+
+class PickupShaftOffset(PickupShaftWood):
+    """Use the observed start with the dry approach."""
+    id = "pickup_shaft_offset"
+    start = PickupShaftLip.start
+
+
+class PickupShaftRim(PickupShaftLip):
+    """Keep the rim and return to the centred start."""
+    id = "pickup_shaft_rim"
+    start = PickupShaftWood.start
+
+
 class PickupDropSide(PickupDrop):
     """The flat drop moved OFF the line the bot walks, to check the control is a control.
 
@@ -2747,4 +2877,4 @@ SCENARIOS = [CraftTable, CraftWoodPickaxe, CraftPickaxeMixedWood, CraftFullInven
              CraftIronPickaxe, WanderRecovery, CraftAtDistantTable, CraftSpareTable,
              ChopTree, ChopCanopy, MineDiamond, MineCoal, GotoThenMine, EscapeLava, EscapeLavaPool, EscapeLavaStep, EscapeLavaDeep, EscapeLavaDeepKit, EscapeLavaDeepFed,
              PickupDrop, PickupDropSide, PickupDropLedge, PickupDropPit,
-             PickupPackedWood, PickupExactWood, PickupMinableDrop, PickupAfterGoto, PortalLavaLake, LavaFarLake, LavaBoxedSource]
+             PickupPackedWood, PickupExactWood, PickupShaftWood, PickupShaftLip, PickupShaftOffset, PickupShaftRim, PickupMinableDrop, PickupAfterGoto, PortalLavaLake, LavaFarLake, LavaBoxedSource]
