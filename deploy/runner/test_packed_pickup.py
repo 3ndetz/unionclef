@@ -26,8 +26,8 @@ class PackedPickupTests(unittest.TestCase):
 
     def test_shaft_requires_a_loaded_drop_route_and_a_quiet_finish(self):
         case = PickupShaftWood()
-        items = {"minecraft:warped_stem": 1, "minecraft:ender_pearl": 14}
-        g = dict(final=items, staged=True, taken=1, start_age=113, up_age=137, rest=20)
+        items = {"minecraft:warped_stem": 1, "minecraft:ender_pearl": 14, "minecraft:netherrack": 47}
+        g = dict(final=items, staged=True, taken=1, start_age=113, up_age=137, rest=20, used=1, rungs=1)
         ctx = SimpleNamespace(geo=g, deaths=lambda: 0)
         self.assertTrue(all(c.ok for c in case.judge(ctx)))
         for key in list(g):

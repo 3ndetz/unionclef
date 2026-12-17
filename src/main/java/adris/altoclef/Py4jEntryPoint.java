@@ -5202,6 +5202,8 @@ public class Py4jEntryPoint {
 
     /** Bounces counted in the last/current crossing — non-zero means the task really ran. */
     public int slimeBounces() { return kaptainwutax.tungsten.task.SlimeBounceTask.getBounces(); }
+
+    /** Rungs gained in the last or current pillar, including climbing. Check inventory for block use. */
     public int pillarPlaced() { return kaptainwutax.tungsten.task.PillarTask.getPlaced(); }
 
     // Movement lever for the cognitive agent — the keystone that ties perception

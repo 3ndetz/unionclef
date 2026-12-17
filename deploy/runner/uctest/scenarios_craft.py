@@ -2563,6 +2563,8 @@ class PickupShaftWood(CraftTable):
             cmd(f"give {name} {item} {amount}")
         cmd("scoreboard objectives add ucShaftGot minecraft.picked_up:minecraft.warped_stem")
         cmd(f"scoreboard players set {name} ucShaftGot 0")
+        cmd("scoreboard objectives add ucShaftUse minecraft.used:minecraft.netherrack")
+        cmd(f"scoreboard players set {name} ucShaftUse 0")
         cmd(f'summon minecraft:item 2.85 {STAND_Y+2} 0.25 '
             '{Item:{id:"minecraft:warped_stem",count:1},PickupDelay:0s,Tags:["uc_shaft"]}')
         time.sleep(1)
@@ -2572,7 +2574,7 @@ class PickupShaftWood(CraftTable):
                 or max(abs(a-b) for a,b in zip(pos, self.start)) > 0.04
                 or max(abs(a-b) for a,b in zip(drop, (2.85, STAND_Y+2, 0.25))) > 0.1
                 or inventory_counts(ctx.bot.py.call("getInventoryFull")) != self.pack
-                or _read_score(ctx, "ucShaftGot") != 0):
+                or _read_score(ctx, "ucShaftGot") != 0 or _read_score(ctx, "ucShaftUse") != 0):
             raise RuntimeError(f"unqualified shaft at {pos} with drop {drop}")
         ctx.geo["staged"] = True
         movement_trace.start(ctx, "shaft")
@@ -2607,6 +2609,8 @@ class PickupShaftWood(CraftTable):
         try:
             self.drive_tick(ctx, self.duration)
             ctx.geo["taken"] = _read_score(ctx, "ucShaftGot")
+            ctx.geo["used"] = _read_score(ctx, "ucShaftUse")
+            ctx.geo["rungs"] = ctx.bot.py.call("pillarPlaced")
             ctx.geo["final"] = inventory_counts(ctx.bot.py.call("getInventoryFull"))
         finally:
             super().drive_stop(ctx)
@@ -2619,6 +2623,10 @@ class PickupShaftWood(CraftTable):
                              and final.get("minecraft:warped_stem") == 1
                              and final.get("minecraft:ender_pearl") == 14 and not ctx.deaths()),
                         f"start={g.get('start_age')} pickups={g.get('taken')} inventory={final}")
+        yield Criterion("one rung and one server-confirmed placement",
+                        g.get("rungs") == 1 and g.get("used") == 1
+                        and final.get("minecraft:netherrack") == self.pack["minecraft:netherrack"] - 1,
+                        f"rungs={g.get('rungs')} used={g.get('used')} left={final.get('minecraft:netherrack')}")
         yield Criterion("released the route on the upper floor after the pickup",
                         "start_age" in g and g.get("up_age", -1) > g["start_age"] and g.get("rest", 0) >= 20,
                         f"top={g.get('up_age')} quiet={g.get('rest', 0)}")
@@ -2629,6 +2637,7 @@ class PickupShaftWood(CraftTable):
         finally:
             cmd = ctx.rcon.cmd
             cmd("scoreboard objectives remove ucShaftGot", allow_reject=True)
+            cmd("scoreboard objectives remove ucShaftUse", allow_reject=True)
             cmd("kill @e[type=item,tag=uc_shaft]", allow_reject=True)
             cmd(f"fill -5 {STAND_Y} -5 5 {STAND_Y+1} 5 air", allow_reject=True)
 

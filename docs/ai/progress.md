@@ -1,5 +1,21 @@
 # Progress
 
+## 2026-12-17 - Count the final rung on arrival
+
+- Investigate. The shaft route spent one block, but PillarTask reported
+  zero placements. The arrival branch returned before the next height
+  sample. A climb can also gain height without a placement.
+- Plan. Count each gain once on contact, including the last one. Report
+  accepted clicks separately and check the server before claiming a
+  placement.
+- Implement. The completion and progress paths share recordRung. The
+  pickup_shaft_lip and pickup_shaft_offset gates now require one rung,
+  one netherrack use, a stack of 47 down from 48 and a quiet landing.
+  Both cases passed twice on reserveStock. The four climbs took 45,
+  27, 28 and 28 player ticks from GetToDropTask. All four picked up
+  one stem, retained 14 pearls and 20 HP and spent zero ticks in lava.
+  The trace ended with 36, 53, 46 and 46 quiet samples.
+
 ## 2026-12-17 - Budget both picks before leaving a Nether workbench
 
 - Investigate. From dec15-pick-nine the last stone pick had nine uses.

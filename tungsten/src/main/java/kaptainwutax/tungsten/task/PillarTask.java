@@ -29,7 +29,7 @@ public class PillarTask {
     private static int targetY;
     private static int climbGoalY;   // the FINAL height this climb is heading to (for the visual);
                                      // the tower is built in chunks, but the whole column is drawn.
-    private static int placed;
+    private static volatile int rungs;
     /** Ticks since the body last RESTED a rung higher (G82); NaN lastY = it has not rested yet. */
     private static int sinceRung;
     private static double lastY;
@@ -154,7 +154,7 @@ public class PillarTask {
         targetZ = tz;
         targetY = ty;
         climbGoalY = ty;
-        placed = 0;
+        rungs = 0;
         sinceRung = 0;
         centerTicks = 0;
         dAir = dPlaceAt = dReadyNull = dTryFalse = dPlaced = dInsideCell = dJumpStolen = dSneakWait = 0;
@@ -183,7 +183,18 @@ public class PillarTask {
     static synchronized void stopForReach() {
         if (active && fromReachRoute) stop();
     }
-    public static int getPlaced() { return placed; }
+    /** Resting height gains in this climb, including climbables. Use inventory for block cost. */
+    public static int getPlaced() { return rungs; }
+
+    private static boolean recordRung(boolean resting, double y) {
+        if (!resting) return false;
+        if (Double.isNaN(lastY)) lastY = y;
+        if (y - lastY <= 0.5) return false;
+        rungs++;
+        lastY = y;
+        sinceRung = 0;
+        return true;
+    }
 
     public static void stop() {
         active = false;
@@ -234,7 +245,12 @@ public class PillarTask {
 
         // reached target height (standing on / at the target level)
         if (player.getY() >= targetY - 0.05 && player.isOnGround()) {
-            Debug.logMessage("Pillar done at y=" + String.format("%.1f", player.getY()) + " (placed " + placed + ")");
+            // Baritone MovementPillar.java:271-273 checks the supported
+            // destination before success. Count that landing too. The
+            // early return used to omit the last rung on every shaft.
+            recordRung(true, player.getY());
+            Debug.logMessage("Pillar done at y=" + String.format("%.1f", player.getY())
+                    + " (rungs " + rungs + ", accepted clicks " + dPlaced + ")");
             clearRefusal();
             stop();
             return;
@@ -465,12 +481,7 @@ public class PillarTask {
         // a climbable it is going up (G66). A hop's apex is not a rung (G82): the old test
         // credited "y rose by 0.5" from mid-air and then could not see a hopping body as stuck.
         boolean resting = player.isOnGround() || climbing;
-        if (resting && Double.isNaN(lastY)) lastY = player.getY();
-        if (resting && player.getY() - lastY > 0.5) {
-            placed++;
-            lastY = player.getY();
-            sinceRung = 0;
-        } else if (++sinceRung > RUNG_TIMEOUT_TICKS) {
+        if (!recordRung(resting, player.getY()) && ++sinceRung > RUNG_TIMEOUT_TICKS) {
             // SAY WHY, NOT JUST THAT. A tower that places nothing has one of four reasons --
             // never airborne, no cell to place into, the crosshair not on the support's top
             // face, or the click refused -- and "stuck" alone named none of them (canopy_drop
