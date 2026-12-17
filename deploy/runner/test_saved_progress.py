@@ -49,7 +49,7 @@ class SavedProgressTests(unittest.TestCase):
         self.save = root / "playerdata" / (identity + ".dat")
         (root / "stats" / (identity + ".json")).write_text(json.dumps({"stats": {
             "minecraft:custom": {"minecraft:damage_taken": 240, "minecraft:aviate_one_cm": 2587},
-            "minecraft:picked_up": {"minecraft:ender_pearl": 23}}}))
+            "minecraft:picked_up": {"minecraft:ender_pearl": 23, "minecraft:blaze_rod": 4}}}))
         (root / "advancements" / (identity + ".json")).write_text(json.dumps({
             "minecraft:end/kill_dragon": {"done": False},
             "minecraft:nether/find_fortress": {"done": True}}))
@@ -62,6 +62,7 @@ class SavedProgressTests(unittest.TestCase):
         self.assertEqual(report["carried"]["ender_pearl"], 13)
         self.assertEqual(report["carried"]["elytra"], 1)
         self.assertEqual(report["pearlPickups"], 23)
+        self.assertEqual(report["blazeRodPickups"], 4)
         self.assertEqual(report["damageTenths"], 240)
         self.assertEqual(report["glideCm"], 2587)
         self.assertEqual(report["kills"]["ender_dragon"], 0)
@@ -76,7 +77,7 @@ class SavedProgressTests(unittest.TestCase):
         link = {"parent": start["save"], "raw_resume": True}
         end = dict(start, observation=link, save="end",
                    completed=start["completed"] + ["end/kill_dragon"],
-                   pearlPickups=24, carried=dict(start["carried"], ender_pearl=12),
+                   pearlPickups=24, blazeRodPickups=5, carried=dict(start["carried"], ender_pearl=12),
                    kills=dict(start["kills"], ender_dragon=1))
         report = saved_change(start, end)
         self.assertEqual(["end/kill_dragon"], report["newAdvancements"])
@@ -85,6 +86,9 @@ class SavedProgressTests(unittest.TestCase):
         self.assertEqual(0, report["glideCm"])
         self.assertEqual(1, report["kills"]["ender_dragon"])
         self.assertEqual(1, report["pearlPickups"])
+        # A pickup followed by crafting or death need not increase the inventory.
+        self.assertEqual(1, report["blazeRodPickups"])
+        self.assertEqual(0, report["carriedChange"]["blaze_rod"])
         self.assertEqual(-1, report["carriedChange"]["ender_pearl"])
         for old, new, first in ((False, True, True), (True, True, False), (False, False, False)):
             self.assertIs(first, saved_change(dict(start, seenCredits=old),
@@ -96,7 +100,7 @@ class SavedProgressTests(unittest.TestCase):
         end = dict(start, observation={"parent": start["save"]}, save="end")
         for changed in (dict(player="tester2"), dict(observation={"parent": "elsewhere"}),
                         dict(observation=None), dict(completed=[]), dict(glideCm=0),
-                        dict(damageTenths=239), dict(seenCredits=False)):
+                        dict(damageTenths=239), dict(blazeRodPickups=3), dict(seenCredits=False)):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 saved_change(start, dict(end, **changed))
 

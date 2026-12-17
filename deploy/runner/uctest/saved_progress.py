@@ -102,6 +102,7 @@ def saved_progress(folder, name):
         "deaths": stat("custom", "deaths"), "damageTenths": stat("custom", "damage_taken"),
         "kills": {mob: stat("killed", mob) for mob in ("enderman", "blaze", "ender_dragon")},
         "pearlPickups": stat("picked_up", "ender_pearl"),
+        "blazeRodPickups": stat("picked_up", "blaze_rod"),
         "completed": [key for key in ADVANCEMENTS if progress.get("minecraft:" + key, {}).get("done") is True],
         "seenCredits": bool(player["seenCredits"]) if "seenCredits" in player else None,
         "glideCm": stat("custom", "aviate_one_cm"),
@@ -132,5 +133,5 @@ def saved_change(start, end):
         "carriedChange": {key: n - start["carried"][key] for key, n in end["carried"].items()},
         "kills": {key: change(start["kills"][key], n) for key, n in end["kills"].items()},
         **{key: change(start[key], end[key])
-           for key in ("deaths", "damageTenths", "pearlPickups", "glideCm")},
+           for key in ("deaths", "damageTenths", "pearlPickups", "blazeRodPickups", "glideCm")},
     }

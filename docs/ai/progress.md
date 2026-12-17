@@ -1,5 +1,18 @@
 # Progress
 
+## 2026-12-17 - Distinguish a blaze kill from a rod pickup
+
+- Investigate. A blaze kill followed by a death and an empty hotbar
+  does not establish whether the player picked up a rod.
+- Plan. Compare the player's cumulative blaze rod pickup statistic
+  alongside the kills and the inventory change in each linked save.
+- Implement. Added blazeRodPickups to the checkpoint report and the
+  interval delta. Tested a pickup with no net gain and a decreasing
+  counter. Both gravelA and brickA recorded one blaze kill, no rod
+  pickups and a death. These are separate branches of the same world.
+  brickB recorded none of those events. The runner suite ran 247
+  tests with one skip and no failures.
+
 ## 2026-12-17 - Keep a respawn out of the last live saves
 
 - Investigate. The gravelA periodic save at 765 s recorded 3,328
