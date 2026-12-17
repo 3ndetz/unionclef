@@ -201,7 +201,7 @@ def restore_checkpoint(name):
     return _cp.restore(name)
 
 
-def cp_save(name, note="", *, portals=None, exploration=None):
+def cp_save(name, note="", *, portals=None, exploration=None, expected_deaths=None):
     """Keep the last portals and completed search history with this world snapshot."""
     if portals is None:
         try:
@@ -221,7 +221,7 @@ def cp_save(name, note="", *, portals=None, exploration=None):
         extra["exploration"] = exploration
     else:
         print("  no exploration snapshot available")
-    return _cp.save(name, note=note, extra=extra)
+    return _cp.save(name, note=note, extra=extra, expected_deaths=expected_deaths)
 
 
 def _restore_client_memory(meta):
@@ -1291,7 +1291,7 @@ def _run():
     # Take the baseline before periodic saves can evict or replace it.
     # Saved statistics are cumulative, including deaths on earlier runs.
     _baseline = None
-    if FROM_CP and SAVE_END:
+    if FROM_CP:
         try:
             _baseline = saved_progress(_cp.ROOT / FROM_CP, BOT)
         except Exception as error:  # noqa: BLE001 - supplementary evidence only
@@ -1337,10 +1337,17 @@ def _run():
     fps_samples = []
     _cp_last = time.time(); _cp_prefix = time.strftime("cp%m%d-%H%M"); _cp_series = []
 
+    def _save_alive(name, note=""):
+        # A respawn between the poll and the copy must never replace a
+        # rung or push the last two live checkpoints out of the series.
+        # Long diagnostic runs can still save after an observed death.
+        deaths = _baseline["deaths"] if _baseline is not None and not _lava_died[0] else None
+        return cp_save(name, note, expected_deaths=deaths)
+
     def _save_series(note):
         name = f"{_cp_prefix}-t{int(time.time() - t0)}"
         try:
-            return save_in_series(_cp_series, CP_KEEP, name, note, save=cp_save, drop=_cp.drop)
+            return save_in_series(_cp_series, CP_KEEP, name, note, save=_save_alive, drop=_cp.drop)
         except Exception as exc:
             print(f"  checkpoint failed: {str(exc)[:120]}")
             return False
@@ -1385,9 +1392,6 @@ def _run():
         print("  run starts in the nether -- preserving the entry checkpoint")
     while time.time()-t0 < MINUTES*60:
         time.sleep(20)
-        if CP_EVERY and time.time() - _cp_last >= CP_EVERY * 60:
-            _save_series(f"periodic, {int((time.time() - t0) / 60)} min into run {RUN_SEQ[0]}")
-            _cp_last = time.time()
         try:
             gs = py4j("gs")
             sampled_at = time.time() - t0  # Before copying any checkpoints.
@@ -1456,7 +1460,7 @@ def _run():
                 # the next stage that is never older than the newest run to get this far.
                 _rn = "rung-" + re.sub(r"[^a-z0-9]+", "-", _new_rungs[-1].lower()).strip("-")
                 try:
-                    _rung_saved = cp_save(_rn, note=f"rung {', '.join(_new_rungs)} at {int(time.time() - t0)}s, run {RUN_SEQ[0]}")
+                    _rung_saved = _save_alive(_rn, note=f"rung {', '.join(_new_rungs)} at {int(time.time() - t0)}s, run {RUN_SEQ[0]}")
                 except Exception as _re:              # noqa: BLE001
                     print(f"  rung checkpoint failed: {str(_re)[:120]}")
             # EVERY LAVA ENTRY AND DEATH, WITH ITS SNAPSHOT, AS IT HAPPENS (2026-09-25). The client's
@@ -1616,6 +1620,11 @@ def _run():
         if STOP_ON_DEATH and _lava_died[0]:
             print("  window ended after a confirmed death (--stop-on-death)")
             break
+        # Check for death before copying the next periodic save. The
+        # objective capture above already resets this clock on success.
+        if CP_EVERY and time.time() - _cp_last >= CP_EVERY * 60:
+            _save_series(f"periodic, {int((time.time() - t0) / 60)} min into run {RUN_SEQ[0]}")
+            _cp_last = time.time()
     # Leave the world before stopping defence: the server continues ticking
     # through diagnostics and checkpoint copying, including drowning damage.
     _ending = py4j("end-observation", t=45)

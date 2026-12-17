@@ -145,6 +145,26 @@ class CheckpointWriteTests(unittest.TestCase):
         self.assertEqual(self.commands[-1], "save-on")
         self.assertTrue((self.old / "marker").exists())
 
+    def test_life_check_rejects_respawn_or_dead_player_before_install(self):
+        for deaths, hp in ((3328, 20.0), (3327, 0), (3326, 20.0)):
+            with self.subTest(deaths=deaths, hp=hp), patch.object(
+                    checkpoint, "saved_progress", return_value={"deaths": deaths, "health": hp}) as reader:
+                self.assertEqual(checkpoint.save("last", expected_deaths=3327), {})
+                self.assertEqual((self.old / "marker").read_text(), "good")
+                self.assertNotEqual(reader.call_args.args[0], self.old)
+                self.assertEqual(list(self.root.iterdir()), [self.old])
+                self.assertEqual(self.commands[-1], "save-on")
+
+    def test_life_check_allows_survivor_but_end_save_is_unconditional(self):
+        with patch.object(checkpoint, "saved_progress",
+                          return_value={"deaths": 0, "health": 1.0}) as reader:
+            self.assertTrue(checkpoint.save("last", expected_deaths=0))
+            reader.assert_called_once()
+            self.assertFalse((self.old / "marker").exists())
+            reader.reset_mock()
+            self.assertTrue(checkpoint.save("end"))
+            reader.assert_not_called()
+
     def test_incomplete_archive_cannot_displace_last(self):
         self.include_playerdata = False
         with self.assertRaisesRegex(RuntimeError, "missing"):

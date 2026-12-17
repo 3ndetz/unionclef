@@ -170,7 +170,7 @@ def _flushed_origin(dst, filename):
         tmp.unlink(missing_ok=True)
 
 
-def save(name, note="", extra=None):
+def save(name, note="", extra=None, *, expected_deaths=None):
     free = disk_free_gb()
     if free < MIN_FREE_GB:
         print(f"[checkpoint] NOT saving {name}: only {free:.0f} GB free on the disk (< {MIN_FREE_GB})")
@@ -189,6 +189,15 @@ def save(name, note="", extra=None):
         staged = pathlib.Path(tmp) / "new"
         (staged / "world").mkdir(parents=True)
         meta = _write_snapshot(staged, name, note, extra)
+        if expected_deaths is not None:
+            # The world keeps ticking between the last poll and save-all.
+            # gravelA t765 was a respawn labelled "before a death".
+            # Check the flushed stats before replacing a good checkpoint.
+            current = saved_progress(staged, BOT)
+            if current["deaths"] != expected_deaths or not current["health"] > 0:
+                print(f"[checkpoint] skipping {name}, the starting life ended "
+                      f"(deaths {expected_deaths} -> {current['deaths']}, hp {current['health']})")
+                return {}
         replacing = dst.exists()
         if replacing:
             dst.rename(backup)

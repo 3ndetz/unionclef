@@ -1,5 +1,21 @@
 # Progress
 
+## 2026-12-17 - Keep a respawn out of the last live saves
+
+- Investigate. The gravelA periodic save at 765 s recorded 3,328
+  deaths and an empty inventory. The poll did not notice the death
+  until 785 s. Labelling the intervening save as a recovery point
+  could also evict the last usable copy.
+- Plan. Compare the staged player and death count with the starting
+  save before replacing a live checkpoint or rotating the series.
+  Keep explicit end saves available for post-mortem comparisons.
+- Implement. Check the death poll before periodic saves and verify
+  the flushed files before publication. In a separate directory the
+  real player data from dec15-brick-blaze passed, the respawn at
+  765 s was rejected and the deliberate end save still worked.
+  59 focused checks passed. The runner suite ran 239 tests with one
+  skip and no failures.
+
 ## 2026-12-17 - Compare saved outcomes across a survival interval
 
 - Investigate. The starting save already had 3,327 deaths and 41
