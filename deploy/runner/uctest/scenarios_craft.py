@@ -17,6 +17,16 @@ import time
 
 from .arena import FLOOR_Y, STAND_Y
 from .scenario import Criterion, Scenario
+from .survival import inventory_counts
+
+
+def _read_score(ctx, objective):
+    # harness.score defaults to zero on a malformed reply. An unreadable
+    # counter must not certify that nothing was thrown away.
+    answer = ctx.rcon.cmd(f"scoreboard players get {ctx.bot.name} {objective}",
+                          allow_reject=True)
+    words = (answer or "").partition(" has ")[2].split()
+    return int(words[0]) if words and words[0].isdigit() else None
 
 
 def _count(ctx, needle):
@@ -1761,6 +1771,85 @@ class PickupDrop(CraftTable):
                         (" ".join(parts) if parts else "unread"), gate=False)
 
 
+class PickupPackedWood(PickupDrop):
+    """spanA. A full pack, no wood, a vacant cursor and one cheap stack."""
+    id = "pickup_packed_wood"
+    duration = 32
+    tier = "gate"
+    item = "oak_log"
+    carried = 0
+    objectives = {"ucWoodGot": "minecraft.picked_up:minecraft.oak_log",
+                  "ucSandOut": "minecraft.dropped:minecraft.sand",
+                  "ucStoneOut": "minecraft.dropped:minecraft.andesite"}
+
+    def starting_items(self):
+        items = {"minecraft:stone_axe": 1, "minecraft:cooked_mutton": 4,
+                 "minecraft:ender_pearl": 14, "minecraft:sand": 1,
+                 "minecraft:andesite": (31 if self.carried else 32) * 64}
+        if self.carried:
+            items["minecraft:oak_log"] = self.carried
+        return items
+
+    def drive_start(self, ctx):
+        name, r = ctx.bot.name, ctx.rcon
+        r.cmd(f"clear {name}", allow_reject=True)
+        r.cmd("kill @e[type=item]", allow_reject=True)
+        for item, amount in self.starting_items().items():
+            r.cmd(f"give {name} {item} {amount}")
+        for obj, kind in self.objectives.items():
+            r.cmd(f"scoreboard objectives add {obj} {kind}")
+            r.cmd(f"scoreboard players set {name} {obj} 0")
+        time.sleep(1)
+        inv = ctx.bot.py.call("getInventoryFull")
+        if (inventory_counts(inv) != self.starting_items()
+                or any(s["empty"] for s in inv["slots"][:36])):
+            raise RuntimeError("expected 36 occupied pack slots")
+        ctx.geo["packed"] = True
+        ctx.bot.py.call("resetRunCounters")
+        r.cmd(f'summon minecraft:item 4.5 {STAND_Y} 1.5 '
+              '{Item:{id:"minecraft:oak_log",count:1},PickupDelay:0s}')
+        ctx.bot.cmd(f"@get oak_log {self.carried + 1}")
+
+    def early_stop(self, ctx):
+        return _count(ctx, self.item) == self.carried + 1
+
+    def drive_stop(self, ctx):
+        try:
+            ctx.geo["scores"] = {key: _read_score(ctx, key) for key in self.objectives}
+            ctx.geo["final"] = inventory_counts(ctx.bot.py.call("getInventoryFull"))
+        finally:
+            super().drive_stop(ctx)
+
+    def judge(self, ctx):
+        scores = ctx.geo.get("scores", {})
+        final = ctx.geo.get("final") or {}
+        logs = final.get("minecraft:oak_log", 0)
+        yield Criterion("full pack collected the loose log", ctx.geo.get("packed") is True
+                        and logs == self.carried + 1 and scores.get("ucWoodGot") == 1,
+                        f"logs={self.carried}->{logs} scores={scores}")
+        expected = self.starting_items()
+        if not self.carried:
+            expected.pop("minecraft:sand")
+        expected["minecraft:oak_log"] = self.carried + 1
+        yield Criterion("made only the required space", final == expected
+                        and scores.get("ucSandOut") == int(not self.carried)
+                        and scores.get("ucStoneOut") == 0,
+                        f"sand={final.get('minecraft:sand', 0)} pearls={final.get('minecraft:ender_pearl')}")
+
+    def cleanup(self, ctx):
+        try:
+            for obj in self.objectives:
+                ctx.rcon.cmd(f"scoreboard objectives remove {obj}", allow_reject=True)
+        finally:
+            super().cleanup(ctx)
+
+
+class PickupExactWood(PickupPackedWood):
+    """One log fits in the last slot of a stack. Keep every other item."""
+    id = "pickup_exact_wood"
+    carried = 63
+
+
 class PickupDropSide(PickupDrop):
     """The flat drop moved OFF the line the bot walks, to check the control is a control.
 
@@ -2047,4 +2136,4 @@ SCENARIOS = [CraftTable, CraftWoodPickaxe, CraftPickaxeMixedWood, CraftFullInven
              CraftIronPickaxe, WanderRecovery, CraftAtDistantTable,
              ChopTree, ChopCanopy, MineDiamond, MineCoal, GotoThenMine, EscapeLava, EscapeLavaPool, EscapeLavaStep, EscapeLavaDeep, EscapeLavaDeepKit, EscapeLavaDeepFed,
              PickupDrop, PickupDropSide, PickupDropLedge, PickupDropPit,
-             PickupMinableDrop, PickupAfterGoto, PortalLavaLake, LavaFarLake, LavaBoxedSource]
+             PickupPackedWood, PickupExactWood, PickupMinableDrop, PickupAfterGoto, PortalLavaLake, LavaFarLake, LavaBoxedSource]

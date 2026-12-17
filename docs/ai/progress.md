@@ -1,5 +1,23 @@
 # Progress
 
+## 2026-12-17 - Collect wood with all 36 slots occupied
+
+- Investigate. spanA mined 14 stems and picked up none. The empty
+  cursor counted as an empty inventory slot. The stack comparison also
+  rejected exact fits and treated stacks with different components as
+  interchangeable. Two packed controls at 29.1 and 29.5 FPS picked up
+  zero logs. The 63 to 64 control worked through vanilla pickup.
+- Plan. Count actual slots and check stack components and remaining
+  capacity. A loose stack can be split. Record the inventory and the
+  server counters for pickups and discarded items on both courses.
+- Implement. roomTools at 30 FPS picked up one log for one sand. The
+  63 to 64 case kept the sand. Both kept every andesite stack and 14
+  pearls. From dec15-span-stem, roomA picked up six stems, crafted
+  four planks, one table and a stone pick. The save dec15-room-pick
+  holds 14 pearls at 20 HP and food 18. Later the player fell into
+  lava at the start of another chunk and lost the pearls. The bridge
+  arrival test tracks that failure separately.
+
 ## 2026-12-17 - Reach a gateway beyond the loaded End chunks
 
 - Investigate. In end_gateway_search the client saw the active exit

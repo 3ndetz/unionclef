@@ -131,11 +131,8 @@ public class InventorySubTracker extends Tracker {
                 continue;
             ItemStack stackToAddTo = StorageHelper.getItemStackInSlot(toCheckStackable);
             // We must have SOME room left, then we decide whether we care about having ENOUGH
-            if (!stackToAddTo.isEmpty() && ItemHelper.canStackTogether(item, stackToAddTo)) {
-                int roomLeft = stackToAddTo.getMaxCount() - stackToAddTo.getCount();
-                if (acceptPartial || roomLeft > item.getCount()) {
-                    result.add(toCheckStackable);
-                }
+            if (!stackToAddTo.isEmpty() && ItemHelper.canStackTogether(item, stackToAddTo, acceptPartial)) {
+                result.add(toCheckStackable);
             }
         }
         // Then add air slots that can insert our item
@@ -165,8 +162,13 @@ public class InventorySubTracker extends Tracker {
         return result;
     }
 
-    public boolean hasEmptySlot(boolean playerInventoryOnly) {
-        return hasItem(playerInventoryOnly, Items.AIR);
+    public synchronized boolean hasEmptySlot(boolean playerInventoryOnly) {
+        // Baritone InventoryBehavior.java:95-102 checks actual inventory slots.
+        // hasItem also checks the cursor, whose empty stack is AIR. In spanA
+        // this kept all 36 slots occupied while the bot stood on six logs.
+        ensureUpdated();
+        return itemToSlotPlayer.containsKey(Items.AIR)
+                || (!playerInventoryOnly && itemToSlotContainer.containsKey(Items.AIR));
     }
 
     private void registerItem(ItemStack stack, Slot slot, boolean isSlotPlayerInventory) {

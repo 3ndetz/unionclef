@@ -414,11 +414,21 @@ public class ItemHelper {
         return mod.getModSettings().isThrowaway(stack.getItem()) || mod.getModSettings().shouldThrowawayUnusedItems();
     }
 
-    @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     public static boolean canStackTogether(ItemStack from, ItemStack to) {
-        if (to.isEmpty() && from.getCount() <= from.getMaxCount())
-            return true;
-        return to.getItem().equals(from.getItem()) && (from.getCount() + to.getCount() < to.getMaxCount());
+        return canStackTogether(from, to, false);
+    }
+
+    /** Vanilla PlayerInventory.canStackAddMore uses components as well as item type. */
+    public static boolean canStackTogether(ItemStack from, ItemStack to, boolean acceptPartial) {
+        if (from.isEmpty()) return true;
+        if (to.isEmpty()) return acceptPartial || from.getCount() <= from.getMaxCount();
+        //#if MC >= 12005
+        if (!ItemStack.areItemsAndComponentsEqual(from, to)) return false;
+        //#else
+        //$$ if (!ItemStack.canCombine(from, to)) return false;
+        //#endif
+        int room = to.getMaxCount() - to.getCount();
+        return acceptPartial ? room > 0 : room >= from.getCount();
     }
 
     /**

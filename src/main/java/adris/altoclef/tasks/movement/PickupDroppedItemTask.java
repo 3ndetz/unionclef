@@ -549,7 +549,9 @@ public class PickupDroppedItemTask extends AbstractDoToClosestObjectTask<ItemEnt
         boolean touching = _mod.getEntityTracker().isCollidingWithPlayer(itemEntity);
         if (touching) {
             if (_freeInventoryIfFull) {
-                if (_mod.getItemStorage().getSlotsThatCanFitInPlayerInventory(itemEntity.getStack(), false).isEmpty()) {
+                // A loose entity may split over several available stacks.
+                // Let vanilla insert what fits before discarding anything.
+                if (_mod.getItemStorage().getSlotsThatCanFitInPlayerInventory(itemEntity.getStack(), true).isEmpty()) {
                     return new EnsureFreeInventorySlotTask();
                 }
             }
