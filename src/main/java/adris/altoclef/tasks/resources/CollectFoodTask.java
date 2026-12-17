@@ -1,6 +1,7 @@
 package adris.altoclef.tasks.resources;
 
 import adris.altoclef.AltoClef;
+import adris.altoclef.tasks.container.CookFood;
 import adris.altoclef.Debug;
 import adris.altoclef.TaskCatalogue;
 import adris.altoclef.multiversion.item.ItemVer;
@@ -108,13 +109,23 @@ public class CollectFoodTask extends Task {
     }
 
     /**
-     * Raw meat is worth its cooked value only where it can be cooked. The smoker needs a crafting
-     * table, logs and a furnace, which this task only gathers in the Overworld; in the Nether the
-     * meat is eaten raw, so crediting it as cooked would declare the target met while the real
-     * inventory score (what {@link #isFinished()} reads) stays short, and the task would never end.
+     * Credit raw meat at its cooked value only where the general cooking task
+     * can gather missing supplies. Elsewhere count the actual food until a
+     * locally supplied batch has finished.
      */
     private static boolean canCookHere() {
         return WorldHelper.getCurrentDimension() == Dimension.OVERWORLD;
+    }
+
+    /** Return a cooking task only if the entire batch can be supplied here. */
+    public static Task cookFromSupplies(AltoClef mod) {
+        for (CookableFoodTarget food : COOKABLE_FOODS) {
+            int raw = mod.getItemStorage().getItemCountInventoryOnly(food.getRaw());
+            if (raw <= 0) continue;
+            Task task = CookFood.fromSupplies(mod, food.batch(mod, raw));
+            if (task != null) return task;
+        }
+        return null;
     }
 
     private static double getFoodPotential(ItemStack food) {
@@ -249,10 +260,7 @@ public class CollectFoodTask extends Task {
                 if (!canCookHere()) break;
                 int rawCount = mod.getItemStorage().getItemCount(cookable.getRaw());
                 if (rawCount > 0) {
-                    //Debug.logMessage("STARTING COOK OF " + cookable.getRaw().getTranslationKey());
-                    int toSmelt = rawCount + mod.getItemStorage().getItemCount(cookable.getCooked());
-                    smeltTask = adris.altoclef.tasks.container.CookFood.task(mod,
-                            new SmeltTarget(new ItemTarget(cookable.cookedFood, toSmelt), new ItemTarget(cookable.rawFood, rawCount)), true);
+                    smeltTask = CookFood.task(mod, cookable.batch(mod, rawCount), true);
                     return smeltTask;
                 }
             }
@@ -621,6 +629,11 @@ public class CollectFoodTask extends Task {
 
         public Item getCooked() {
             return Objects.requireNonNull(TaskCatalogue.getItemMatches(cookedFood))[0];
+        }
+
+        private SmeltTarget batch(AltoClef mod, int rawCount) {
+            int total = rawCount + mod.getItemStorage().getItemCount(getCooked());
+            return new SmeltTarget(new ItemTarget(cookedFood, total), new ItemTarget(rawFood, rawCount));
         }
 
         public int getCookedUnits() {

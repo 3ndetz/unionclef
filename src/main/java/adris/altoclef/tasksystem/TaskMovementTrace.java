@@ -81,6 +81,21 @@ public final class TaskMovementTrace {
             row.put("pos", List.of(player.getX(), player.getY(), player.getZ()));
             row.put("vel", List.of(player.getVelocity().x, player.getVelocity().y, player.getVelocity().z));
             row.put("ground", player.isOnGround());
+            row.put("tableOpen", player.currentScreenHandler instanceof net.minecraft.screen.CraftingScreenHandler);
+            row.put("cursorEmpty", player.currentScreenHandler.getCursorStack().isEmpty());
+            if (player.currentScreenHandler == player.playerScreenHandler) {
+                int occupied = 0;
+                for (var input : adris.altoclef.util.slots.PlayerSlot.CRAFT_INPUT_SLOTS) {
+                    if (player.playerScreenHandler.getSlot(input.getWindowSlot()).hasStack()) occupied++;
+                }
+                row.put("personalGrid", occupied);
+                if (occupied > 0) {
+                    var result = player.playerScreenHandler.getSlot(
+                            adris.altoclef.util.slots.PlayerSlot.CRAFT_OUTPUT_SLOT.getWindowSlot()).getStack();
+                    if (!result.isEmpty()) row.put("personalResult",
+                            net.minecraft.registry.Registries.ITEM.getId(result.getItem()).toString());
+                }
+            }
             row.put("water", player.isTouchingWater());
             // Feet touching water does not establish oxygen loss. Keep eye submersion
             // and oxygen in this same client-tick snapshot as keys and task ownership.

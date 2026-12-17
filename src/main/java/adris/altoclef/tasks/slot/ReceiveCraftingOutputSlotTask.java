@@ -3,7 +3,6 @@ package adris.altoclef.tasks.slot;
 import adris.altoclef.AltoClef;
 import adris.altoclef.tasksystem.ITaskUsesCraftingGrid;
 import adris.altoclef.tasksystem.Task;
-import adris.altoclef.util.helpers.ItemHelper;
 import adris.altoclef.util.helpers.StorageHelper;
 import adris.altoclef.util.slots.CraftingTableSlot;
 import adris.altoclef.util.slots.PlayerSlot;
@@ -49,20 +48,31 @@ public class ReceiveCraftingOutputSlotTask extends Task implements ITaskUsesCraf
     @Override
     protected Task onTick() {
         ItemStack inOutput = StorageHelper.getItemStackInSlot(_slot);
-        ItemStack cursor = StorageHelper.getItemStackInCursorSlot();
-
-        boolean cursorSlotFree = cursor.isEmpty();
-
-        if (!cursorSlotFree && !ItemHelper.canStackTogether(inOutput, cursor)) {
+        if (inOutput.isEmpty()) return null;
+        if (!StorageHelper.getItemStackInCursorSlot().isEmpty()) {
             return new EnsureFreeCursorSlotTask();
         }
 
         AltoClef mod = AltoClef.getInstance();
 
+        // Baritone InventoryBehavior.java:94-130 chooses the destination
+        // before the swap and performs one move at a time. In latchA the
+        // last slot held two spare sticks. Taking the pick on the cursor
+        // let the parent close the table before the pick had a destination.
+        // Quick move may split the output across several compatible stacks.
+        int room = 0;
+        for (Slot slot : mod.getItemStorage().getSlotsThatCanFitInPlayerInventory(inOutput, true)) {
+            ItemStack stack = StorageHelper.getItemStackInSlot(slot);
+            room += stack.isEmpty() ? inOutput.getMaxCount() : stack.getMaxCount() - stack.getCount();
+        }
+        if (room < inOutput.getCount()) {
+            setDebugState("Making room for the crafting result");
+            return new EnsureFreeInventorySlotTask();
+        }
+
         int craftCount = inOutput.getCount() * getCraftMultipleCount(mod);
         int weWantToAddToInventory = _toTake - mod.getItemStorage().getItemCountInventoryOnly(inOutput.getItem());
-        boolean takeAll = weWantToAddToInventory >= craftCount;
-        if (takeAll && mod.getItemStorage().getSlotThatCanFitInPlayerInventory(inOutput, true).isPresent()) {
+        if (weWantToAddToInventory >= craftCount && room >= craftCount) {
             setDebugState("Quick moving output");
             mod.getSlotHandler().clickSlot(_slot, 0, SlotActionType.QUICK_MOVE);
             return null;

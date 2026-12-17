@@ -646,15 +646,33 @@ public class StorageHelper {
     }
 
     public static double calculateInventoryFuelCount(AltoClef mod) {
+        return calculateInventoryFuelCount(mod, item -> true);
+    }
+
+    /** Available smelts after reserving any materials needed for the station. */
+    public static double calculateInventoryFuelCount(AltoClef mod, Predicate<Item> available) {
         double result = 0;
-        if (!mod.getItemStorage().getItemStacksPlayerInventory(true).isEmpty()) {
-            for (ItemStack stack : mod.getItemStorage().getItemStacksPlayerInventory(true)) {
-                if (mod.getModSettings().isSupportedFuel(stack.getItem())) {
-                    result += ItemHelper.getFuelAmount(stack.getItem()) * stack.getCount();
-                }
+        for (ItemStack stack : mod.getItemStorage().getItemStacksPlayerInventory(true)) {
+            if (mod.getModSettings().isSupportedFuel(stack.getItem()) && available.test(stack.getItem())) {
+                // The ItemStack overload already includes the count. Two coal
+                // support sixteen smelts and cannot supply a batch of seventeen.
+                result += ItemHelper.getFuelAmount(stack);
             }
         }
         return result;
+    }
+
+    /**
+     * Number of batches left for an absolute inventory target. Baritone
+     * MineProcess.java:78-84 counts what is already in the pack against
+     * the requested total. Apply that count before rounding up by yield.
+     * The preview in the crafting output slot is not in the pack yet.
+     */
+    public static int remainingCrafts(AltoClef mod, RecipeTarget target) {
+        if (target.getOutputItem() == null) return 0;
+        int have = mod.getItemStorage().getItemCountInventoryOnly(target.getOutputItem());
+        int missing = target.getTargetCount() - have;
+        return missing <= 0 ? 0 : 1 + (missing - 1) / target.getRecipe().outputCount();
     }
 
     /**
@@ -665,14 +683,7 @@ public class StorageHelper {
         HashMap<Integer, Integer> slotUsedCounts = new HashMap<>();
         for (RecipeTarget target : targets) {
             CraftingRecipe recipe = target.getRecipe();
-            int need = 0;
-            if (target.getOutputItem() != null) {
-                need = target.getTargetCount();
-                need -= mod.getItemStorage().getItemCount(target.getOutputItem());
-            }
-            // need holds how many items we need to CRAFT
-            // However, a crafting recipe can output more than 1 of an item.
-            int materialsPerSlotNeeded = (int) Math.ceil((float) need / target.getRecipe().outputCount());
+            int materialsPerSlotNeeded = remainingCrafts(mod, target);
             for (int i = 0; i < materialsPerSlotNeeded; ++i) {
                 for (int slot = 0; slot < recipe.getSlotCount(); ++slot) {
                     ItemTarget needs = recipe.getSlot(slot);

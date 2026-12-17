@@ -15,6 +15,7 @@ import adris.altoclef.util.JankCraftingRecipeMapping;
 import adris.altoclef.util.RecipeTarget;
 import adris.altoclef.util.helpers.ItemHelper;
 import adris.altoclef.util.helpers.StorageHelper;
+import adris.altoclef.util.helpers.WorldHelper;
 import adris.altoclef.util.slots.PlayerSlot;
 import adris.altoclef.util.slots.Slot;
 import adris.altoclef.util.slots.CraftingTableSlot;
@@ -23,8 +24,8 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.screen.CraftingScreenHandler;
-import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.util.math.BlockPos;
 
 import java.util.*;
@@ -41,7 +42,19 @@ public class CraftInTableTask extends ResourceTask {
      * class is package-private and the py4j bridge lives outside the package. Same package, so the
      * writes still resolve.
      */
-    public static volatile int tblAsked, tblFound, tblLastDist;
+    public static volatile int tblAsked, tblFound, tblLastDist, tblLocal;
+
+    /** A single log supplies the four planks of a new crafting table. */
+    public static boolean hasTableMaterials(AltoClef mod) {
+        var inv = mod.getItemStorage();
+        return inv.getItemCountInventoryOnly(ItemHelper.PLANKS) >= 4
+                || inv.getItemCountInventoryOnly(ItemHelper.LOG) > 0;
+    }
+
+    static boolean isTableMaterial(Item item) {
+        return org.apache.commons.lang3.ArrayUtils.contains(ItemHelper.PLANKS, item)
+                || org.apache.commons.lang3.ArrayUtils.contains(ItemHelper.LOG, item);
+    }
 
     private final RecipeTarget[] targets;
 
@@ -117,32 +130,9 @@ public class CraftInTableTask extends ResourceTask {
      */
     @Override
     protected void onResourceStop(AltoClef mod, Task interruptTask) {
-        // Get the item stack in the cursor slot.
-        ItemStack cursorStack = StorageHelper.getItemStackInCursorSlot();
-
-        // If the cursor stack is not empty, handle it.
-        if (!cursorStack.isEmpty()) {
-            // Find a slot in the player inventory that can fit the cursor stack.
-            Optional<Slot> moveToSlot = mod.getItemStorage().getSlotThatCanFitInPlayerInventory(cursorStack, false);
-
-            // If a slot is found, pick up the item from the cursor slot and move it to the found slot.
-            moveToSlot.ifPresent(slot -> mod.getSlotHandler().clickSlot(slot, 0, SlotActionType.PICKUP));
-
-            // If the item can be thrown away, pick up the item from the cursor slot and throw it away.
-            if (ItemHelper.canThrowAwayStack(mod, cursorStack)) {
-                mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
-            }
-
-            // Find the garbage slot and move the item from the cursor slot to the garbage slot.
-            Optional<Slot> garbageSlot = StorageHelper.getGarbageSlot(mod);
-            garbageSlot.ifPresent(slot -> mod.getSlotHandler().clickSlot(slot, 0, SlotActionType.PICKUP));
-        } else {
-            // If the cursor stack is empty, close the screen.
-            StorageHelper.closeScreen();
-        }
-
-        // Pick up an undefined slot.
-        mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
+        // A parent can stop us on the very tick the output arrives.
+        // Leave the screen to the child that actually used the table.
+        // Task.stop also stops that child, including on an interruption.
     }
 
     /**
@@ -206,6 +196,8 @@ public class CraftInTableTask extends ResourceTask {
 class DoCraftInTableTask extends DoStuffInContainerTask {
 
     private final RecipeTarget[] _targets;
+    private final boolean usesWood;
+    private final boolean usesTable;
 
     private final boolean _collect;
 
@@ -217,6 +209,9 @@ class DoCraftInTableTask extends DoStuffInContainerTask {
         super(Blocks.CRAFTING_TABLE, new ItemTarget("crafting_table"));
         _collectTask = new CollectRecipeCataloguedResourcesTask(false, targets);
         _targets = targets;
+        Item[] materials = getMaterialsArray();
+        usesWood = Arrays.stream(materials).anyMatch(CraftInTableTask::isTableMaterial);
+        usesTable = Arrays.asList(materials).contains(Items.CRAFTING_TABLE);
         _collect = collect;
     }
 
@@ -237,27 +232,11 @@ class DoCraftInTableTask extends DoStuffInContainerTask {
         mod.getBehaviour().push();
         _craftCount = 0;
 
-        // Check if there is an item in the cursor slot
-        ItemStack cursorStack = StorageHelper.getItemStackInCursorSlot();
-
-        if (!cursorStack.isEmpty()) {
-            // Move the item to a slot in the player's inventory that can fit it
-            Optional<Slot> moveTo = mod.getItemStorage().getSlotThatCanFitInPlayerInventory(cursorStack, false);
-            moveTo.ifPresent(slot -> mod.getSlotHandler().clickSlot(slot, 0, SlotActionType.PICKUP));
-
-            // Check if the item can be thrown away
-            if (ItemHelper.canThrowAwayStack(mod, cursorStack)) {
-                // Throw away the item
-                mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
-            }
-
-            // Move the item to the garbage slot
-            StorageHelper.getGarbageSlot(mod).ifPresent(slot -> mod.getSlotHandler().clickSlot(slot, 0, SlotActionType.PICKUP));
-
-            // Clear the cursor slot
-            mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
-        } else {
-            // Close the screen if there is no item in the cursor slot
+        // InventoryBehavior.java:108-130 performs one operation before
+        // inspecting inventory again. A swap can change the cursor.
+        if (!StorageHelper.getItemStackInCursorSlot().isEmpty()) {
+            StorageHelper.stowCursor(mod);
+        } else if (!StorageHelper.isBigCraftingOpen()) {
             StorageHelper.closeScreen();
         }
 
@@ -276,40 +255,26 @@ class DoCraftInTableTask extends DoStuffInContainerTask {
      */
     @Override
     protected void onStop(Task interruptTask) {
-        // Get the item stack in the cursor slot
-        ItemStack cursorStack = StorageHelper.getItemStackInCursorSlot();
         AltoClef mod = AltoClef.getInstance();
-
-        // If the cursor stack is empty, close the screen
-        if (cursorStack.isEmpty()) {
-            StorageHelper.closeScreen();
-        } else {
-            // Get a slot that can fit the cursor stack
-            Optional<Slot> moveToSlot = mod.getItemStorage().getSlotThatCanFitInPlayerInventory(cursorStack, false);
-
-            // If a slot is found, move the cursor stack to that slot
-            moveToSlot.ifPresent(slot -> mod.getSlotHandler().clickSlot(slot, 0, SlotActionType.PICKUP));
-
-            // If the cursor stack can be thrown away, throw it away
-            if (ItemHelper.canThrowAwayStack(mod, cursorStack)) {
-                mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
+        try {
+            // Baritone GetToBlockProcess.java:218-220 hands navigation
+            // to the open container. MixinMinecraft.java:183-189 lets
+            // pathing see input through it. Here the table has to give
+            // control back before walking. In firmA a full pack left
+            // the empty grid open for 452.7 s after the pick was made.
+            if (StorageHelper.isBigCraftingOpen()) {
+                // One cursor transaction only. Vanilla returns remaining
+                // inputs when closing. Never repeat the stale clicks in
+                // the outer task or click outside a different screen.
+                if (!StorageHelper.getItemStackInCursorSlot().isEmpty()) {
+                    StorageHelper.stowCursor(mod);
+                }
+                StorageHelper.closeScreen();
             }
-
-            // Get the garbage slot
-            Optional<Slot> garbageSlot = StorageHelper.getGarbageSlot(mod);
-
-            // If a garbage slot is found, move the cursor stack to that slot
-            garbageSlot.ifPresent(slot -> mod.getSlotHandler().clickSlot(slot, 0, SlotActionType.PICKUP));
-
-            // Move the cursor stack to an undefined slot
-            mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
+        } finally {
+            super.onStop(interruptTask);
+            mod.getBehaviour().pop();
         }
-
-        // Call the onStop method of the super class
-        super.onStop(interruptTask);
-
-        // Pop the behaviour from the stack
-        mod.getBehaviour().pop();
     }
 
     /**
@@ -519,18 +484,35 @@ class DoCraftInTableTask extends DoStuffInContainerTask {
                     closestCraftingTable.get().getSquaredDistance(mod.getPlayer().getPos())));
         }
 
-        // If a crafting table is within 40 blocks of the player, return positive infinity.
+        // A known table is preferable when the recipe needs the wood.
+        // On campRaw the furnace needed only stone. Walking 37 blocks for
+        // a table cost a minute of failed routes along the lava shore.
         if (closestCraftingTable.isPresent() && closestCraftingTable.get().isWithinDistance(mod.getPlayer().getPos(), 40)) {
-            return Double.POSITIVE_INFINITY;
-        }
-
-        // If the mod has logs or enough planks, return a cost of 10.
-        if (mod.getItemStorage().hasItem(ItemHelper.LOG) || mod.getItemStorage().getItemCount(ItemHelper.PLANKS) >= 4) {
+            boolean spare = !usesTable && (mod.getItemStorage().hasItem(Items.CRAFTING_TABLE)
+                    || (!usesWood && CraftInTableTask.hasTableMaterials(mod)));
+            if (!spare || closestCraftingTable.get().isWithinDistance(mod.getPlayer().getPos(),
+                    2 * mod.getPlayer().getBlockInteractionRange()) || !hasTableSite(mod)) {
+                return Double.POSITIVE_INFINITY;
+            }
+            CraftInTableTask.tblLocal++;
             return 10;
         }
+        return CraftInTableTask.hasTableMaterials(mod) ? 10 : 100;
+    }
 
-        // Otherwise, return a cost of 100.
-        return 100;
+    // BuilderProcess.java:492-515 checks support and entity overlap before
+    // choosing to place. Do not commit to a new station on a narrow bridge.
+    private static boolean hasTableSite(AltoClef mod) {
+        if (!mod.getPlayer().isOnGround()) return false;
+        BlockPos feet = mod.getPlayer().getBlockPos();
+        for (var side : net.minecraft.util.math.Direction.Type.HORIZONTAL) {
+            BlockPos site = feet.offset(side);
+            if (mod.getWorld().getBlockState(site).isReplaceable()
+                    && WorldHelper.canPlaceAgainst(site.down()) && WorldHelper.canPlace(site)
+                    && !WorldHelper.wouldIntersectAnEntity(site, Blocks.CRAFTING_TABLE))
+                return true;
+        }
+        return false;
     }
 
     /**

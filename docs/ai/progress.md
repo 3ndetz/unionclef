@@ -1,5 +1,57 @@
 # Progress
 
+## 2026-12-17 - Personal grid and packed crafting
+
+- Investigate. A partial batch of sticks used the absolute target
+  count as if none were in the inventory. Both split controls and
+  both overflow controls failed on sill. In the full table case
+  latchCraft discarded the last two sticks twice. In firmA a table
+  stayed open for 452.7 s after a pick was ready.
+- Plan. Count complete inventory items, round the shortage up to
+  whole recipes, check the actual output, and reserve room across
+  compatible stacks before moving it. Close the station in the
+  child that opened it. Test station choice, cooking and movement.
+- Implement. stepCraft passed ten courses, 25.0–30.0 fps. With
+  two stacks of 62, 124 became 128 without discarding the sand.
+  With two stacks of 63, 126 became 130 using only that slot.
+  The packed table kept two spare sticks in sillCraft and stepCraft.
+  A separate order for three picks with one in the pack spent six
+  cobble and four sticks. From 16 birch logs only, @gamer crafted
+  a table, four sticks and a wooden pick, then mined stone. Personal
+  grid, table and release were seen at sequences 187, 266 and 320.
+  This does not cover manual intervention or sleeping in issue 32.
+  foodCamp passed all five station and fuel checks. Count shared
+  fuel once and preserve the wood for a missing station. Ignore
+  station time for stuck detection. The timer contract also covers
+  a connection already 225 s old.
+
+## 2026-12-17 - A surviving search after the lava loss
+
+- Investigate. Both raw runs started from dec15-step-latchA at
+  (472.48, 27, 243.50) with 14 pearls and no pick. The checkpoint
+  lineage includes earlier assistance. In sillA the player killed
+  an enderman, lost ground at X 474.31 and died in lava. The save
+  after respawn had no pearls. The last grounded contact was at
+  X 474.12. A flat ledge test with an explicit stop lost support
+  twice. Two more controls without that stop kept the dead target.
+- Plan. Separate the edge and target lifetime tests from survival.
+  Record use of the personal grid and the history of completed
+  chunk scans. A different route cannot prove what changed a fight.
+- Implement. stepA on the clean 14887950e71e build went west.
+  The first 96 s snapshot contained a new stone pick, two sticks,
+  both portals and 90 remembered chunks. The end save at
+  (272.50, 36, 157.30) has 405 remembered chunks, 14 pearls,
+  19.69 HP and no rods. Four picks crafted, three broken. After
+  the third broke the player spent over three minutes getting
+  back to a table. Keep dec15-pick-nine to test reserve tools.
+  The last fight used a sword and then an axe. The player killed
+  one enderman and lived. The 18,127 end ticks include a low of
+  8.62 HP and no lava. Silent frames sampled at 843.5–861.0 s.
+  Median 22 fps against 14 for sillA. No timing comparison.
+  All 35 samples showed different positions. Overall FAIL for
+  lack of any new objective. Next check restoration and the
+  controlled ledge and goal tests.
+
 ## 2026-12-17 - Keep the way back under a finished roof
 
 - Investigate. The enderman hunt gave mob defence a free chase when

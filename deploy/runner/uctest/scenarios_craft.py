@@ -267,6 +267,320 @@ class CraftStonePickaxe(CraftTable):
                         f"table={_has(ctx, 'crafting_table')} sticks={_has(ctx, 'stick')}")
 
 
+class CraftLeaveTable(CraftTable):
+    """firmA. A full pack, the last two sticks and a walk after taking a pick."""
+    id = "craft_leave_table"
+    duration = 42
+    bot_kit = []
+    pick_target = 1
+    stock = {"stone_sword": 1, "ender_pearl": 14, "cooked_mutton": 3,
+             "stone_axe": 1, "sweet_berries": 37, "cobblestone": 311,
+             "warped_stem": 2, "warped_planks": 3, "stick": 2, "basalt": 4,
+             "netherrack": 22 * 64}
+
+    def build(self, arena, ctx):
+        arena.floor(-4, -4, 14, 4, "stone")
+        ctx.geo["bot_spawn"] = f"0.5 {STAND_Y} 0.5 -90 0"
+
+    def drive_start(self, ctx):
+        r, name = ctx.rcon, ctx.bot.name
+        r.cmd(f"clear {name}", allow_reject=True)
+        for item, amount in self.stock.items():
+            r.cmd(f"give {name} {item} {amount}")
+        time.sleep(1)
+        inv = ctx.bot.py.call("getInventoryFull")
+        if (inventory_counts(inv) != self.starting_items() or any(s["empty"] for s in inv["slots"][:36])):
+            raise RuntimeError("expected the starting inventory in 36 slots")
+        ctx.geo["ready"] = True
+        movement_trace.start(ctx, "leave-table")
+        ctx.bot.cmd("@get stone_pickaxe" + (f" {self.pick_target}" if self.pick_target > 1 else ""))
+
+    @classmethod
+    def starting_items(cls):
+        return {"minecraft:" + k: v for k, v in cls.stock.items()}
+
+    def drive_tick(self, ctx, elapsed):
+        g = ctx.geo
+        for row in movement_trace.drain(ctx):
+            if "DoCraftInTableTask" in row.get("tasks", []):
+                g["table"] = True
+                if row.get("tableOpen"):
+                    g["table_open"] = True
+            if row["event"] == "end-client-tick" and "walk" in g:
+                x, y, z = row["pos"]
+                if 9 <= x < 11 and abs(y-STAND_Y) < 0.1 and abs(z-0.5) <= 1 and row["ground"]:
+                    g["arrival"] = True
+        inv = inventory_counts(ctx.bot.py.call("getInventoryFull"))
+        if inv is None:
+            raise RuntimeError("missing inventory")
+        g["items"] = inv
+        if inv.get("minecraft:stone_pickaxe", 0) < self.pick_target:
+            return
+        g.setdefault("pick", elapsed)
+        opened = ctx.bot.py.call("getOpenScreen")
+        if "open" not in opened:
+            raise RuntimeError("missing screen state")
+        if opened["open"]:
+            g["screen"] = opened.get("title")
+        elif "walk" not in g:
+            # Do not close the screen on the bot's behalf by sending stop
+            # or replacing the craft task while the table is still open.
+            g["walk"] = elapsed
+            ctx.bot.cmd(f"@goto 10 {STAND_Y} 0")
+
+    def early_stop(self, ctx):
+        return ctx.geo.get("arrival") or ctx.deaths() > 0
+
+    def cleanup(self, ctx):
+        movement_trace.stop(ctx)
+
+    def judge(self, ctx):
+        g = ctx.geo
+        items = g.get("items") or {}
+        made = self.pick_target - self.stock.get("stone_pickaxe", 0)
+        yield Criterion("made the stone pick from a full pack at a table",
+                        bool(g.get("ready") and g.get("table") and "pick" in g
+                             and items.get("minecraft:stone_pickaxe") == self.pick_target
+                             and items.get("minecraft:cobblestone") == self.stock["cobblestone"] - 3 * made
+                             and items.get("minecraft:ender_pearl") == 14),
+                        f"pick={g.get('pick')} table={g.get('table')}")
+        yield Criterion("closed the table and walked to the marker",
+                        bool("walk" in g and g.get("arrival") and ctx.deaths() == 0),
+                        f"walk={g.get('walk')} screen={g.get('screen')} arrival={g.get('arrival')}")
+
+
+class CraftKeepSticks(CraftLeaveTable):
+    """latchA. Two sticks must come home from a full pack's second pick."""
+
+    id = "craft_keep_sticks"
+    stock = {**CraftLeaveTable.stock, "stick": 4, "sand": 1}
+    del stock["basalt"]
+
+    def build(self, arena, ctx):
+        super().build(arena, ctx)
+        ctx.rcon.cmd(f"setblock 0 {STAND_Y} 2 crafting_table")
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        expected = self.starting_items()
+        del expected["minecraft:sand"]
+        expected["minecraft:stick"] -= 2
+        expected["minecraft:cobblestone"] -= 3
+        expected["minecraft:stone_pickaxe"] = 1
+        actual = ctx.geo.get("items") or {}
+        difference = {k: (expected.get(k, 0), actual.get(k, 0))
+                      for k in expected.keys() | actual.keys() if expected.get(k) != actual.get(k)}
+        yield Criterion("kept the spare pair of sticks and freed only the sand slot",
+                        bool(ctx.geo.get("table_open") and not difference),
+                        f"sticks={actual.get('minecraft:stick', 0)} expected/actual={difference}")
+
+
+class CraftPackPicks(CraftLeaveTable):
+    """Two unstackable outputs, one pick already in the pack, one disposable slot."""
+    id = "craft_pack_picks"
+    pick_target = 3
+    stock = {**CraftKeepSticks.stock, "stone_pickaxe": 1}
+    del stock["warped_stem"]
+
+    def build(self, arena, ctx):
+        super().build(arena, ctx)
+        ctx.rcon.cmd(f"setblock 0 {STAND_Y} 2 crafting_table")
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        expected = self.starting_items()
+        del expected["minecraft:stick"], expected["minecraft:sand"]
+        expected["minecraft:cobblestone"] -= 6
+        expected["minecraft:stone_pickaxe"] = 3
+        actual = ctx.geo.get("items") or {}
+        yield Criterion("two new picks cost six cobble and four sticks, only sand discarded",
+                        bool(ctx.geo.get("table_open") and actual == expected),
+                        f"picks={actual.get('minecraft:stone_pickaxe')} items={actual}")
+
+
+class CraftBirchGrid(CraftTable):
+    """Make a table and sticks from two birch logs using only the personal grid."""
+
+    id = "craft_birch_grid"
+    duration = 45
+    bot_kit = []
+
+    def stock(self, ctx):
+        ctx.rcon.cmd(f"give {ctx.bot.name} birch_log 2")
+        return {"minecraft:birch_log": 2}
+
+    def orders(self):
+        return (("crafting_table", 4), ("stick 4", 2))
+
+    def expected(self):
+        return {"minecraft:crafting_table": 1, "minecraft:stick": 4, "minecraft:birch_planks": 2}
+
+    def drive_start(self, ctx):
+        ctx.rcon.cmd("time set day")
+        ctx.rcon.cmd(f"clear {ctx.bot.name}", allow_reject=True)
+        initial = self.stock(ctx)
+        time.sleep(1)
+        if inventory_counts(ctx.bot.py.call("getInventoryFull")) != initial:
+            raise RuntimeError("incorrect starting stock for the personal grid")
+        movement_trace.start(ctx, "personal")
+        ctx.geo.update(orders=list(self.orders()), completed=[], initial=initial)
+        ctx.bot.cmd("@get " + ctx.geo["orders"][0][0])
+
+    def drive_tick(self, ctx, elapsed):
+        g = ctx.geo
+        for row in movement_trace.drain(ctx):
+            if row["event"] != "end-client-tick":
+                continue
+            if row["tableOpen"]:
+                g["used_table"] = True
+            if not g["orders"]:
+                continue
+            order, occupied = g["orders"][0]
+            if row.get("personalGrid") == occupied:
+                g.setdefault("filled", row["seq"])
+            if ("filled" in g and row.get("personalGrid") == 0 and row["cursorEmpty"]
+                    and not row["tasks"]):
+                g.setdefault("cleared", row["seq"])
+        if "cleared" not in g:
+            return
+        items = inventory_counts(ctx.bot.py.call("getInventoryFull"))
+        if items is None:
+            raise RuntimeError("no personal inventory after crafting")
+        result = g["orders"][0][0].split()[0]
+        if items.get("minecraft:" + result) != self.expected()["minecraft:" + result]:
+            return
+        g["completed"].append((g["orders"].pop(0)[0], g.pop("filled"), g.pop("cleared")))
+        g["items"] = items
+        if g["orders"]:
+            ctx.bot.cmd("@get " + g["orders"][0][0])
+
+    def early_stop(self, ctx):
+        return not ctx.geo["orders"] or ctx.deaths() > 0
+
+    def judge(self, ctx):
+        g = ctx.geo
+        completed = g.get("completed", [])
+        yield Criterion("each recipe filled and cleared the personal grid",
+                        bool(g.get("initial") and not g.get("used_table") and not ctx.deaths()
+                             and [order for order, _, _ in completed] == [x[0] for x in self.orders()]
+                             and all(a < b for _, a, b in completed)),
+                        f"completed={completed} table={g.get('used_table', False)}")
+        yield Criterion("exact result and leftovers in the pack", g.get("items") == self.expected(),
+                        f"items={g.get('items')}")
+
+    def cleanup(self, ctx):
+        movement_trace.stop(ctx)
+
+
+class GamerBirchStart(CraftTable):
+    """Run the actual survival task from birch logs through its first mined stone."""
+
+    id = "gamer_birch_start"
+    duration = 75
+    bot_kit = []
+    objectives = {
+        "ucBirchTable": "minecraft.crafted:minecraft.crafting_table",
+        "ucBirchSticks": "minecraft.crafted:minecraft.stick",
+        "ucBirchPick": "minecraft.crafted:minecraft.wooden_pickaxe",
+        "ucBirchStone": "minecraft.mined:minecraft.stone",
+    }
+
+    def build(self, arena, ctx):
+        super().build(arena, ctx)
+        arena._fill(-6, STAND_Y - 3, -6, 6, STAND_Y - 2, 6, "stone")
+
+    def drive_start(self, ctx):
+        r, name = ctx.rcon, ctx.bot.name
+        r.cmd("time set day")
+        r.cmd(f"clear {name}", allow_reject=True)
+        r.cmd(f"give {name} birch_log 16")
+        for obj, kind in self.objectives.items():
+            r.cmd(f"scoreboard objectives add {obj} {kind}", allow_reject=True)
+            r.cmd(f"scoreboard players set {name} {obj} 0")
+            if _read_score(ctx, obj) != 0:
+                raise RuntimeError(f"unreadable starting score {obj}")
+        time.sleep(1)
+        if inventory_counts(ctx.bot.py.call("getInventoryFull")) != {"minecraft:birch_log": 16}:
+            raise RuntimeError("expected only birch logs")
+        movement_trace.start(ctx, "gamer-birch")
+        ctx.geo["ready"] = True
+        ctx.bot.cmd("@gamer")
+
+    @staticmethod
+    def observe(ctx):
+        g = ctx.geo
+        for row in movement_trace.drain(ctx):
+            if row["event"] != "end-client-tick":
+                continue
+            if row["tableOpen"]:
+                g.setdefault("workbench", row["seq"])
+            elif "workbench" not in g and row.get("personalGrid") == 4:
+                g.setdefault("grid", row["seq"])
+            elif "workbench" in g and row.get("personalGrid") == 0 and row["cursorEmpty"]:
+                g.setdefault("released", row["seq"])
+
+    def drive_tick(self, ctx, elapsed):
+        self.observe(ctx)
+
+    def early_stop(self, ctx):
+        return ctx.deaths() > 0 or ("released" in ctx.geo and (_read_score(ctx, "ucBirchStone") or 0) > 0)
+
+    def drive_stop(self, ctx):
+        try:
+            self.observe(ctx)
+            ctx.geo["scores"] = {obj: _read_score(ctx, obj) for obj in self.objectives}
+        finally:
+            super().drive_stop(ctx)
+
+    def judge(self, ctx):
+        g = ctx.geo
+        scores = g.get("scores", {})
+        steps = [g.get(k, -1) for k in ("grid", "workbench", "released")]
+        yield Criterion("personal grid to workbench to clear hands",
+                        bool(g.get("ready") and 0 <= steps[0] < steps[1] < steps[2]),
+                        f"ticks={steps}")
+        yield Criterion("crafted a table, sticks and wooden pick, then mined stone",
+                        ctx.deaths() == 0 and all((scores.get(obj) or 0) > 0 for obj in self.objectives),
+                        f"scores={scores} deaths={ctx.deaths()}")
+
+    def cleanup(self, ctx):
+        movement_trace.stop(ctx)
+
+
+class CraftSplitSticks(CraftBirchGrid):
+    """Four sticks fit only if the transfer uses two partly filled stacks."""
+
+    id = "craft_split_sticks"
+    per_stack = 62
+
+    def stock(self, ctx):
+        name, cmd = ctx.bot.name, ctx.rcon.cmd
+        cmd(f"give {name} netherrack 2048")
+        cmd(f"give {name} birch_planks 6")
+        cmd(f"give {name} sand 1")
+        for slot in (25, 26):
+            cmd(f"item replace entity {name} inventory.{slot} with stick {self.per_stack}")
+        return {"minecraft:netherrack": 2048, "minecraft:birch_planks": 6,
+                "minecraft:sand": 1, "minecraft:stick": self.per_stack * 2}
+
+    def orders(self):
+        return ((f"stick {self.per_stack * 2 + 4}", 2),)
+
+    def expected(self):
+        items = {"minecraft:netherrack": 2048, "minecraft:birch_planks": 4,
+                 "minecraft:stick": self.per_stack * 2 + 4}
+        if items["minecraft:stick"] <= 128:
+            items["minecraft:sand"] = 1
+        return items
+
+
+class CraftTightSticks(CraftSplitSticks):
+    """Two free spaces cannot take all four sticks. Spend one sand slot."""
+
+    id = "craft_tight_sticks"
+    per_stack = 63
+
+
 class CraftOverheadTable(CraftTable):
     """shelterT. A table closes the top of a two-block-high stone shaft."""
 
@@ -890,6 +1204,7 @@ class CraftAtDistantTable(CraftTable):
     duration = 300
     bot_kit = ["give {name} oak_planks 3", "give {name} stick 2"]
     TABLE_X = 28
+    target = "wooden_pickaxe"
 
     def build(self, arena, ctx):
         arena.flat_field(half=40, grass=False)
@@ -907,8 +1222,10 @@ class CraftAtDistantTable(CraftTable):
         # cannot, because the kit here is deliberately a plank short. The course was failing on its
         # own leftovers.
         # Clear the whole arena of tables first; the assertion below then checks the sweep worked.
-        ctx.rcon.cmd(f"fill -60 {STAND_Y - 2} -60 60 {STAND_Y + 4} 60 minecraft:air "
-                     f"replace minecraft:crafting_table", allow_reject=True)
+        # Keep each fill below the vanilla block limit.
+        for x in range(-60, 61, 30):
+            ctx.rcon.cmd(f"fill {x} {STAND_Y - 2} -60 {min(x + 29, 60)} {STAND_Y + 4} 60 "
+                         "minecraft:air replace minecraft:crafting_table", allow_reject=True)
         time.sleep(1)
         ctx.rcon.cmd(f"setblock {self.TABLE_X} {STAND_Y} 0 minecraft:crafting_table",
                      allow_reject=True)
@@ -917,7 +1234,7 @@ class CraftAtDistantTable(CraftTable):
             ctx.rcon.cmd(line.format(name=ctx.bot.name), allow_reject=True)
         ctx.bot.py.try_call("resetRunCounters")
         time.sleep(1)
-        ctx.bot.cmd("@get wooden_pickaxe")
+        ctx.bot.cmd(f"@get {self.target}")
 
     def early_stop(self, ctx):
         return _has(ctx, "wooden_pickaxe")
@@ -947,6 +1264,50 @@ class CraftAtDistantTable(CraftTable):
                     tbl = (tbl + " " + part).strip()
         yield Criterion("station lookup hit rate (found/asked, @dist-from-player)", True,
                         tbl or "n/a", gate=False)
+
+
+class CraftSpareTable(CraftAtDistantTable):
+    """Same distant table, enough spare wood to craft a furnace by the start."""
+
+    id = "craft_spare_table"
+    duration = 120
+    bot_kit = ["give {name} oak_log", "give {name} cobblestone 8", "give {name} coal 2"]
+    target = "furnace"
+
+    def supplies(self, ctx):
+        ok, inv = ctx.bot.py.try_call("getInventoryFull")
+        return (inventory_counts(inv) or {}) if ok else {}
+
+    def early_stop(self, ctx):
+        return self.supplies(ctx).get("minecraft:furnace", 0) > 0
+
+    def judge(self, ctx):
+        inventory = self.supplies(ctx)
+        yield Criterion("crafted a furnace from the carried stone",
+                        inventory.get("minecraft:furnace") == 1
+                        and not inventory.get("minecraft:cobblestone"),
+                        f"furnaces={inventory.get('minecraft:furnace')}")
+        ok, value = ctx.bot.py.try_call("inventoryFuelSmelts")
+        yield Criterion("two coal supply sixteen smelts", ok and value == 16
+                        and inventory.get("minecraft:coal") == 2, f"fuel={value}")
+        ok, stats = ctx.bot.py.try_call("placeStats")
+        local = re.search(r"tblLocal=([0-9]+)", str(stats))
+        yield Criterion("chose a local table despite a known distant table",
+                        ok and local is not None and int(local[1]) > 0,
+                        local[0] if local else "unavailable")
+        positions = [s["bot"] for s in ctx.samples if s.get("bot")]
+        final = ctx.bot.pos()
+        if final:
+            positions.append(final)
+        farthest = max((max(abs(p[0] - 0.5), abs(p[2] - 0.5)) for p in positions), default=None)
+        yield Criterion("stayed near the start", farthest is not None and farthest < 8,
+                        f"max_offset={farthest}")
+        original = ctx.rcon.cmd(f"execute if block {self.TABLE_X} {STAND_Y} 0 minecraft:crafting_table",
+                                allow_reject=True)
+        yield Criterion("the distant table is intact", "passed" in original.lower(), original)
+        count = ctx.rcon.cmd(f"fill -5 {STAND_Y - 1} -5 5 {STAND_Y + 3} 5 air replace crafting_table",
+                             allow_reject=True)
+        yield Criterion("built exactly one local table", bool(re.search(r"(?<![0-9])1 block", count.lower())), count)
 
 
 class ChopTree(CraftTable):
@@ -2380,9 +2741,10 @@ class LavaBoxedSource(LavaFarLake):
         ctx.geo["bot_spawn"] = f"0.5 {STAND_Y} 0.5 -90 0"
 
 
-SCENARIOS = [CraftTable, CraftWoodPickaxe, CraftPickaxeMixedWood, CraftFullInventory, CraftStonePickaxe, CraftOverheadTable, MineStone, SmeltIron, CookProtectedSmoker,
+SCENARIOS = [CraftTable, CraftWoodPickaxe, CraftPickaxeMixedWood, CraftFullInventory, CraftStonePickaxe, CraftLeaveTable, CraftKeepSticks, CraftOverheadTable, MineStone, SmeltIron, CookProtectedSmoker,
              GamerMineChamber, GamerMineWorn, GamerMineIron, MineBridgeLog,
-             CraftIronPickaxe, WanderRecovery, CraftAtDistantTable,
+             CraftBirchGrid, GamerBirchStart, CraftSplitSticks, CraftTightSticks, CraftPackPicks,
+             CraftIronPickaxe, WanderRecovery, CraftAtDistantTable, CraftSpareTable,
              ChopTree, ChopCanopy, MineDiamond, MineCoal, GotoThenMine, EscapeLava, EscapeLavaPool, EscapeLavaStep, EscapeLavaDeep, EscapeLavaDeepKit, EscapeLavaDeepFed,
              PickupDrop, PickupDropSide, PickupDropLedge, PickupDropPit,
              PickupPackedWood, PickupExactWood, PickupMinableDrop, PickupAfterGoto, PortalLavaLake, LavaFarLake, LavaBoxedSource]

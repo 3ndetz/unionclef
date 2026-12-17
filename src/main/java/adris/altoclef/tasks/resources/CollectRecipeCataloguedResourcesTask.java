@@ -47,15 +47,13 @@ public class CollectRecipeCataloguedResourcesTask extends Task {
             // null = empty which is always met.
             if (target == null) continue;
 
-            int weNeed = target.getTargetCount() - mod.getItemStorage().getItemCount(target.getOutputItem());
-
-            if (weNeed > 0) {
+            int numberOfRepeats = StorageHelper.remainingCrafts(mod, target);
+            if (numberOfRepeats > 0) {
                 CraftingRecipe recipe = target.getRecipe();
                 // Default, just go through the recipe slots and collect the first one.
                 for (int i = 0; i < recipe.getSlotCount(); ++i) {
                     ItemTarget slot = recipe.getSlot(i);
                     if (slot == null || slot.isEmpty()) continue;
-                    int numberOfRepeats = (int) Math.floor(-0.1 + (double) weNeed / target.getRecipe().outputCount()) + 1;
                     if (!slot.isCatalogueItem()) {
                         if (slot.getMatches().length != 1) {
                             if (!_ignoreUncataloguedSlots) {

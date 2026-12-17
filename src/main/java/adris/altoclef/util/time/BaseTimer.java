@@ -24,6 +24,12 @@ public abstract class BaseTimer {
         prevTime = currentTime();
     }
 
+    /** Start a full interval now, regardless of how long the clock has been running. */
+    public void reset(double intervalSeconds) {
+        setInterval(intervalSeconds);
+        reset();
+    }
+
     public void forceElapse() {
         prevTime = 0;
     }

@@ -8,16 +8,12 @@ import adris.altoclef.tasksystem.Task;
 import adris.altoclef.tasks.slot.EnsureFreePlayerCraftingGridTask;
 import adris.altoclef.util.ItemTarget;
 import adris.altoclef.util.RecipeTarget;
-import adris.altoclef.util.helpers.ItemHelper;
 import adris.altoclef.util.helpers.StorageHelper;
 import adris.altoclef.util.slots.PlayerSlot;
 import adris.altoclef.util.slots.Slot;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.screen.slot.SlotActionType;
 
-import java.util.List;
-import java.util.Optional;
 
 /**
  * Crafts an item within the 2x2 inventory crafting grid.
@@ -57,18 +53,12 @@ public class CraftInInventoryTask extends ResourceTask {
         _fullCheckFailed = false;
         ItemStack cursorStack = StorageHelper.getItemStackInCursorSlot();
         if (!cursorStack.isEmpty() && !StorageHelper.isBigCraftingOpen()) {
-            Optional<Slot> moveTo = mod.getItemStorage().getSlotThatCanFitInPlayerInventory(cursorStack, false);
-            moveTo.ifPresent(slot -> mod.getSlotHandler().clickSlot(slot, 0, SlotActionType.PICKUP));
-            if (ItemHelper.canThrowAwayStack(mod, cursorStack)) {
-                mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
-            }
-            Optional<Slot> garbage = StorageHelper.getGarbageSlot(mod);
-            // Try throwing away cursor slot if it's garbage
-            garbage.ifPresent(slot -> mod.getSlotHandler().clickSlot(slot, 0, SlotActionType.PICKUP));
-            mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
+            // InventoryBehavior.java:108-130 does one operation per
+            // request. A second click would already have a different item.
+            StorageHelper.stowCursor(mod);
         } else {
             StorageHelper.closeScreen();
-        } // Just to be safe I guess
+        }
     }
 
     @Override
@@ -176,19 +166,7 @@ public class CraftInInventoryTask extends ResourceTask {
             if (kaptainwutax.tungsten.TungstenConfig.get().verboseDebugLogging)
                 Debug.logMessage("CURSORBACK onResourceStop holding=" + cursorStack.getItem()
                         + " interrupt=" + (interruptTask == null ? "none" : interruptTask.getClass().getSimpleName()));
-            List<Slot> moveTo = mod.getItemStorage().getSlotsThatCanFitInPlayerInventory(cursorStack, false);
-            if (!moveTo.isEmpty()) {
-                for (Slot MoveTo : moveTo) {
-                    mod.getSlotHandler().clickSlot(MoveTo, 0, SlotActionType.PICKUP);
-                }
-            } else {
-                Optional<Slot> garbageSlot = StorageHelper.getGarbageSlot(mod);
-                if (garbageSlot.isPresent()) {
-                    mod.getSlotHandler().clickSlot(garbageSlot.get(), 0, SlotActionType.PICKUP);
-                } else {
-                    mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
-                }
-            }
+            StorageHelper.stowCursor(mod);
         }
     }
 

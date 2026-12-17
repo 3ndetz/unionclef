@@ -67,7 +67,7 @@ public class UnstuckChain extends SingleTaskChain {
     private boolean startedShimmying = false;
     // Prevent rapid-fire shimmy loops (issue #13): cooldown grows with consecutive detections.
     // Start elapsed (interval=0) so the first detection fires immediately.
-    private TimerGame stuckCooldown = new TimerGame(0);
+    private final TimerGame stuckCooldown = new TimerGame(0);
     /**
      * Where the last shimmy rescue fired, and how often a rescue landed near the previous
      * one. THE ESCALATION USED TO BE DEFEATED BY ITS OWN RESCUE: the cooldown climbs
@@ -182,13 +182,29 @@ public class UnstuckChain extends SingleTaskChain {
         return adris.altoclef.util.helpers.TungstenHelper.isCombatActive();
     }
 
+    private int movementSamples;
+
     private void checkGenerallyStuck() {
+        // PathExecutor.java:236-243,583-586 counts ticks of the current
+        // movement only. The first step off a pillar inherited the whole
+        // fight as a stall in campFlat. Exclude intentional holds before
+        // accumulating the window. Water recovery reads the same history.
+        if (adris.altoclef.tasks.entity.EndermanShelterTask.holding()
+                || adris.altoclef.tasks.entity.EndermanShelterTask.watchingGround()
+                || adris.altoclef.tasks.movement.NightShelterTask.holding()) {
+            movementSamples = 0;
+            return;
+        }
+        if (movementSamples < 200) movementSamples++;
         // !! AN INSTRUMENT MUST NOT COST THE THING IT MEASURES -- and this one did.
         // The first version built "tooShort/" + size on EVERY tick of EVERY course, unconditionally,
         // i.e. a string allocation per tick in the shipped path just to record a diagnostic nobody
         // reads unless a flag is on. TaskRunner's own note says the same thing one file over.
         // Now the number is an int (free) and the string is only assembled when someone asks.
-        if (posHistory.size() < 200) { lastSkipSize = posHistory.size(); return; }
+        if (posHistory.size() < 200 || movementSamples < 200) {
+            lastSkipSize = Math.min(posHistory.size(), movementSamples);
+            return;
+        }
 
         boolean strandedWithGoal = false;
         if (kaptainwutax.tungsten.TungstenConfig.get().unstuckWhenGoalButNoPath
@@ -386,15 +402,6 @@ public class UnstuckChain extends SingleTaskChain {
             return;
         }
 
-        // Standing still on purpose: under a finished enderman shelter the body must not move, and
-        // the shimmy walked it out from under the roof every ten seconds (mob_endermen_shelter).
-        if (adris.altoclef.tasks.entity.EndermanShelterTask.holding()
-                || adris.altoclef.tasks.entity.EndermanShelterTask.watchingGround()
-                || adris.altoclef.tasks.movement.NightShelterTask.holding()) {
-            posHistory.clear();
-            return;
-        }
-
         // ⛔ EVASIVE MOVEMENT LOOKS LIKE BEING STUCK. See TungstenConfig.
         // unstuckSkipsDuringMobDefenseAcrobatics: fleeing a fusing creeper or dodging a
         // projectile can hold the bot inside this check's own radius/window while it is
@@ -418,7 +425,14 @@ public class UnstuckChain extends SingleTaskChain {
 
         if (dx < 1.5 && dz < 1.5 && dy < 1.5) {
             // Cooldown check: don't re-trigger shimmy too frequently (issue #13)
-            if (!stuckCooldown.elapsed()) {
+            // Baritone PathExecutor.java:242-248,585 measures ticks on this
+            // movement. A fresh TimerGame starts at connection tick zero, so
+            // spanA repeated its "120s" rescue every 10 s on an older connection.
+            if (lastRescuePos != null && current.squaredDistanceTo(lastRescuePos) > LEFT_THE_SPOT_SQ) {
+                consecutiveStuckDetections = 0;
+                lastRescuePos = null;
+            }
+            if (lastRescuePos != null && !stuckCooldown.elapsed()) {
                 posHistory.clear();
                 return;
             }
@@ -427,7 +441,7 @@ public class UnstuckChain extends SingleTaskChain {
             // 28th detection `30 << 27` wrapped negative, min() took the negative, and the round-42
             // log read "cooldown=-268435456s" with the shimmy firing every ten seconds.
             int cooldownSec = consecutiveStuckDetections >= 3 ? 120 : 30 << (consecutiveStuckDetections - 1);
-            stuckCooldown = new TimerGame(cooldownSec);
+            stuckCooldown.reset(cooldownSec);
             // G81: name what the drive was doing when the body stopped -- the 00:38 run stood eight
             // minutes with this line forty-six times and NOTHING else in the log, the drive's own
             // state a mystery. The drive keeps a one-line note of its last branch; print it here,
@@ -512,7 +526,12 @@ public class UnstuckChain extends SingleTaskChain {
         if (MinecraftClient.getInstance().isPaused()) { gpPaused++; return Float.NEGATIVE_INFINITY; }
         if (!mod.getUserTaskChain().isActive()) { gpNoUserTask++; return Float.NEGATIVE_INFINITY; }
 
-        if (StorageHelper.isBlastFurnaceOpen() || StorageHelper.isSmokerOpen() || StorageHelper.isChestOpen() || StorageHelper.isBigCraftingOpen()) {
+        // GetToBlockProcess.java:218-220 treats an opened container as
+        // successful interaction. In gateA an ordinary furnace was the only
+        // station still accruing stalled movement during a three-ingot smelt.
+        if (StorageHelper.isFurnaceOpen() || StorageHelper.isBlastFurnaceOpen() || StorageHelper.isSmokerOpen()
+                || StorageHelper.isChestOpen() || StorageHelper.isBigCraftingOpen()) {
+            movementSamples = 0;
             gpContainer++;
             return Float.NEGATIVE_INFINITY;
         }

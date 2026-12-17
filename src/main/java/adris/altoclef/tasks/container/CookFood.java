@@ -4,6 +4,7 @@ import adris.altoclef.AltoClef;
 import adris.altoclef.tasksystem.Task;
 import adris.altoclef.util.SmeltTarget;
 import adris.altoclef.util.helpers.ItemHelper;
+import adris.altoclef.util.helpers.StorageHelper;
 import net.minecraft.block.Blocks;
 import net.minecraft.item.Items;
 
@@ -43,10 +44,43 @@ public final class CookFood {
         boolean logsForSmoker = inv.getItemCount(ItemHelper.LOG) >= SMOKER_LOGS;
         boolean stoneForFurnace = inv.getItemCount(Items.COBBLESTONE, Items.COBBLED_DEEPSLATE, Items.BLACKSTONE) >= FURNACE_STONE;
 
+        // With no station or building materials the general task gathers supplies.
+        return create(target, ignoreMaterials, smokerAtHand || logsForSmoker || !(furnaceAtHand || stoneForFurnace));
+    }
+
+    /**
+     * Cook a batch with supplies already available. Return null if a trip for
+     * equipment, materials or fuel would be needed. Unlike the general task,
+     * never spend the last four logs on a smoker while a table is still needed.
+     */
+    public static Task fromSupplies(AltoClef mod, SmeltTarget target) {
+        var inv = mod.getItemStorage();
+        int remaining = target.getItem().getTargetCount()
+                - inv.getItemCountInventoryOnly(target.getItem().getMatches());
+        if (remaining <= 0 || inv.getItemCountInventoryOnly(target.getMaterial().getMatches()) < remaining
+                || StorageHelper.calculateInventoryFuelCount(mod) < remaining) return null;
+
+        var scanner = mod.getBlockScanner();
+        double reach = mod.getPlayer().getBlockInteractionRange();
+        if (inv.hasItem(Items.SMOKER) || scanner.anyFoundWithinDistance(reach, Blocks.SMOKER))
+            return create(target, true, true);
+        if (inv.hasItem(Items.FURNACE) || scanner.anyFoundWithinDistance(reach, Blocks.FURNACE))
+            return create(target, true, false);
+
+        // TaskCatalogue's furnace recipe asks specifically for cobblestone.
+        if (inv.getItemCountInventoryOnly(Items.COBBLESTONE) < FURNACE_STONE) return null;
+        if (!inv.hasItem(Items.CRAFTING_TABLE) && !scanner.anyFoundWithinDistance(reach, Blocks.CRAFTING_TABLE)) {
+            if (!CraftInTableTask.hasTableMaterials(mod)) return null;
+            // Custom fuel lists can include the wood needed for the table.
+            if (StorageHelper.calculateInventoryFuelCount(mod,
+                    item -> !CraftInTableTask.isTableMaterial(item)) < remaining) return null;
+        }
+        return create(target, true, false);
+    }
+
+    private static Task create(SmeltTarget target, boolean ignoreMaterials, boolean smoker) {
         Task t;
-        if (smokerAtHand || (logsForSmoker && (furnaceAtHand || stoneForFurnace)) || !(furnaceAtHand || stoneForFurnace)) {
-            // A smoker is here or cheap -- or neither can be made from what is carried, in which
-            // case the smoker path is the old default and gathers what it needs.
+        if (smoker) {
             SmeltInSmokerTask s = new SmeltInSmokerTask(target);
             if (ignoreMaterials) s.ignoreMaterials();
             t = s;

@@ -88,7 +88,10 @@ public class CollectPlanksTask extends ResourceTask {
                     int otherPlankCount = totalInventoryPlankCount - plankCount;
                     int targetTotalPlanks = Math.min(count * 4 + plankCount, _targetCount - otherPlankCount);
                     setDebugState("We have " + logCheck + ", crafting " + targetTotalPlanks + " planks.");
-                    return new CraftInInventoryTask(new RecipeTarget(plankCheck, targetTotalPlanks, generatePlankRecipe(_logs)));
+                    // This batch has a species-specific result. Another
+                    // log in the pack would preview a different item.
+                    return new CraftInInventoryTask(new RecipeTarget(plankCheck, targetTotalPlanks,
+                            generatePlankRecipe(new Item[]{logCheck})));
                 }
             }
         }

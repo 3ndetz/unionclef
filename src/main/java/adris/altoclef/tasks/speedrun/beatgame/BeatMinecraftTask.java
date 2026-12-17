@@ -1367,8 +1367,7 @@ public class BeatMinecraftTask extends Task {
      * fails.
      */
     private static boolean canCheaplyMakeCraftingTable(AltoClef mod) {
-        var st = mod.getItemStorage();
-        return st.getItemCount(ItemHelper.PLANKS) >= 4 || st.getItemCount(ItemHelper.LOG) >= 1;
+        return adris.altoclef.tasks.container.CraftInTableTask.hasTableMaterials(mod);
     }
 
     /** G78: a cell the sky does not reach -- a cave, by the only test that survives a valley at
@@ -1529,27 +1528,24 @@ public class BeatMinecraftTask extends Task {
             }
         }
 
-        List<BlockPos> logs = mod.getBlockScanner().getKnownLocations(ItemHelper.itemsToBlocks(ItemHelper.LOG));
-
-        for (BlockPos log : logs) {
-            Iterable<Entity> entities = mod.getWorld().getEntities();
-            for (Entity entity : entities) {
-                if (entity instanceof PillagerEntity && !mod.getBlockScanner().isUnreachable(log) && log.isWithinDistance(entity.getPos(), 40)) {
+        // CalculationContext.java:107 checks the dimension before applying
+        // Overworld rules. A Nether forest has no sky light. In hillA this
+        // classified every stem as a cave log, 750 exclusions before death.
+        boolean avoidCaveLogs = !ironGearSatisfied && !eyeGearSatisfied
+                && WorldHelper.getCurrentDimension() == Dimension.OVERWORLD;
+        var pillagers = mod.getEntityTracker().getTrackedEntities(PillagerEntity.class);
+        if (avoidCaveLogs || !pillagers.isEmpty()) {
+            for (BlockPos log : mod.getBlockScanner().getKnownLocations(ItemHelper.itemsToBlocks(ItemHelper.LOG))) {
+                if (mod.getBlockScanner().isUnreachable(log)) continue;
+                if (pillagers.stream().anyMatch(entity -> log.isWithinDistance(entity.getPos(), 40))) {
                     Debug.logMessage("Blacklisting pillage log.");
+                    mod.getBlockScanner().requestBlockUnreachable(log, 0);
+                } else if (avoidCaveLogs && underground(mod, log)) {
+                    Debug.logMessage("Blacklisting dangerous log.");
                     mod.getBlockScanner().requestBlockUnreachable(log, 0);
                 }
             }
-            // ⛔ "DANGEROUS" IS A CAVE, NOT A HEIGHT (G78, 2026-09-13). This read `log.getY() < 62`
-            // -- sea level as a stand-in for "underground" -- and the 00:01 run spawned in a
-            // valley at y=52: every tree in sight was "dangerous", "Blacklisting dangerous log"
-            // two hundred times, and the pack stayed empty for ten minutes. A cave is a place the
-            // sky does not reach; ask the sky light, not the altitude.
-            if (underground(mod, log) && !mod.getBlockScanner().isUnreachable(log) && !ironGearSatisfied && !eyeGearSatisfied) {
-                Debug.logMessage("Blacklisting dangerous log.");
-                mod.getBlockScanner().requestBlockUnreachable(log, 0);
-            }
         }
-
 
         if (!ironGearSatisfied && !eyeGearSatisfied) {
             blackListDangerousBlock(mod, Blocks.DEEPSLATE_COAL_ORE);
@@ -2648,13 +2644,25 @@ public class BeatMinecraftTask extends Task {
                 // the lava sea and died. CollectFoodTask in the Nether hunts hoglins, or goes back to
                 // the Overworld when there is no food in sight. Held until it finishes.
                 if (isTaskRunning(mod, netherFoodTask)) {
-                    setDebugState("Getting food: the Nether stock ran out");
+                    setDebugState("Restocking food in the Nether");
                     return netherFoodTask;
                 }
-                if (CollectFoodPriorityCalculator.needsEmergencyFood(mod)
-                        || StorageHelper.calculateInventoryFoodScore() < NETHER_MIN_FOOD_UNITS) {
-                    netherFoodTask = new CollectFoodTask(NETHER_FOOD_UNITS);
-                    setDebugState("Getting food: the Nether stock ran out");
+                int stock = StorageHelper.calculateInventoryFoodScore();
+                boolean emergency = CollectFoodPriorityCalculator.needsEmergencyFood(mod);
+                if (emergency || stock < NETHER_MIN_FOOD_UNITS) {
+                    // Baritone CalculationContext.java:108 checks current hunger
+                    // for sprinting. It has no cooking task. Recheck actual food
+                    // after a local batch before travelling for supplies. In
+                    // threeNearA three porkchops would yield 24 units, enough
+                    // to keep hunting without a round trip through the portal.
+                    netherFoodTask = CollectFoodTask.cookFromSupplies(mod);
+                    if (netherFoodTask == null) netherFoodTask = new CollectFoodTask(NETHER_FOOD_UNITS);
+                    Debug.logMessage("Nether restock: units=" + stock + " emergency=" + emergency
+                            + " hunger=" + mod.getPlayer().getHungerManager().getFoodLevel()
+                            + " eating=" + mod.getPlayer().isUsingItem()
+                            + " cursor=" + StorageHelper.getItemStackInCursorSlot()
+                            + " task=" + netherFoodTask.getClass().getSimpleName());
+                    setDebugState("Restocking food in the Nether");
                     return netherFoodTask;
                 }
 

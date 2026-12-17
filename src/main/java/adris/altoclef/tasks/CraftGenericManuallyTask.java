@@ -169,11 +169,11 @@ public class CraftGenericManuallyTask extends Task implements adris.altoclef.tas
 
         Slot outputSlot = bigCrafting ? CraftingTableSlot.OUTPUT_SLOT : PlayerSlot.CRAFT_OUTPUT_SLOT;
 
-        // Example:
-        // We need 9 sticks
-        // plank recipe results in 4 sticks
-        // this means 3 planks per slot
-        int requiredPerSlot = (int) Math.ceil((double) target.getTargetCount() / target.getRecipe().outputCount());
+        // Use the same deficit as the material check. In craft_split_sticks
+        // the player had 124 of 128. Requesting 32 planks per slot moved
+        // all six into the first cell and starved the second one.
+        int requiredPerSlot = StorageHelper.remainingCrafts(mod, target);
+        if (requiredPerSlot == 0) return null;
 
         // ⛔ FINISH THE MOVE THAT IS ALREADY IN FLIGHT BEFORE PICKING A DIFFERENT SLOT.
         //
@@ -273,8 +273,11 @@ public class CraftGenericManuallyTask extends Task implements adris.altoclef.tas
                         mcInFlight++;
                     }
                     if (!inFlight && !mod.getItemStorage().hasItemInventoryOnly(toFill.getMatches())) {
-                        if (!StorageHelper.getItemStackInSlot(outputSlot).isEmpty()) {
-                            setDebugState("NO MORE to fit: grabbing from output.");
+                        // One plank already previews a button while the
+                        // second cell of a stick recipe is still empty.
+                        // Require the requested item just like the book.
+                        if (StorageHelper.getItemStackInSlot(outputSlot).isOf(target.getOutputItem())) {
+                            setDebugState("Taking the available batch");
                             mcFromOutput++;
                             return new ReceiveCraftingOutputSlotTask(outputSlot, target.getTargetCount());
                         } else {
@@ -343,7 +346,7 @@ public class CraftGenericManuallyTask extends Task implements adris.altoclef.tas
             }
         }
 
-        if (!StorageHelper.getItemStackInSlot(outputSlot).isEmpty()) {
+        if (StorageHelper.getItemStackInSlot(outputSlot).isOf(target.getOutputItem())) {
             return new ReceiveCraftingOutputSlotTask(outputSlot, target.getTargetCount());
         } else {
             // Wait
