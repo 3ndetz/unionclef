@@ -648,6 +648,11 @@ collision with their own natural next step is more likely here than almost anywh
 codebase right now. Left as a precise pointer: if the new logging catches another NPE from either
 of these two sites, this note already has the fix's shape.
 
+- [x] [#32](https://github.com/3ndetz/unionclef/issues/32#issuecomment-7806478087)
+  (2026-12-17). Kept the personal inventory open across two recipes
+  in 70a730e8. Verified both real window inputs in three runs, two
+  unattended starts and two night starts. The reported hard hang
+  did not reproduce. Verified the answer and closed state.
 - [x] [#37](https://github.com/3ndetz/unionclef/issues/37#issuecomment-7797417361)
   (2026-12-17). Deferred optional disposal in confined mines in d4905983.
   Two controls dropped sand 10 and 8 times. All six subsequent chamber
