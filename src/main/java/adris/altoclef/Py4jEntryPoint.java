@@ -280,49 +280,33 @@ public class Py4jEntryPoint {
         }
     }
 
+    /** Describe the active pipeline and its current tasks in execution order.
+     * A missing snapshot is different from an idle runner. */
     public String getTaskChainString() {
-        StringBuilder tasks_string = null;
+        // BlockStateInterface.java:72-74 reads client-owned state on the
+        // client thread. TaskChain clears and refills its ArrayList each tick.
+        // Reading it concurrently lost the transition to food in hillB.
+        return onClientThread(this::describeTaskChain, "Task snapshot unavailable");
+    }
 
-        try {
-            if (_mod.getTaskRunner().getCurrentTaskChain() != null) {
-                String chain_name = _mod.getTaskRunner().getCurrentTaskChain().getName();
-                List<Task> tasks = _mod.getTaskRunner().getCurrentTaskChain().getTasks();
-                if (tasks != null && !tasks.isEmpty() && chain_name != null) {
-                    tasks_string = new StringBuilder("Current Baritone executor task list (");
-                    tasks_string.append(chain_name);
-                    tasks_string.append(" task chain)\n");
-                    int i = 0;
-                    for (Task task : tasks) {
-                        if (i == 0) {
-                            tasks_string.append("1. Main task: ");
-                            tasks_string.append(task.toString());
-                        } else if (i == 1) {
-                            tasks_string.append("1.1. Subtasks: ");
-                            tasks_string.append(task.toString());
-                        } else {
-                            tasks_string.append(" ->\n").append("1.1." + (i - 2)).append(". ");
-                            String task_info = task.toString();
-                            int MAX_TASK_INFO_LENGTH = 200;
-                            if (task_info.length() < MAX_TASK_INFO_LENGTH) {
-                                tasks_string.append(task_info);
-                            } else {
-                                tasks_string.append(task_info, 0, MAX_TASK_INFO_LENGTH - 5);
-                                tasks_string.append("...");
-                            }
-                        }
-                        if (i < tasks.size() - 1) {
-                            tasks_string.append("\n");
-                        }
-                        i++;
-                    }
-                }
-            }
-        } catch (Exception e) {
-            tasks_string = new StringBuilder("Error when getting tasks! Something is broken!");
+    private String describeTaskChain() {
+        var chain = _mod.getTaskRunner().getCurrentTaskChain();
+        var out = new StringBuilder("Selected pipeline ").append(getPipelineDescription())
+                .append(" Current game tasks: ");
+        if (chain == null || chain.getTasks().isEmpty()) return out.append("No tasks. Time to add new!").toString();
+        out.append("Current task list (").append(chain.getName()).append(" task chain)\n");
+        int i = 0;
+        for (Task task : chain.getTasks()) {
+            if (i > 0) out.append('\n');
+            if (i == 0) out.append("1. Main task: ");
+            else if (i == 1) out.append("1.1. Subtasks: ");
+            else out.append(" ->\n1.1.").append(i - 2).append(". ");
+            String description = task.toString();
+            if (i >= 2 && description.length() >= 200) out.append(description, 0, 195).append("...");
+            else out.append(description);
+            i++;
         }
-        if (tasks_string == null)
-            tasks_string = new StringBuilder("No tasks. Time to add new!");
-        return "Description of current game pipeline that is selected: " + getPipelineDescription() + "Current game tasks: " + tasks_string.toString();
+        return out.toString();
     }
 
     /**

@@ -1,5 +1,17 @@
 # Progress
 
+## 2026-12-17 - Read the task list on the client thread
+
+- Investigate. The hillB poll before t=464 s printed an error in place
+  of the transition to food. The old bridge iterated a mutable task
+  list on the caller thread while the game rebuilt it.
+- Plan. Read the current chain once on the same thread that owns it.
+  Keep an empty chain distinct from a missing snapshot.
+- Implement. Preserve the task descriptions and their ordering on
+  getTaskChainString. spanA recorded 37 responsive polls and 24 task
+  lines, including the inventory and rescue transitions, with no
+  unavailable snapshots. The runner log only prints changed chains.
+
 ## 2026-12-17 - Read health and terrain selection from the flushed player
 
 - Investigate. The old metadata for death336-1217-0331-t322 said 20 HP.
