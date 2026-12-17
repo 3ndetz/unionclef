@@ -7,10 +7,71 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from uctest.scenarios_craft import (CraftBirchGrid, CraftKeepSticks, CraftLeaveTable,
-                                    CraftPackPicks, CraftSplitSticks, CraftTightSticks, GamerBirchStart)
+                                    CraftPackPicks, CraftRefill, CraftSplitSticks, CraftTightSticks, GamerBedNight,
+                                    GamerBirchStart, GamerManualCraft)
 
 
 class PersonalGridTests(unittest.TestCase):
+    def test_require_the_pickup_and_a_bounded_cursor_exchange(self):
+        case = CraftRefill()
+        ctx = SimpleNamespace(geo=dict(initial={"minecraft:sand": 1}, items=case.expected()),
+                              deaths=lambda: 0)
+        ctx.geo["planks_out"] = 0
+        for picked, age, passed in ((0, 20, False), (None, 10, False), (1, 41, False), (1, 40, True)):
+            ctx.geo.update(refilled=picked, completed=[("stick 4", 3, 3+age)])
+            self.assertEqual(passed, all(c.ok for c in case.judge(ctx)))
+        for out in (1, None):
+            with patch.dict(ctx.geo, planks_out=out):
+                self.assertFalse(all(c.ok for c in case.judge(ctx)))
+        ctx.geo["items"].pop("minecraft:ender_pearl")
+        self.assertFalse(all(c.ok for c in case.judge(ctx)))
+
+    def test_manual_results_need_both_clicks_during_gamer_and_no_recraft(self):
+        trial = GamerManualCraft()
+        actions = [dict(ok=True, item=item, inputs=n, moved=count, age=age)
+                   for age, (item, n, count) in zip((10, 23), trial.actions)]
+        scores = dict(ucBirchSticks=4, ucBirchTable=1, ucBirchPick=1, ucBirchStone=1)
+        ctx = SimpleNamespace(geo=dict(ready=True, scores=scores, grid=23, workbench=40,
+                                       released=84, manual=actions, running_ages={10, 23}),
+                              deaths=lambda: 0)
+        self.assertTrue(all(c.ok for c in trial.judge(ctx)))
+        for key, value in [("running_ages", {23}), ("manual", actions[:1]),
+                           ("manual", [dict(actions[0], moved=0), actions[1]]),
+                           ("manual", [actions[0], dict(actions[1], age=10)]),
+                           ("manual", [actions[0], dict(actions[1], inputs=2)]),
+                           ("scores", dict(scores, ucBirchSticks=8))]:
+            with self.subTest(key=key), patch.dict(ctx.geo, {key: value}):
+                self.assertFalse(all(c.ok for c in trial.judge(ctx)))
+
+    @patch.object(GamerBirchStart, "drive_start")
+    def test_manual_click_does_not_repeat_an_uncertain_action(self, start):
+        ctx = SimpleNamespace(geo={}, bot=Mock())
+        ctx.bot.py.call.return_value = dict(ok=False, reason="client thread timeout")
+        GamerManualCraft().drive_start(ctx)
+        ctx.bot.py.call.assert_called_once_with("takePersonalCraft", "minecraft:stick")
+        self.assertFalse(ctx.geo["manual"][0]["ok"])
+
+    @patch("uctest.movement_trace.drain")
+    def test_sleep_requires_actual_night_skip_and_a_craft_after_waking(self, drain):
+        trial = GamerBedNight()
+        scores = {obj: 1 for obj in trial.objectives}
+        ctx = SimpleNamespace(geo=dict(ready=True, scores=scores, night=18000, morning=44),
+                              deaths=lambda: 0, rcon=Mock())
+        first = dict(seq=1, event="end-client-tick", tableOpen=False, personalGrid=0, cursorEmpty=True,
+                     epochMs=100, tasks=["BeatMinecraftTask", "SleepThroughNightTask"])
+        drain.return_value = [first, dict(first, seq=3, tasks=[], epochMs=145, personalGrid=4),
+                              dict(first, seq=4, tasks=[], epochMs=230, tableOpen=True),
+                              dict(first, seq=5, tasks=[], epochMs=285)]
+        trial.observe(ctx)
+        self.assertEqual(ctx.geo["gap_ms"], 85)
+        self.assertTrue(all(c.ok for c in trial.judge(ctx)))
+        for field, value in [("night", 500), ("morning", 20000), ("bed", 4),
+                             ("scores", dict(scores, ucSlept=0)), ("released", -1)]:
+            with self.subTest(field=field), patch.dict(ctx.geo, {field: value}):
+                self.assertFalse(all(c.ok for c in trial.judge(ctx)))
+        trial.cleanup(ctx)
+        ctx.rcon.cmd.assert_any_call("gamerule advance_time false")
+
     @patch("uctest.movement_trace.drain")
     def test_gamer_birch_needs_the_grid_real_outputs_and_play_after_the_table(self, drain):
         test = GamerBirchStart()

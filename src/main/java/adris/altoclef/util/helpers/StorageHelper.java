@@ -254,16 +254,41 @@ public class StorageHelper {
         // four-click sequence in DestroyBlockTask could put a pick away
         // and then discard a different stack from the same stale view.
         Optional<Slot> target = mod.getItemStorage().getSlotThatCanFitInPlayerInventory(cursor, false);
-        if (target.isEmpty()) {
-            if (ItemHelper.canThrowAwayStack(mod, cursor)) {
-                target = Optional.of(Slot.UNDEFINED);
-            } else {
-                target = getGarbageSlot(mod);
-                if (target.isEmpty()) return false;
-            }
-        }
+        if (target.isEmpty()) target = cursorOverflowTarget(mod, cursor);
+        if (target.isEmpty()) return false;
         mod.getSlotHandler().clickSlot(target.get(), 0, net.minecraft.screen.slot.SlotActionType.PICKUP);
         return true;
+    }
+
+    /**
+     * Resolve a full pack when a cursor stack cannot go back. UNDEFINED means
+     * an allowed drop. Empty means neither a swap nor a drop is safe.
+     */
+    public static Optional<Slot> cursorOverflowTarget(AltoClef mod, ItemStack cursor) {
+        if (cursor.isEmpty()) return Optional.empty();
+        boolean canDrop = ItemHelper.canThrowAwayStack(mod, cursor);
+        // Baritone InventoryBehavior.java:95-130 excludes unsuitable slots
+        // before a single swap. stowNine dropped a spare plank while the
+        // pack held stacks of disposable stone. Prefer explicit junk over
+        // the general unused-item policy, in that direction only. Two
+        // equally disposable stacks must never trade places every tick.
+        var settings = mod.getModSettings();
+        if (!canDrop || !settings.isThrowaway(cursor.getItem())) {
+            Optional<Slot> swap = getGarbageSlot(mod).filter(slot -> {
+                var player = mod.getPlayer();
+                var handler = player.currentScreenHandler;
+                int index = slot.getWindowSlot();
+                if (index < 0 || index >= handler.slots.size()) return false;
+                var cell = handler.getSlot(index);
+                ItemStack victim = cell.getStack();
+                return cell.inventory == player.getInventory() && cell.canTakeItems(player)
+                        && cell.canInsert(cursor) && cursor.getCount() <= cell.getMaxItemCount(cursor)
+                        && ItemHelper.canThrowAwayStack(mod, victim)
+                        && (!canDrop || settings.isThrowaway(victim.getItem()));
+            });
+            if (swap.isPresent()) return swap;
+        }
+        return canDrop ? Optional.of(Slot.UNDEFINED) : Optional.empty();
     }
 
     // Gets a slot with an item we can throw away

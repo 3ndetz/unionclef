@@ -144,7 +144,12 @@ public class InventorySubTracker extends Tracker {
                     continue;
                 int windowCheck = airSlot.getWindowSlot();
                 // Special case: Armor/shield, we wish to ignore these if our inventory is not open.
-                if (windowCheck < handler.slots.size() && handler.getSlot(windowCheck).canInsert(item)) {
+                // The slot vacated by an ingredient may have received a
+                // pickup since this index was built. canInsert only checks
+                // the slot type. A click on a different stack swaps it.
+                if (windowCheck >= 0 && windowCheck < handler.slots.size()
+                        && handler.getSlot(windowCheck).getStack().isEmpty()
+                        && handler.getSlot(windowCheck).canInsert(item)) {
                     result.add(airSlot);
                 }
             }

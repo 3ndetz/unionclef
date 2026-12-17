@@ -2,7 +2,6 @@ package adris.altoclef.tasks.slot;
 
 import adris.altoclef.AltoClef;
 import adris.altoclef.tasksystem.Task;
-import adris.altoclef.util.helpers.ItemHelper;
 import adris.altoclef.util.helpers.StorageHelper;
 import adris.altoclef.util.slots.Slot;
 import net.minecraft.item.ItemStack;
@@ -64,29 +63,21 @@ public class EnsureFreeCursorSlotTask extends Task {
                 mod.getSlotHandler().clickSlot(moveTo.get(), 0, SlotActionType.PICKUP);
                 return null;
             }
-            if (moveTo.isPresent()) {
-                // The destination says it can fit and the cursor says otherwise, forty clicks
-                // running. Throwing the stack loses one stack; standing here loses the run, and
-                // dropped items are pickup-able, so this is the cheaper mistake of the two.
-                setDebugState("Cursor will not go down — throwing it");
-                cursorGaveUp++;
-                clicksOnThisStack = 0;
-                mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
+            // A refused destination does not authorise throwing a protected
+            // stack. Apply the same one-way exchange as the crafting task.
+            Optional<Slot> target = StorageHelper.cursorOverflowTarget(mod, cursor);
+            if (target.isEmpty()) {
+                setDebugState("No safe place for the cursor stack");
                 return null;
             }
-            if (ItemHelper.canThrowAwayStack(mod, cursor)) {
-                setDebugState("Incompatible cursor stack, throwing");
-                mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
+            if (target.get() == Slot.UNDEFINED) {
+                if (moveTo.isPresent()) cursorGaveUp++;
+                setDebugState("Discarding an unneeded cursor stack");
             } else {
-                Optional<Slot> garbage = StorageHelper.getGarbageSlot(mod);
-                if (garbage.isPresent()) {
-                    // Pick up garbage so we throw it out next frame
-                    setDebugState("Picking up garbage");
-                    mod.getSlotHandler().clickSlot(garbage.get(), 0, SlotActionType.PICKUP);
-                } else {
-                    mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
-                }
+                setDebugState("Exchanging the cursor stack for a disposable item");
             }
+            clicksOnThisStack = 0;
+            mod.getSlotHandler().clickSlot(target.get(), 0, SlotActionType.PICKUP);
             return null;
         }
         return null;

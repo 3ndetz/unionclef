@@ -630,6 +630,10 @@ public class McpServer {
         // menus / shop / hotbar
         tool("selectHotbar", "Select hotbar slot 0-8.", schema("slot:int"),
                 a -> booleanMap(api.selectHotbar(argInt(a, "slot"))));
+        tool("takePersonalCraft",
+                "Shift-click the personal 2x2 result if it still matches expectedId (e.g. minecraft:stick). "
+                + "May take several recipes. Returns local item gain and player age. Check server receipt.",
+                schema("expectedId:string"), a -> api.takePersonalCraft(argStr(a, "expectedId")));
         tool("clickMenuByName",
                 "Click a menu slot by item display name (shop purchase / hub navigation). names = candidate labels "
                 + "(first match wins), button 0=left/1=right, action e.g. 'PICKUP', timeoutMs to retry the menu read.",

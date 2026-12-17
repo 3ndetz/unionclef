@@ -478,6 +478,7 @@ class GamerBirchStart(CraftTable):
     id = "gamer_birch_start"
     duration = 75
     bot_kit = []
+    supplies = {"birch_log": 16}
     objectives = {
         "ucBirchTable": "minecraft.crafted:minecraft.crafting_table",
         "ucBirchSticks": "minecraft.crafted:minecraft.stick",
@@ -493,18 +494,24 @@ class GamerBirchStart(CraftTable):
         r, name = ctx.rcon, ctx.bot.name
         r.cmd("time set day")
         r.cmd(f"clear {name}", allow_reject=True)
-        r.cmd(f"give {name} birch_log 16")
+        for item, count in self.supplies.items():
+            r.cmd(f"give {name} {item} {count}")
         for obj, kind in self.objectives.items():
             r.cmd(f"scoreboard objectives add {obj} {kind}", allow_reject=True)
             r.cmd(f"scoreboard players set {name} {obj} 0")
             if _read_score(ctx, obj) != 0:
                 raise RuntimeError(f"unreadable starting score {obj}")
         time.sleep(1)
-        if inventory_counts(ctx.bot.py.call("getInventoryFull")) != {"minecraft:birch_log": 16}:
-            raise RuntimeError("expected only birch logs")
+        expected = {"minecraft:" + k: v for k, v in self.supplies.items()}
+        if inventory_counts(ctx.bot.py.call("getInventoryFull")) != expected:
+            raise RuntimeError("unexpected starting supplies for @gamer")
+        self.prepare_clock(ctx)
         movement_trace.start(ctx, "gamer-birch")
         ctx.geo["ready"] = True
         ctx.bot.cmd("@gamer")
+
+    def prepare_clock(self, ctx):
+        pass
 
     @staticmethod
     def observe(ctx):
@@ -512,6 +519,18 @@ class GamerBirchStart(CraftTable):
         for row in movement_trace.drain(ctx):
             if row["event"] != "end-client-tick":
                 continue
+            if "manual" in g and "BeatMinecraftTask" in row.get("tasks", []):
+                g.setdefault("running_ages", set()).add(row["age"])
+            if "window" in g and "BeatMinecraftTask" in row.get("tasks", []):
+                g.setdefault("grid_events", []).append((row["epochMs"], row.get("personalResult"),
+                                                       row.get("personalGrid"), row["cursorEmpty"]))
+            if "night" in g:
+                if "SleepThroughNightTask" in row.get("tasks", []):
+                    g.setdefault("bed", row["seq"])
+                if "bed" in g:
+                    now = row["epochMs"]
+                    g["gap_ms"] = max(g.get("gap_ms", 0), now - g.get("previous", now))
+                    g["previous"] = now
             if row["tableOpen"]:
                 g.setdefault("workbench", row["seq"])
             elif "workbench" not in g and row.get("personalGrid") == 4:
@@ -547,6 +566,143 @@ class GamerBirchStart(CraftTable):
         movement_trace.stop(ctx)
 
 
+class GamerManualCraft(GamerBirchStart):
+    """Issue #32. Take two live recipe results while @gamer owns the grid."""
+    id = "gamer_manual_craft"
+    actions = (("minecraft:stick", 2, 4), ("minecraft:crafting_table", 4, 1))
+
+    def drive_start(self, ctx):
+        super().drive_start(ctx)
+        actions = ctx.geo["manual"] = []
+        # The normal task keeps ticking while the gateway waits. A mismatched
+        # output is a read, not a click. Never retry a click or an unknown reply.
+        for item, _, _ in self.actions:
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                reply = ctx.bot.py.call("takePersonalCraft", item)
+                if reply.get("reason") != "different result":
+                    action = {key: reply.get(key) for key in
+                              ("ok", "item", "inputs", "moved", "age", "reason")}
+                    actions.append(action)
+                    if not action["ok"]:
+                        return
+                    break
+                time.sleep(0.03)
+            else:
+                return
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        g = ctx.geo
+        actions = g.get("manual", [])
+        ages = g.get("running_ages", set())
+        last = -1
+        passed = len(actions) == len(self.actions)
+        for act, expected in zip(actions, self.actions):
+            age = act.get("age")
+            if not (act.get("ok") and age in ages and age > last
+                    and (act.get("item"), act.get("inputs"), act.get("moved")) == expected):
+                passed = False
+                break
+            last = age
+        yield Criterion("two external shift clicks during @gamer", passed, f"actions={actions}")
+        scores = g.get("scores", {})
+        once = {"ucBirchSticks": 4, "ucBirchTable": 1, "ucBirchPick": 1}
+        yield Criterion("server credited each recipe exactly once",
+                        all(scores.get(k) == v for k, v in once.items()), f"scores={scores}")
+
+
+class GamerWindowCraft(GamerBirchStart):
+    """Use the inventory key and shift-click the real window during @gamer."""
+    id = "gamer_window_craft"
+
+    def drive_start(self, ctx):
+        from . import gui_craft
+        super().drive_start(ctx)
+        ctx.geo["window"] = gui_craft.run(ctx.bot.py)
+
+    @staticmethod
+    def qualified(g):
+        result = g.get("window", {})
+        actions = result.get("clicks", [])
+        if result.get("error") or len(actions) != 2:
+            return False
+        previous = -1
+        for click, (item, inputs, count) in zip(actions, GamerManualCraft.actions):
+            if (click.get("item") != item or click.get("count") != count
+                    or not click.get("cleared") or click.get("before") is None
+                    or click.get("before") != click.get("after")):
+                return False
+            start, end = click["start"], click["stop"]
+            if not previous < start <= end:
+                return False
+            # Prove the output was visible in the task and consumed while it was
+            # still active. The worker's slot-click counter must stay unchanged.
+            events = g.get("grid_events", [])
+            if not any(start-250 <= t <= start and recipe == item and n == inputs and empty
+                       for t, recipe, n, empty in events):
+                return False
+            if not any(start <= t <= end+150 and recipe is None and empty
+                       for t, recipe, n, empty in events):
+                return False
+            previous = end
+        return True
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        yield Criterion("two inventory window clicks with no worker click",
+                        self.qualified(ctx.geo), str(ctx.geo.get("window")))
+        scores = ctx.geo.get("scores", {})
+        yield Criterion("one batch of each recipe on the server",
+                        scores.get("ucBirchSticks") == 4 and scores.get("ucBirchTable") == 1
+                        and scores.get("ucBirchPick") == 1, str(scores))
+
+
+class GamerBedNight(GamerBirchStart):
+    """Issue 32. Let the server skip midnight and require useful work after wake-up."""
+    id = "gamer_bed_night"
+    supplies = {**GamerBirchStart.supplies, "red_bed": 1}
+    objectives = {**GamerBirchStart.objectives, "ucSlept": "minecraft.custom:minecraft.sleep_in_bed"}
+
+    @staticmethod
+    def daytime(ctx):
+        report = ctx.rcon.cmd("time query daytime")
+        return int(re.findall(r"\d+", report)[-1])
+
+    def prepare_clock(self, ctx):
+        # The flat arena freezes daytime. Keep it running only for this test.
+        ctx.geo["night"] = -1
+        ctx.rcon.cmd("time set midnight")
+        ctx.rcon.cmd("gamerule advance_time true")
+        ctx.geo["night"] = self.daytime(ctx)
+        if not 17999 <= ctx.geo["night"] <= 18100:
+            raise RuntimeError("night start was not observed")
+
+    def drive_stop(self, ctx):
+        try:
+            ctx.geo["morning"] = self.daytime(ctx)
+        finally:
+            super().drive_stop(ctx)
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        g = ctx.geo
+        yield Criterion("slept before the first table and woke to a new day",
+                        17999 <= g.get("night", -1) <= 18100 and 0 <= g.get("morning", -1) < 12000
+                        and 0 < g.get("bed", -1) < g.get("grid", -1)
+                        and g.get("scores", {}).get("ucSlept") == 1,
+                        f"night={g.get('night')} morning={g.get('morning')} bed={g.get('bed')} "
+                        f"longest tick gap since bed={g.get('gap_ms')} ms")
+
+    def cleanup(self, ctx):
+        try:
+            if "night" in ctx.geo:
+                ctx.rcon.cmd("gamerule advance_time false")
+                ctx.rcon.cmd("time set day")
+        finally:
+            super().cleanup(ctx)
+
+
 class CraftSplitSticks(CraftBirchGrid):
     """Four sticks fit only if the transfer uses two partly filled stacks."""
 
@@ -579,6 +735,61 @@ class CraftTightSticks(CraftSplitSticks):
 
     id = "craft_tight_sticks"
     per_stack = 63
+
+
+class CraftRefill(CraftBirchGrid):
+    """batchNine. A pickup fills the slot vacated by a 2x2 ingredient."""
+
+    id = "craft_slot_refill"
+    duration = 22
+
+    def stock(self, ctx):
+        name, cmd = ctx.bot.name, ctx.rcon.cmd
+        cmd("kill @e[type=item]", allow_reject=True)
+        items = {"minecraft:andesite": 2048, "minecraft:warped_planks": 3,
+                 "minecraft:ender_pearl": 14, "minecraft:cooked_mutton": 4, "minecraft:sand": 1}
+        for item, amount in items.items():
+            cmd(f"give {name} {item} {amount}")
+        for obj, kind in [("ucRefill", "minecraft.picked_up:minecraft.netherrack"),
+                          ("ucPlankOut", "minecraft.dropped:minecraft.warped_planks")]:
+            cmd(f"scoreboard objectives add {obj} {kind}")
+            cmd(f"scoreboard players set {name} {obj} 0")
+            if _read_score(ctx, obj) != 0:
+                raise RuntimeError(f"unreadable starting score {obj}")
+        cmd(f'execute at {name} run summon minecraft:item ~ ~ ~ '
+            '{Item:{id:"minecraft:netherrack",count:1},PickupDelay:0s}')
+        return items
+
+    def orders(self):
+        return (("stick 4", 2),)
+
+    def expected(self):
+        return {"minecraft:andesite": 2048, "minecraft:warped_planks": 1,
+                "minecraft:ender_pearl": 14, "minecraft:cooked_mutton": 4, "minecraft:stick": 4}
+
+    def drive_stop(self, ctx):
+        try:
+            ctx.geo["refilled"] = _read_score(ctx, "ucRefill")
+            ctx.geo["planks_out"] = _read_score(ctx, "ucPlankOut")
+        finally:
+            super().drive_stop(ctx)
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        g = ctx.geo
+        yield Criterion("kept the spare plank off the ground", g.get("planks_out") == 0,
+                        f"dropped={g.get('planks_out')}")
+        yield Criterion("pickup occurred and the grid cleared without a cursor loop",
+                        bool(g.get("refilled") and g["refilled"] > 0 and g.get("completed")
+                             and all(0 < end-start <= 40 for _, start, end in g["completed"])),
+                        f"pickups={g.get('refilled')} completed={g.get('completed')}")
+
+    def cleanup(self, ctx):
+        try:
+            for obj in ("ucRefill", "ucPlankOut"):
+                ctx.rcon.cmd(f"scoreboard objectives remove {obj}", allow_reject=True)
+        finally:
+            super().cleanup(ctx)
 
 
 class CraftOverheadTable(CraftTable):
@@ -2957,7 +3168,7 @@ class LavaBoxedSource(LavaFarLake):
 
 SCENARIOS = [CraftTable, CraftWoodPickaxe, CraftPickaxeMixedWood, CraftFullInventory, CraftStonePickaxe, CraftLeaveTable, CraftKeepSticks, CraftOverheadTable, MineStone, SmeltIron, CookProtectedSmoker,
              GamerMineChamber, GamerMineWorn, GamerMineIron, MineBridgeLog,
-             CraftBirchGrid, GamerBirchStart, CraftSplitSticks, CraftTightSticks, CraftPackPicks,
+             CraftBirchGrid, GamerBirchStart, GamerBedNight, GamerManualCraft, GamerWindowCraft, CraftSplitSticks, CraftTightSticks, CraftRefill, CraftPackPicks,
              CraftIronPickaxe, WanderRecovery, CraftAtDistantTable, CraftSpareTable,
              ChopTree, ChopCanopy, MineDiamond, MineCoal, GotoThenMine, EscapeLava, EscapeLavaPool, EscapeLavaStep, EscapeLavaDeep, EscapeLavaDeepKit, EscapeLavaDeepFed,
              PickupDrop, PickupDropSide, PickupDropLedge, PickupDropPit,

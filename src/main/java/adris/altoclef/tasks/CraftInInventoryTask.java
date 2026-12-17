@@ -56,7 +56,11 @@ public class CraftInInventoryTask extends ResourceTask {
             // InventoryBehavior.java:108-130 does one operation per
             // request. A second click would already have a different item.
             StorageHelper.stowCursor(mod);
-        } else {
+        } else if (!StorageHelper.isPlayerInventoryScreenOpen() || !StorageHelper.isPlayerInventoryOpen()) {
+            // Baritone InventoryBehavior.java:64-67 checks the handler.
+            // Switching personal recipes needs no container change. In
+            // reserveStock, starting the next recipe closed the user's
+            // inventory immediately after a shift-click on the sticks.
             StorageHelper.closeScreen();
         }
     }

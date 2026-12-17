@@ -16,7 +16,6 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.screen.slot.SlotActionType;
 
-import java.util.Optional;
 
 /**
  * Assuming a crafting screen is open, crafts a recipe.
@@ -143,28 +142,9 @@ public class CraftGenericManuallyTask extends Task implements adris.altoclef.tas
         if (!bigCrafting && !StorageHelper.isPlayerInventoryOpen()) {
             // Make sure we're not in another screen before we craft,
             // otherwise crafting won't work
-            ItemStack cursorStack = StorageHelper.getItemStackInCursorSlot();
-            if (!cursorStack.isEmpty()) {
-                Optional<Slot> moveTo = mod.getItemStorage().getSlotThatCanFitInPlayerInventory(cursorStack, false);
-                if (moveTo.isPresent()) {
-                    mod.getSlotHandler().clickSlot(moveTo.get(), 0, SlotActionType.PICKUP);
-                    return null;
-                }
-                if (ItemHelper.canThrowAwayStack(mod, cursorStack)) {
-                    mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
-                    return null;
-                }
-                Optional<Slot> garbage = StorageHelper.getGarbageSlot(mod);
-                // Try throwing away cursor slot if it's garbage
-                if (garbage.isPresent()) {
-                    mod.getSlotHandler().clickSlot(garbage.get(), 0, SlotActionType.PICKUP);
-                    return null;
-                }
-                mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
-            } else {
-                StorageHelper.closeScreen();
-            }
-            // Just to be safe
+            if (StorageHelper.getItemStackInCursorSlot().isEmpty()) StorageHelper.closeScreen();
+            else StorageHelper.stowCursor(mod);
+            return null;
         }
 
         Slot outputSlot = bigCrafting ? CraftingTableSlot.OUTPUT_SLOT : PlayerSlot.CRAFT_OUTPUT_SLOT;
@@ -337,13 +317,14 @@ public class CraftGenericManuallyTask extends Task implements adris.altoclef.tas
             if (!cursor.isEmpty() && kaptainwutax.tungsten.TungstenConfig.get().verboseDebugLogging) {
                 adris.altoclef.Debug.logMessage("CURSORBACK manualTail holding=" + cursor.getItem());
             }
-            Optional<Slot> toFit = mod.getItemStorage().getSlotThatCanFitInPlayerInventory(cursor, false).or(() -> StorageHelper.getGarbageSlot(mod));
-            if (toFit.isPresent()) {
-                mod.getSlotHandler().clickSlot(toFit.get(), 0, SlotActionType.PICKUP);
-            } else {
-                // Eh screw it
-                mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
-            }
+            // Baritone InventoryBehavior.java:115-130 issues one inventory
+            // action and yields. In batchNine a loose item filled the slot
+            // left by planks. Swapping the cursor with another disposable
+            // stack every tick prevented the output task from clearing it.
+            // Stow or discard the current stack, then re-read the output.
+            setDebugState("Clearing the cursor before taking the result");
+            StorageHelper.stowCursor(mod);
+            return null;
         }
 
         if (StorageHelper.getItemStackInSlot(outputSlot).isOf(target.getOutputItem())) {

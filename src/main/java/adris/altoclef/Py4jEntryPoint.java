@@ -1975,6 +1975,45 @@ public class Py4jEntryPoint {
         }, Map.of("ok", false, "error", "client thread timeout"));
     }
 
+    /**
+     * Shift-click the personal crafting result only if its registry id still
+     * matches. Works while the 2x2 grid is active, including when a task is
+     * using it. One click can take several recipes. Returns the local gain,
+     * player age and ingredient count. Confirm receipt against server state.
+     */
+    public Map<String, Object> takePersonalCraft(String expectedId) {
+        return onClientThread(() -> {
+            var player = MinecraftClient.getInstance().player;
+            if (player == null || player.currentScreenHandler != player.playerScreenHandler) {
+                return Map.<String, Object>of("ok", false, "reason", "not the personal grid");
+            }
+            var output = adris.altoclef.util.slots.PlayerSlot.CRAFT_OUTPUT_SLOT;
+            var grid = player.playerScreenHandler;
+            ItemStack stack = grid.getSlot(output.getWindowSlot()).getStack();
+            if (stack.isEmpty() || !net.minecraft.registry.Registries.ITEM.getId(stack.getItem())
+                    .toString().equals(expectedId)) {
+                return Map.<String, Object>of("ok", false, "reason", "different result");
+            }
+            var item = stack.getItem();
+            var pack = player.getInventory();
+            java.util.function.IntSupplier count = () -> java.util.stream.IntStream.range(0, 36)
+                    .mapToObj(pack::getStack).filter(s -> s.isOf(item)).mapToInt(ItemStack::getCount).sum();
+            int before = count.getAsInt();
+            int inputs = 0;
+            for (var input : adris.altoclef.util.slots.PlayerSlot.CRAFT_INPUT_SLOTS) {
+                if (grid.getSlot(input.getWindowSlot()).hasStack()) inputs++;
+            }
+            // InventoryBehavior.java:115-130 acts on the selected slot once.
+            // Keep the check and click on the same thread to avoid a second
+            // recipe being substituted between two gateway calls.
+            _mod.getSlotHandler().forceAllowNextSlotAction();
+            _mod.getSlotHandler().clickSlot(output, 0, net.minecraft.screen.slot.SlotActionType.QUICK_MOVE);
+            int moved = count.getAsInt() - before;
+            return Map.<String, Object>of("ok", moved > 0, "moved", moved,
+                    "inputs", inputs, "age", player.age, "item", expectedId);
+        }, Map.of("ok", false, "reason", "client thread timeout"));
+    }
+
     /** Click a slot of the CURRENT screen by window index.
      *  button: 0=LMB 1=RMB; action: PICKUP | QUICK_MOVE (shift) | THROW | SWAP. */
     public boolean clickUiSlot(int windowSlot, int button, String action) {

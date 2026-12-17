@@ -1,5 +1,34 @@
 # Progress
 
+## 2026-12-17 - Leave the personal inventory open across two recipes
+
+- Investigate. With a full pack, replacing planks on the cursor could
+  repeat the same swap. On batchGrid the two slot refills took 291 and
+  184 client ticks to clear. On reserveStock the first external click
+  took the sticks but the bot closed the inventory before the table
+  in both trials. The early gravelWindow driver clicked while the bot
+  was putting planks away, with the click counter rising from 80 to 81.
+- Plan. Give the cursor one owner per tick. Recheck a cached empty
+  slot and keep the player's 2x2 window through a recipe change.
+  Distinguish the callable result action from actual window input.
+- Implement. Prefer a disposable stack to losing ingredients, and
+  use the same cursor destination check in the slot task and crafter.
+  Both reserveStock refills cleared in 21 ticks with no plank thrown.
+  Py4J and MCP expose takePersonalCraft for a matching registry id.
+  Two stowGrid trials used that action. A separate gamer_window_craft
+  opens the inventory with E inside the client display. It reads the
+  tick trace for a free cursor and checks the tooltip, then sends
+  Shift and the left mouse button to the visible result twice.
+  All three gravelInput trials at 29.7 fps took sticks and a table.
+  SlotHandler stayed at 81 and 92 respectively across each click.
+  Each server tally was four sticks, one table, one wooden pick
+  and two stone mined. Checked the silent recording at 27 to 31.9,
+  72.35 to 77.25 and 115 to 119.9 s. Both code and timing changed.
+  The same build passed both birch starts and both sleep trials.
+  Night 18004 and 18003 advanced to 237 and 232. The longest client
+  tick gaps since lying down were 130 and 156 ms. These are isolated
+  real-client tests of #25 and #32, not a human play session.
+
 ## 2026-12-17 - Reject cuts above unsupported gravel
 
 - Investigate. reserveA stopped at X392 Y38 Z132 as the cut at
