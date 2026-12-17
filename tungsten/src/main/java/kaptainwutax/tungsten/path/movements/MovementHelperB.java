@@ -479,6 +479,9 @@ public final class MovementHelperB {
      * water because we know that we automatically jump on water.
      */
     public static boolean canWalkOn(WorldView world, int x, int y, int z, BlockState state) {
+        if (state.isOf(Blocks.END_PORTAL)) {
+            return kaptainwutax.tungsten.task.FastNavigator.permitsEndPortal(world, new BlockPos(x, y, z));
+        }
         Ternary canWalkOn = canWalkOnBlockState(state);
         if (canWalkOn == Ternary.YES) {
             return true;
@@ -502,9 +505,8 @@ public final class MovementHelperB {
     }
 
     /**
-     * MovementHelper.java:458-505. DROPPED: the {@code Blocks.END_PORTAL &&
-     * AltoClefSettings.isCanWalkOnEndPortal()} branch (:464-466) — the altoclef toggle has no
-     * tungsten equivalent and its default is off, so the block simply falls through to NO.
+     * MovementHelper.java:458-505. Portal permission at :464-466 needs the
+     * current position and is checked in canWalkOn above.
      */
     public static Ternary canWalkOnBlockState(BlockState state) {
         Block block = state.getBlock();

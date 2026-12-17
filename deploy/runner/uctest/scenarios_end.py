@@ -18,6 +18,7 @@ and teaching it a new concept to add one test is how a green suite acquires a ne
 import re
 import time
 
+from .arena import FLOOR_Y, STAND_Y
 from .scenario import Criterion, Scenario
 
 # The End's main island sits around y=64. We build our own slab rather than trusting generated
@@ -129,6 +130,92 @@ class EndCourse(Scenario):
                         f"{None if d is None else round(d, 1)}")
         yield Criterion("no self-fall", ctx.self_falls == 0, f"self_falls={ctx.self_falls}")
         yield Criterion("freezes == 0", ctx.freeze_windows == 0, f"freezes={ctx.freeze_windows}")
+
+
+class EndPortalEntry(Scenario):
+    """Cross an active portal from an Overworld landing without a teleport command."""
+    id = "end_portal_entry"
+    tier = "gate"
+    needs_victim = False
+    duration = 45
+    bot_kit = []
+    enter = True
+    centre = 10
+
+    def build(self, arena, ctx):
+        x, y = self.centre, STAND_Y
+        arena.floor(-4, -7, 23, 7, "stone_bricks")
+        ctx.geo["bot_spawn"] = f"0.5 {y} 0.5 -90 0"
+        ctx.geo["built"] = True
+        # Stronghold layout. The eyed frames stand one step above the
+        # approach. The central 3x3 has no supporting floor above lava.
+        for sign, facing_x, facing_z in ((-1, "east", "south"), (1, "west", "north")):
+            arena._fill(x + sign * 2, y, -1, x + sign * 2, y, 1,
+                        f"end_portal_frame[eye=true,facing={facing_x}]")
+            arena._fill(x - 1, y, sign * 2, x + 1, y, sign * 2,
+                        f"end_portal_frame[eye=true,facing={facing_z}]")
+        arena._fill(x - 1, FLOOR_Y - 1, -1, x + 1, FLOOR_Y - 1, 1, "stone_bricks")
+        arena._fill(x - 1, FLOOR_Y, -1, x + 1, FLOOR_Y, 1, "lava")
+        arena._fill(x - 1, y, -1, x + 1, y, 1, "end_portal")
+
+    @staticmethod
+    def dimension(ctx):
+        value = ctx.rcon.cmd(f"data get entity {ctx.bot.name} Dimension")
+        m = re.search(r'"minecraft:(overworld|the_end|the_nether)"', value or "")
+        return m.group(1) if m else None
+
+    def drive_start(self, ctx):
+        ctx.geo["start_dim"] = self.dimension(ctx)
+        ctx.geo["start"] = ctx.bot.pos()
+        ctx.geo["entries0"] = ctx.bot.py.call("lavaEntryStats").get("entries")
+        description = ctx.rcon.cmd(f"data get block {self.centre} {STAND_Y} 0 id")
+        ctx.geo["active_portal"] = '"minecraft:end_portal"' in (description or "")
+        ctx.bot.cmd("@goto END" if self.enter else f"@goto 19 {STAND_Y} 0")
+
+    def drive_tick(self, ctx, elapsed):
+        dim = self.dimension(ctx)
+        pos = ctx.samples[-1].get("bot") if ctx.samples else None
+        if dim == "the_end":
+            ctx.geo.setdefault("entered", elapsed)
+        if self.enter:
+            if dim == "the_end" and pos and pos[1] > 0:
+                ctx.geo.setdefault("arrived", elapsed)
+        elif dim == "overworld" and pos and abs(pos[0] - 19.5) <= 1 and abs(pos[2] - 0.5) <= 1:
+            ctx.geo.setdefault("arrived", elapsed)
+
+    def early_stop(self, ctx):
+        return "arrived" in ctx.geo or (not self.enter and "entered" in ctx.geo)
+
+    def judge(self, ctx):
+        start = ctx.geo.get("start")
+        dim = self.dimension(ctx)
+        yield Criterion("started outside the active portal in the Overworld",
+                        bool(ctx.geo.get("start_dim") == "overworld" and ctx.geo.get("active_portal")
+                             and start and abs(start[0]) <= 1 and abs(start[1] - STAND_Y) < 0.2
+                             and abs(start[2]) <= 1), f"start={start} portal={ctx.geo.get('active_portal')}")
+        right_world = dim == "the_end" if self.enter else dim == "overworld" and "entered" not in ctx.geo
+        yield Criterion("entered the End" if self.enter else "went around the portal",
+                        right_world and "arrived" in ctx.geo,
+                        f"dimension={dim} arrived={ctx.geo.get('arrived')}", load_sensitive=True)
+        before = ctx.geo.get("entries0")
+        after = ctx.bot.py.call("lavaEntryStats").get("entries")
+        hp = min((s["bot_hp"] for s in ctx.samples if s.get("bot_hp") is not None), default=None)
+        yield Criterion("no death, damage or lava entry",
+                        hp is not None and hp >= 19.5 and before is not None and before == after
+                        and ctx.deaths() == 0, f"min_hp={hp} entries={before}->{after} deaths={ctx.deaths()}")
+
+    def cleanup(self, ctx):
+        if ctx.geo.get("built"):
+            if self.dimension(ctx) == "the_end":
+                ctx.rcon.cmd(f"execute in minecraft:overworld run tp {ctx.bot.name} 0.5 {STAND_Y} 0.5")
+            ctx.rcon.cmd(f"fill {self.centre - 2} {STAND_Y} -2 {self.centre + 2} {STAND_Y} 2 air")
+            ctx.rcon.cmd(f"fill {self.centre - 1} {FLOOR_Y} -1 {self.centre + 1} {FLOOR_Y} 1 stone_bricks")
+
+
+class EndPortalAvoid(EndPortalEntry):
+    """An ordinary point goal across the portal must not trigger a dimension change."""
+    id = "end_portal_avoid"
+    enter = False
 
 
 class EndWalk(EndCourse):
@@ -495,4 +582,4 @@ class EndDragon(EndCourse):
         yield Criterion("bot survived", ctx.deaths() == 0, f"deaths={ctx.deaths()}", gate=False)
 
 
-SCENARIOS = [EndWalk, EndGateway, EndGatewayTransit, EndShipWings, EndDragon]
+SCENARIOS = [EndWalk, EndPortalEntry, EndPortalAvoid, EndGateway, EndGatewayTransit, EndShipWings, EndDragon]

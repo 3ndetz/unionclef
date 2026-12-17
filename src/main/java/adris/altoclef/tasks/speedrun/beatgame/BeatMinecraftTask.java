@@ -180,7 +180,6 @@ public class BeatMinecraftTask extends Task {
     private BlockPos bedSpawnLocation;
     private int cachedFilledPortalFrames = 0;
     // Controls whether we CAN walk on the end portal.
-    private boolean enterindEndPortal = false;
     private Task lootTask;
     private boolean collectingEyes;
     private boolean escapingDragonsBreath = false;
@@ -1071,12 +1070,9 @@ public class BeatMinecraftTask extends Task {
      */
     @Override
     protected void onStop(Task interruptTask) {
-        mod.getExtraBaritoneSettings().canWalkOnEndPortal(false);
-
         mod.getBehaviour().pop();
 
         Debug.logInternal("Stopped onStop method");
-        Debug.logInternal("canWalkOnEndPortal set to false");
         Debug.logInternal("Behaviour popped");
         Debug.logInternal("Stopped tracking BED blocks");
         Debug.logInternal("Stopped tracking TRACK_BLOCKS");
@@ -1242,7 +1238,6 @@ public class BeatMinecraftTask extends Task {
         mod.getBehaviour().push();
         addThrowawayItemsWarning(mod);
         addProtectedItems(mod);
-        allowWalkingOnEndPortal(mod);
         avoidDragonBreath(mod);
         avoidBreakingBed(mod);
 
@@ -1292,26 +1287,6 @@ public class BeatMinecraftTask extends Task {
         mod.getBehaviour().addProtectedItems(ItemHelper.LOG);
 
         Debug.logInternal("Protected items added successfully.");
-    }
-
-    /**
-     * Allows the player to walk on an end portal block.
-     *
-     * @param mod The AltoClef mod instance.
-     */
-    private void allowWalkingOnEndPortal(AltoClef mod) {
-        mod.getBehaviour().allowWalkingOn(blockPos -> {
-            if (enterindEndPortal && (mod.getChunkTracker().isChunkLoaded(blockPos))) {
-                BlockState blockState = mod.getWorld().getBlockState(blockPos);
-                boolean isEndPortal = blockState.getBlock() == Blocks.END_PORTAL;
-                if (isEndPortal) {
-                    Debug.logInternal("Walking on End Portal at " + blockPos.toString());
-                }
-                return isEndPortal;
-
-            }
-            return false;
-        });
     }
 
     /**
@@ -1727,9 +1702,6 @@ public class BeatMinecraftTask extends Task {
             @just hit the dragon normally
          */
 
-        // By default, don't walk over end portals.
-        enterindEndPortal = false;
-
         // End stuff.
         if (WorldHelper.getCurrentDimension() == Dimension.END) {
             if (!mod.getWorld().isChunkLoaded(0, 0)) {
@@ -1774,15 +1746,11 @@ public class BeatMinecraftTask extends Task {
             }
             escapingDragonsBreath = false;
 
-            // If we find an ender portal, just GO to it!!!
-            if (mod.getBlockScanner().anyFound(Blocks.END_PORTAL)) {
-                setDebugState("WOOHOO");
+            Task exit = EnterEndPortalTask.find(mod);
+            if (exit != null) {
+                setDebugState("Returning through the exit fountain");
                 dragonIsDead = true;
-                enterindEndPortal = true;
-                if (!mod.getExtraBaritoneSettings().isCanWalkOnEndPortal()) {
-                    mod.getExtraBaritoneSettings().canWalkOnEndPortal(true);
-                }
-                return new DoToClosestBlockTask(blockPos -> new GetToBlockTask(blockPos.up()), (pos) -> Math.abs(pos.getX()) + Math.abs(pos.getZ()) <= 1, Blocks.END_PORTAL);
+                return exit;
             }
             if (itemStorage.hasItem(ItemHelper.BED) || mod.getBlockScanner().anyFound(ItemHelper.itemsToBlocks(ItemHelper.BED))) {
                 setDebugState("Bed strats");
@@ -2036,11 +2004,11 @@ public class BeatMinecraftTask extends Task {
                 }
                 // We're as ready as we'll ever be, hop into the portal!
                 setDebugState("Entering End");
-                enterindEndPortal = true;
-                if (!mod.getExtraBaritoneSettings().isCanWalkOnEndPortal()) {
-                    mod.getExtraBaritoneSettings().canWalkOnEndPortal(true);
-                }
-                return new DoToClosestBlockTask(blockPos -> new GetToBlockTask(blockPos.up()), Blocks.END_PORTAL);
+                Task entry = EnterEndPortalTask.find(mod);
+                if (entry != null) return entry;
+                // The known stronghold can be outside the scan after a
+                // supply trip. Verify the surface once the chunk loads.
+                return new GetToXZTask(endPortalCenterLocation.getX(), endPortalCenterLocation.getZ());
             } else {
                 if (!itemStorage.hasItem(Items.OBSIDIAN)) {
                     if (mod.getBlockScanner().anyFoundWithinDistance(10, Blocks.OBSIDIAN) || mod.getEntityTracker().itemDropped(Items.OBSIDIAN)) {

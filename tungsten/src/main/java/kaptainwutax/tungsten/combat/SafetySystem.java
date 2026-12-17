@@ -746,7 +746,10 @@ public class SafetySystem {
             int z = net.minecraft.util.math.MathHelper.floor(from.z + dz * t);
             // check if block below feet is air (hole)
             net.minecraft.util.math.BlockPos below = new net.minecraft.util.math.BlockPos(x, fromY - 1, z);
-            if (world.getBlockState(below).getCollisionShape(world, below).isEmpty()) {
+            var state = world.getBlockState(below);
+            if (state.isOf(net.minecraft.block.Blocks.END_PORTAL)
+                    && kaptainwutax.tungsten.task.FastNavigator.permitsEndPortal(world, below)) continue;
+            if (state.getCollisionShape(world, below).isEmpty()) {
                 // no solid below → check fall depth
                 int fall = VoidDetector.fallHeight(new Vec3d(x + 0.5, fromY, z + 0.5), world);
                 if (fall >= 3) return true;

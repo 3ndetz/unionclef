@@ -531,12 +531,22 @@ public final class FastNavigator {
         java.util.Objects.requireNonNull(reached, "reached");
         java.util.Objects.requireNonNull(owner, "owner");
         nearestHeuristic = heuristic;
-        startWithGoal(TungstenMod.mc.player.getEntityPos(), null, null, reached, false, true);
-        nearestOwner = owner;
+        startWithGoal(TungstenMod.mc.player.getEntityPos(), null, null, reached, false, owner);
     }
 
     private static volatile FastPlanner.CellHeuristic nearestHeuristic;
-    private static Object nearestOwner;
+    private static volatile Object nearestOwner;
+
+    /** Only an explicit portal destination may use its own active surface
+     * as the terminal step. Called by the search worker as well as the
+     * client, so the goal must use an immutable snapshot. */
+    public interface EndPortalGoal {
+        boolean permits(net.minecraft.world.WorldView world, BlockPos block);
+    }
+
+    public static boolean permitsEndPortal(net.minecraft.world.WorldView world, BlockPos block) {
+        return nearestOwner instanceof EndPortalGoal portal && portal.permits(world, block);
+    }
 
     /** True while the navigator serves a condition ("nearest cell that...") search, not a point. */
     public static boolean isNearestSearch() {
@@ -555,19 +565,21 @@ public final class FastNavigator {
     private static void startWithGoal(Vec3d target, BlockPos reach, BlockPos exactGoal,
                                       java.util.function.Predicate<BlockPos> reached,
                                       boolean fromDrive) {
-        startWithGoal(target, reach, exactGoal, reached, fromDrive, false);
+        startWithGoal(target, reach, exactGoal, reached, fromDrive, null);
     }
 
     private static void startWithGoal(Vec3d target, BlockPos reach, BlockPos exactGoal,
                                       java.util.function.Predicate<BlockPos> reached,
-                                      boolean fromDrive, boolean nearest) {
+                                      boolean fromDrive, Object owner) {
         stop();
         lastPlanGoal = null;
         lastPlanEnd = null;
         lastPlanComplete = false;
-        searchForArrival = nearest;
-        // stop() must not drop the heuristic startNearest just set; a point search has none.
-        if (!nearest) nearestHeuristic = null;
+        // Publish the owner before planAhead dispatches the first search.
+        // stop() clears it on every cancellation and change of destination.
+        nearestOwner = owner;
+        searchForArrival = owner != null;
+        if (!searchForArrival) nearestHeuristic = null;
         // planAhead captures these values immediately. Initialize the complete goal
         // before launching its first search, not after the default start returns.
         reachBlock = reach;

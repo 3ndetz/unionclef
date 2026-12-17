@@ -1,5 +1,22 @@
 # Progress
 
+## 2026-12-17 - Enter an active End portal on request
+
+- Investigate. The lowercase command was a syntax error. Excluded it
+  and made that error visible to the runner. With the valid @goto END,
+  both 45 s cornerPortalUpper trials remained in the Overworld at 29.3
+  and 29.7 fps. The dimension task had no End route.
+- Plan. Route to any loaded active surface. Bind permission to the
+  selected goal, its tiles and the current world. A point goal beyond the
+  portal must still go round. Measure the actual dimension on the server.
+- Implement. Share EnterEndPortalTask with @gamer. On the prepared 3 by 3
+  portal above lava, archPortal entered the End at the first positive
+  observation (7.80 s, 23.5 fps). @goto 19 -60 0 went round it and
+  stayed in the Overworld (8.03 s, 29.7 fps). Both at 20 HP, no lava
+  entries or deaths. In archPortal-play, 39.17 to 42.79 s shows the
+  transition and 92.18 to 94.09 s the detour. This tests an existing
+  portal. A natural stronghold, dragon fight and return remain open.
+
 ## 2026-12-17 - Search beyond the forest and recover the last support
 
 - Investigate. With 14 pearls the search could keep selecting a forest

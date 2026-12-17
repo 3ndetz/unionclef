@@ -3,6 +3,7 @@ package adris.altoclef.tasks.movement;
 import adris.altoclef.AltoClef;
 import adris.altoclef.tasks.construction.compound.ConstructNetherPortalBucketTask;
 import adris.altoclef.tasks.construction.compound.ConstructNetherPortalObsidianTask;
+import adris.altoclef.tasks.speedrun.beatgame.BeatMinecraftTask;
 import adris.altoclef.tasksystem.Task;
 import adris.altoclef.util.Dimension;
 import adris.altoclef.util.helpers.WorldHelper;
@@ -21,6 +22,7 @@ import java.util.Optional;
 public class DefaultGoToDimensionTask extends Task {
 
     private final Dimension _target;
+    private BeatMinecraftTask preparePortal;
     // Cached to keep build properties alive if this task pauses/resumes.
     private final Task _cachedNetherBucketConstructionTask = new ConstructNetherPortalBucketTask();
     private final Task _cachedNetherObsidianConstructionTask = new ConstructNetherPortalObsidianTask();
@@ -44,7 +46,7 @@ public class DefaultGoToDimensionTask extends Task {
                     case NETHER:
                         return goToOverworldFromNetherTask();
                     case END:
-                        return goToOverworldFromEndTask();
+                        return useEndPortal();
                 }
                 break;
             case NETHER:
@@ -53,7 +55,7 @@ public class DefaultGoToDimensionTask extends Task {
                         return goToNetherFromOverworldTask();
                     case END:
                         // First go to the overworld
-                        return goToOverworldFromEndTask();
+                        return useEndPortal();
                 }
                 break;
             case END:
@@ -62,7 +64,7 @@ public class DefaultGoToDimensionTask extends Task {
                         // First go to the overworld
                         return goToOverworldFromNetherTask();
                     case OVERWORLD:
-                        return goToEndTask();
+                        return useEndPortal();
                 }
                 break;
         }
@@ -104,11 +106,6 @@ public class DefaultGoToDimensionTask extends Task {
         return new ConstructNetherPortalObsidianTask();
     }
 
-    private Task goToOverworldFromEndTask() {
-        setDebugState("TODO: Go to center portal (at 0,0). If it doesn't exist, kill ender dragon lol");
-        return null;
-    }
-
     private Task goToNetherFromOverworldTask() {
         AltoClef mod = AltoClef.getInstance();
 
@@ -134,10 +131,19 @@ public class DefaultGoToDimensionTask extends Task {
         };
     }
 
-    private Task goToEndTask() {
-        // Keep in mind that getting to the end requires going to the nether first.
-        setDebugState("TODO: Get to End, Same as BeatMinecraft");
-        return null;
+    private Task useEndPortal() {
+        AltoClef mod = AltoClef.getInstance();
+        Task entry = EnterEndPortalTask.find(mod);
+        if (entry != null) {
+            setDebugState("Crossing the active End portal");
+            return entry;
+        }
+
+        // Reuse @gamer for the stronghold and the exit fountain. This
+        // parent stops it as soon as the requested dimension is reached.
+        setDebugState("Looking for an End portal");
+        if (preparePortal == null) preparePortal = new BeatMinecraftTask(mod);
+        return preparePortal;
     }
 
     private Task approachKnownPortal(AltoClef mod, Dimension source, Dimension destination) {

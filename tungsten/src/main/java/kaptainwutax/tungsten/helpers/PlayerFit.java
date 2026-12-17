@@ -226,6 +226,10 @@ public final class PlayerFit {
         }
         BlockPos below = cell.down();
         int under = classify(world, below);
+        // MovementHelper.java:464-466. An active portal ends this route
+        // when the body drops into it. Never treat air or a removed portal as a stand.
+        if (under == 0 && kaptainwutax.tungsten.task.FastNavigator.permitsEndPortal(world, below)
+                && world.getBlockState(below).isOf(net.minecraft.block.Blocks.END_PORTAL)) return cell.getY();
         if (under == 0 || under == 3) return Double.NaN;   // air, or powder snow: nothing holds you
         if (under == 1) return below.getY() + 1.0;          // full cube: exact, no shape math
         return below.getY() + world.getBlockState(below).getCollisionShape(world, below)

@@ -1967,8 +1967,7 @@ public final class FastPlanner {
     private static boolean hazardAt(WorldView w, int x, int y, int z, BlockPos.Mutable s) {
         // One definition, shared with the executors' per-tick check (RouteHazards) -- a planner and
         // an executor that disagree about what is lethal is how a "safe" route kills the body.
-        if (!kaptainwutax.tungsten.path.RouteHazards.hazard(cachedState(w, x, y, z, s))) return false;
-        return !kaptainwutax.tungsten.path.RouteHazards.swimmableLava(w, x, y, z, s);
+        return kaptainwutax.tungsten.path.RouteHazards.hazardAt(w, x, y, z, s, cachedState(w, x, y, z, s));
     }
 
     /**

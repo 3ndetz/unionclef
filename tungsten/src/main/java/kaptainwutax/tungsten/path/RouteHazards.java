@@ -137,7 +137,16 @@ public final class RouteHazards {
 
     /** {@link #hazard(BlockState)} at a position, minus {@link #swimmableLava} while escaping. */
     public static boolean hazardAt(WorldView w, int x, int y, int z, BlockPos.Mutable s) {
-        if (!hazard(w.getBlockState(s.set(x, y, z)))) return false;
+        return hazardAt(w, x, y, z, s, w.getBlockState(s.set(x, y, z)));
+    }
+
+    /** Same test for planners that already read the state from a cache. */
+    public static boolean hazardAt(WorldView w, int x, int y, int z, BlockPos.Mutable s, BlockState state) {
+        if (!hazard(state)) return false;
+        // MovementHelper.java:420-431,461-466. Keep these out of generic
+        // routes. A selected End portal can be approached over its frame.
+        if ((state.isOf(net.minecraft.block.Blocks.END_PORTAL) || state.isOf(net.minecraft.block.Blocks.END_PORTAL_FRAME))
+                && kaptainwutax.tungsten.task.FastNavigator.permitsEndPortal(w, s.set(x, y, z))) return false;
         return !swimmableLava(w, x, y, z, s);
     }
 
@@ -157,6 +166,9 @@ public final class RouteHazards {
             // Walking ONTO powder snow sinks the body into it (no collision): a free-form driver
             // stepping onto a snow field is exactly how the 0.95.41 playthrough froze to death.
             if (st.getBlock() == net.minecraft.block.Blocks.POWDER_SNOW) return true;
+            // The server transfers a player on contact, before reaching
+            // the lava beneath an active portal. Other portals failed hazardAt.
+            if (st.isOf(net.minecraft.block.Blocks.END_PORTAL)) return false;
             if (!st.getCollisionShape(w, s).isEmpty()) return false;  // solid ground first: safe
         }
         return false;                                                 // void or deep: not ours
