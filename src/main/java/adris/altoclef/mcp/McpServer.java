@@ -36,6 +36,10 @@ import adris.altoclef.Py4jEntryPoint;
 public class McpServer {
 
     private static final Gson GSON = new Gson();
+    // Plain Gson drops null map values. Tools whose contract is an EXPLICIT absent state
+    // (team = null) keep them, so MCP returns the same keys as py4j; every other tool is unchanged.
+    private static final Gson GSON_NULLS = new com.google.gson.GsonBuilder().serializeNulls().create();
+    private static final java.util.Set<String> KEEPS_NULLS = java.util.Set.of("getPlayerTeams", "getIntentStatus", "stopIntents");
     private static final String PROTOCOL_VERSION = "2024-11-05";
 
     private final Py4jEntryPoint api;
@@ -195,7 +199,7 @@ public class McpServer {
                 String text;
                 try {
                     Object result = t.handler.apply(args);
-                    text = GSON.toJson(result);
+                    text = (KEEPS_NULLS.contains(name) ? GSON_NULLS : GSON).toJson(result);
                 } catch (Exception e) {
                     isError = true;
                     text = "Tool error: " + e.getMessage();
@@ -239,8 +243,15 @@ public class McpServer {
         // perception
         tool("getGameState",
                 "Battle perception (the agent's eyes): self(hp/maxHp/armor/pos/onGround/held/blocks), "
-                + "players[](name/pos/distance/hp/sprinting), beds[](nearby beds). Read before deciding tactics.",
-                schema(), a -> api.getGameState());
+                + "players[](name/pos/distance/hp/sprinting), beds[](nearby beds). Read before deciding tactics. "
+                + "Optional includeBeds=false skips the bed scan (81x81x17 block reads on the client thread): "
+                + "same self/players, no 'beds' key, bedsIncluded=false -- for frequent self/player polling.",
+                schema("includeBeds:bool?"),
+                a -> a.has("includeBeds") ? api.getGameState(argBool(a, "includeBeds")) : api.getGameState());
+        tool("getGameStateCost",
+                "Read-only diagnostics: client-thread time spent building getGameState since launch, per path "
+                + "(full = with the bed scan, noBeds) -- calls, meanMs, maxMs. reset=true zeroes it after reading.",
+                schema("reset:bool"), a -> api.getGameStateCost(argBool(a, "reset")));
         tool("flyTo",
                 "Elytra flight to a point: equip, take off, climb on fireworks above terrain, glide down "
                 + "near it. Needs elytra + fireworks in inventory. Poll flyStatus (phase: equip/takeoff/"
@@ -361,6 +372,50 @@ public class McpServer {
         tool("getOpenScreen",
                 "Read the open menu (title + every slot: item id / display name / count) — shop or chest.",
                 schema(), a -> api.getOpenScreen());
+        tool("getInventoryFull",
+                "Read-only: the full player inventory -- slots 0-8 hotbar, 9-35 main, 36-39 armor, 40 offhand "
+                + "(index, empty, item id, display name, count), selectedHotbar, heldItem. Same result as py4j.",
+                schema(), a -> api.getInventoryFull());
+        tool("getEntitiesInfo",
+                "Read-only: up to `limit` nearby entities, nearest first -- name, type, distance, position "
+                + "(rounded) plus exact x/y/z and blockX/Y/Z, is_item (+ item, count), is_hostile, is_mob, "
+                + "health. Same result as py4j.",
+                schema("limit:int"), a -> api.getEntitiesInfo(argInt(a, "limit")));
+        tool("getCrosshairTarget",
+                "Read-only: what the crosshair is on now -- type; for a block: block, pos, side, hitPos and "
+                + "placeCell (where a block placed now would go); for an entity: entity. Same result as py4j.",
+                schema(), a -> api.getCrosshairTarget());
+        tool("tapKeyReceipt",
+                "One press of a control (forward/back/left/right/jump/sneak/sprint/attack/use), with a receipt: "
+                + "accepted (false = suppressed, the same input already pressed this tick), suppressedBy, tick, "
+                + "crosshairAtCall, dispatchSeq. For attack, read getInputDispatches(dispatchSeq) after a tick "
+                + "to see what vanilla's attack did with it.",
+                schema("name:string"), a -> api.tapKeyReceipt(argStr(a, "name")));
+        tool("tapAttackGuarded",
+                "One vanilla attack press only at a named target: the crosshair must be on the entity with "
+                + "targetUuid (and, with requireOtherTeam, a player of a different vanilla scoreboard team, both "
+                + "teams present) at the call AND again when vanilla consumes the press; a failed check at "
+                + "dispatch cancels that one attack. suppressedBy / refusedBy: notInGame, gui, cooldown, noTarget, "
+                + "targetMismatch, targetChanged, teamUnknown, ally, waitingForRelease, delayed; a press vanilla "
+                + "throws away (screen, world change) drops its guard (guard 'dropped', 'pressCleared'). Read "
+                + "getInputDispatches(dispatchSeq) for the dispatch verdict. tapKeyReceipt stays unguarded.",
+                schema("targetUuid:string", "requireOtherTeam:bool"),
+                a -> api.tapAttackGuarded(argStr(a, "targetUuid"), argBool(a, "requireOtherTeam")));
+        tool("getInputDispatches",
+                "Read-only: vanilla's player-input attacks (a pressed attack key, ours or a human's) after "
+                + "sinceSeq, oldest first: seq, tick, cooldown / refusedByCooldown (vanilla did nothing), crosshair at "
+                + "dispatch (what an unrefused press attacked), vanillaReturn (true only when a block began "
+                + "breaking). Automatic combat is not listed. limit <= 0 -> 64.",
+                schema("sinceSeq:int", "limit:int"),
+                a -> api.getInputDispatches(argInt(a, "sinceSeq"), argInt(a, "limit")));
+        tool("getPlayerTeams",
+                "Read-only: the tab list with each player's vanilla scoreboard team as the server sent it "
+                + "(name, uuid, self, gameMode, tabName, loaded, teamState 'assigned'/'none', team {name, "
+                + "displayName, color, prefix, suffix, friendlyFire, seeFriendlyInvisibles} or null, "
+                + "sameTeamAsSelf true/false or null when either side has no team) plus self's team. "
+                + "No inference from armour or name colour: teamState 'none' means the server sent no team, "
+                + "not 'enemy'. limit = max rows (<=0 -> 64). Same result as py4j.",
+                schema("limit:int"), a -> api.getPlayerTeams(argInt(a, "limit")));
         tool("getOpenScreenTooltip",
                 "Read-only: the client tooltip lines of one slot of the open menu (name, lore, enchants -- "
                 + "where server menus put costs and descriptions), as the game shows them on hover. "
@@ -401,7 +456,7 @@ public class McpServer {
                 + "block to stand ON (a slab, the floor) is normalized to the cell above it, as the game "
                 + "counts feet; the reply has requested, goal and normalized. "
                 + "unlike gotoXYZ's 'within 2 blocks'. Same movement engine. Poll pathStatus: arrived = "
-                + "inCell and settled; lastPlanComplete=false means the planner only found a route ending "
+                + "inCell, settled and the navigator done; lastPlanComplete=false means the planner only found a route ending "
                 + "near the cell (lastPlanEndDistance).",
                 schema("x:int", "y:int", "z:int"),
                 a -> api.gotoCell(argInt(a, "x"), argInt(a, "y"), argInt(a, "z")));
@@ -436,7 +491,7 @@ public class McpServer {
                 "Read-only, light: the body's exact pose -- x/y/z unrounded, yaw/pitch in degrees (vanilla: "
                 + "yaw 0 = +Z south, 90 = -X west, 180 = -Z north, -90 = +X east), onGround, velocity "
                 + "vx/vy/vz and speed, key binding states (the mod's own holds may read false: confirm "
-                + "movement by speed/position), and navActive/walker/executor/userTask = what else drives "
+                + "movement by speed/position), inLava/inWater/onFire/fireTicks (hazard contact now), and navActive/walker/executor/userTask = what else drives "
                 + "the body (any can turn the yaw during holdKey: stopPathing first). Check an aim before "
                 + "acting and a settled position after, without reading getGameState.",
                 schema(), a -> api.getSelfPose());
@@ -444,6 +499,21 @@ public class McpServer {
                 "The follow engine: active, target, radius, seen (player loaded), distance (-1 unseen).",
                 schema(), a -> api.followStatus());
         tool("followStop", "Stop following.", schema(), a -> api.followStop());
+        tool("getLastPlan",
+                "Read-only: the last route the navigator applied -- goal, end, complete, its waypoints "
+                + "(x,y,z with +phys/+break/+place flags, max 128) and outcome. For explaining a route.",
+                schema(), a -> api.getLastPlan());
+        tool("getIntentStatus",
+                "Read-only: the follow / flee / combat intents carried now -- legacyAttack / legacyAvoid (names "
+                + "marked by attackPlayer / avoidPlayer, 30 s timers not yet run out), punkActive/punkTarget "
+                + "(tungsten combat), followActive/followTarget, userTask, taskChain (null when none). "
+                + "Navigation is in pathStatus.",
+                schema(), a -> api.getIntentStatus());
+        tool("stopIntents",
+                "Drop every follow / flee / combat intent and nothing else: attackPlayer/avoidPlayer marks expire, "
+                + "the combat engine and follow engines stop. Navigation and other tasks are untouched (that is "
+                + "stopPathing). Returns before/after snapshots; read getIntentStatus later to confirm.",
+                schema(), a -> api.stopIntents());
         tool("pathStatus",
                 "Poll the current navigation: busy/pos/distance-to-goal/arrived(<1.5). Loop after gotoXYZ until arrived.",
                 schema(), a -> api.pathStatus());
@@ -685,12 +755,15 @@ public class McpServer {
         return out;
     }
 
-    /** Build a JSON-Schema object from "name:type" pairs (int/string/bool/strarray). */
+    /** Build a JSON-Schema object from "name:type" pairs (int/string/bool/strarray); a type
+     *  ending in '?' ("includeBeds:bool?") is optional, i.e. left out of "required". */
     private static JsonObject schema(String... pairs) {
         JsonObject props = new JsonObject();
         JsonArray required = new JsonArray();
         for (String p : pairs) {
             String[] kv = p.split(":");
+            boolean optional = kv[1].endsWith("?");
+            if (optional) kv[1] = kv[1].substring(0, kv[1].length() - 1);
             JsonObject prop = new JsonObject();
             switch (kv[1]) {
                 case "int":    prop.addProperty("type", "integer"); break;
@@ -705,7 +778,7 @@ public class McpServer {
                 default:       prop.addProperty("type", "string");
             }
             props.add(kv[0], prop);
-            required.add(kv[0]);
+            if (!optional) required.add(kv[0]);
         }
         JsonObject s = new JsonObject();
         s.addProperty("type", "object");

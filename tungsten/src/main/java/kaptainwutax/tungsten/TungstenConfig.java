@@ -5121,6 +5121,44 @@ public class TungstenConfig {
      *  lands on it, instead of one point a quarter block inside the support. False = the one point. */
     public boolean builderSamplesFacePoints = true;
 
+    /** BlockPathWalker on a ladder with the next waypoint BELOW lets go (slides), stepping only
+     *  towards the centre of the cell below when off it (baritone MovementDownward.java:65-83),
+     *  instead of pressing into the ladder -- which climbs. False = press in, the old input. */
+    public boolean walkerLadderDescendSlides = true;
+
+    /** With walkerLadderDescendSlides: on a ladder with the next waypoint at the same level in
+     *  any column (its own included), step towards that cell's centre instead of pressing into the wall (which
+     *  never moves the body sideways). False = press in, the old input. */
+    public boolean walkerLadderStepsToColumn = true;
+
+    /** An exact goal arriving on a ladder (climbing, off the ground) also needs its horizontal coast,
+     *  projected with air drag, to stay in the cell -- as on the ground. False = any off-ground body
+     *  passes the coast check, the old rule. */
+    public boolean arrivalCoastCountsClimbing = true;
+
+    /** BlockPathWalker does not hop on the level within 2.5 blocks of a route's last waypoint (a
+     *  step up still jumps), so the body can settle in an exact 1x1 goal instead of hopping over
+     *  it. False = hop whenever facing and the landing is safe, the old rule. */
+    public boolean walkerNoHopOnFinalStand = true;
+
+    /** BlockPathWalker compares waypoints with the slab-aware feet cell (baritone playerFeet) when
+     *  deciding a step up (jump, forced forward): over bottom slabs getBlockPos() is one cell low and
+     *  every level waypoint read as a step up. False = getBlockPos(), the old comparison. */
+    public boolean walkerSlabAwareFeet = true;
+
+    /** BlockPathWalker does not hop on the level when the feet cell or the next waypoint has an open
+     *  drop beside it (a one-wide bridge, an island edge): in the air the direction is fixed, and a
+     *  sideways drift or a stop mid-hop carries the body off. A step up still jumps; open ground keeps
+     *  the hop. False = hop whenever facing and the landing is safe, the old rule. */
+    public boolean walkerNoHopBesideDrop = true;
+
+    /** FastPlanner treats the open cell over a ladder as walk-on (baritone MovementHelper.canWalkOn,
+     *  MovementHelper.java:474): it can be stepped onto from the ground or from another ladder, and
+     *  left downwards into the ladder (MovementDownward.cost, MovementDownward.java:61-67). Without it
+     *  a ladder column was only enterable sideways at its own level, so a ladder offset from the one
+     *  below it (bw-256) was crossed by mining. False = the old ladder moves only. */
+    public boolean plannerLadderTopWalkable = true;
+
     /** Multiplier on the mining-time cost of planned breaks (higher = prefer detours). */
     public double breakCostMultiplier = 1.0;
 

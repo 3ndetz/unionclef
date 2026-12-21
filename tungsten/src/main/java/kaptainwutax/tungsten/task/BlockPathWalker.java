@@ -97,6 +97,23 @@ public class BlockPathWalker {
     public static volatile int walkerHeldAboveWp = 0;
     /** G65: ticks the walk toward a cell below was made precise (no sprint, tight bearing, no hop). */
     public static volatile int walkerIntoHole = 0;
+    /** Ticks a level hop was withheld on the final approach to the last stand of a route. */
+    public static volatile int walkerFinalStandNoHop = 0;
+    /** Ticks a level hop was withheld because the footing had an open drop beside it. */
+    public static volatile int walkerNoHopBesideDrop = 0;
+
+    /** True when a cardinal neighbour of {@code cell} is an open drop: the body fits there and
+     *  nothing under it holds it (PlayerFit.supportTop NaN). A wall beside is not a drop. */
+    private static boolean besideDrop(net.minecraft.world.WorldView world, BlockPos cell) {
+        for (Direction d : Direction.Type.HORIZONTAL) {
+            BlockPos n = cell.offset(d);
+            if (Double.isNaN(kaptainwutax.tungsten.helpers.PlayerFit.supportTop(world, n))
+                    && kaptainwutax.tungsten.helpers.PlayerFit.bodyFits(world, n.getX() + 0.5, n.getY(), n.getZ() + 0.5)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     /** Ticks the walker shut itself down because the physics executor claimed the body. */
     public static volatile int walkerYieldedToExecutor = 0;
@@ -811,10 +828,45 @@ public class BlockPathWalker {
                 // opposite way to press into it.
                 Direction into = state.get(LadderBlock.FACING).getOpposite();
                 Vec3d support = Vec3d.ofCenter(cell.offset(into));
+                MinecraftClient lmc = MinecraftClient.getInstance();
+                // ⛔ DOWN A LADDER, DO NOT PRESS INTO IT (2026-11-27). Pressing into the ladder while
+                // climbing IS the climb in vanilla (horizontalCollision && isClimbing -> vy = 0.2),
+                // so this branch, pressing in for every waypoint, could not take a body down: on the
+                // mixed-height bench it never held a mid-ladder cell and never went down from a deck.
+                // baritone's MovementDownward.java:65-83 descends by letting go -- nothing pressed
+                // while centred (the climb slides down on its own), else a small step towards the
+                // CENTRE of the cell below, never towards the wall -- and so does this now.
+                // The same applies to a waypoint at THIS level in another column (a 2-wide strip,
+                // the foot of an offset pair): pressing into the wall never moves the body sideways,
+                // so it slid between columns and climbed on every side contact (bw-256 foot: ended
+                // x 900.94 for cell 901). Step towards that cell's centre, as MovementDownward and
+                // MovementTraverse do (moveTowards the destination centre, MovementDownward.java:86-93).
+                // Also for the cell the body is already in: at the same level there is nothing to
+                // climb, and pressing in would climb (vy 0.2 on contact) away from an exact goal
+                // whose arrival is waiting for the body to stop.
+                boolean sameLevel = wp.getY() == cell.getY()
+                        && kaptainwutax.tungsten.TungstenConfig.get().walkerLadderStepsToColumn;
+                if ((wp.getY() < cell.getY() || sameLevel)
+                        && kaptainwutax.tungsten.TungstenConfig.get().walkerLadderDescendSlides) {
+                    double dx = playerPos.x - (wp.getX() + 0.5);
+                    double dz = playerPos.z - (wp.getZ() + 0.5);
+                    boolean centred = Math.sqrt(dx * dx + dz * dz) < 0.2;
+                    if (!centred) {
+                        WindMouseRotation.INSTANCE.setTargetFast((float) DirectionHelper.calcYawFromVec3d(
+                                playerPos, new Vec3d(wp.getX() + 0.5, playerPos.y, wp.getZ() + 0.5)), 0);
+                    }
+                    lmc.options.forwardKey.setPressed(!centred);
+                    lmc.options.sprintKey.setPressed(false);
+                    lmc.options.backKey.setPressed(false);
+                    lmc.options.leftKey.setPressed(false);
+                    lmc.options.rightKey.setPressed(false);
+                    lmc.options.sneakKey.setPressed(false);
+                    lmc.options.jumpKey.setPressed(false);
+                    return;
+                }
                 WindMouseRotation.INSTANCE.setTargetFast(
                         (float) DirectionHelper.calcYawFromVec3d(playerPos, support), 0);
 
-                MinecraftClient lmc = MinecraftClient.getInstance();
                 lmc.options.forwardKey.setPressed(true);
                 lmc.options.sprintKey.setPressed(false);
                 lmc.options.backKey.setPressed(false);
@@ -914,7 +966,15 @@ public class BlockPathWalker {
         // hammered the jump key with X/Z frozen and Y oscillating for the rest of
         // the run (stand-measured at a 1-block ledge). When the waypoint is higher
         // and we are already on top of it horizontally, push forward regardless.
-        boolean climbing = wp.getY() > player.getBlockPos().getY() && dist < 1.6;
+        // The feet cell, slab-aware (baritone IPlayerContext.playerFeet, IPlayerContext.java:62-81): on
+        // a bottom slab the body stands at y+0.5 IN the cell above the slab, which is where the
+        // planner's waypoints are; getBlockPos() reads the slab's own cell, one lower, so every
+        // level waypoint over slabs looked like a step up -- forced forward and a jump on each step
+        // (bench bw-299 corridor: hops to y+1.75 over the slab floor, ending at its edge).
+        final int feetY = TungstenConfig.get().walkerSlabAwareFeet
+                ? kaptainwutax.tungsten.path.movements.RotationHelper.playerFeet(player).getY()
+                : player.getBlockPos().getY();
+        boolean climbing = wp.getY() > feetY && dist < 1.6;
         // TODOS.md C5.18, TungstenConfig.walkerFacingBypassNearZeroDist: the SAME numerical-
         // instability class the climbing case above already documents, generalised. A bearing
         // computed from a near-zero horizontal vector carries no usable direction, so gating
@@ -1072,7 +1132,7 @@ public class BlockPathWalker {
                     wp.getX(), wp.getY(), wp.getZ(), waypointIdx, path.size()));
         }
 
-        boolean needJumpUp = wp.getY() > player.getBlockPos().getY();
+        boolean needJumpUp = wp.getY() > feetY;
         // YOU STEP OFF A HIGH LEDGE, YOU DO NOT LEAP OFF IT. A sprint-jump at a lip adds
         // height and forward momentum and stretches the arc far past the target — measured
         // on the bounce course at ~0.4 blocks/tick where a walk carries 0.28. Only a REAL
@@ -1097,6 +1157,36 @@ public class BlockPathWalker {
                 && !player.getEntityWorld().getFluidState(player.getBlockPos()).isEmpty()
                 && playerPos.y < wp.getY() + 0.6) {
             canJump = true;
+        }
+        // ⛔ NO HOP ONTO THE LAST STAND (2026-11-27). A level hop carries about a block; at the final
+        // waypoint of a route it overshoots the 1x1 goal cell, turns back and hops again, and an
+        // exact arrival -- settled in the cell -- never happens (bench deck_to_grass: the body
+        // hopped 899.7 <-> 901.6 around cell 900 until "no progress", 2 runs of 3). Baritone's
+        // MovementTraverse does not jump on the level at all; only a step up still jumps here.
+        // ONLY AT THE ROUTE'S OWN END, NOT AT A LEG'S. A walker leg also ends where the navigator hands
+        // the rest to physics (a bridge edge, a jump); withholding the hop there changed the state the
+        // physics search started from, and the bench nav_bridge stopped at the gap edge with "physics
+        // found no way" in 500 and 2000 ms -- first try of every full gate series, while the same series
+        // with this rule pinned off passed. So: the last waypoint must be the navigator's goal cell.
+        boolean routeEnd = FastNavigator.isActive() && wp.equals(FastNavigator.lastPlanGoal);
+        if (canJump && !needJumpUp && TungstenConfig.get().walkerNoHopOnFinalStand
+                && waypointIdx == path.size() - 1 && dist < 2.5 && routeEnd) {
+            canJump = false;
+            walkerFinalStandNoHop++;
+        }
+        // ⛔ NO LEVEL HOP BESIDE A DROP (2026-11-27). In the air the direction is fixed; a hop that
+        // leaves with a little sideways speed, or is cut by a stop mid-flight, carries on sideways.
+        // On a one-wide strip that is the margin: bench bw-262 (a one-block wool strip over the void)
+        // hopped 3-4 times per run and a stop at 2 s left the body 0.5 off the axis, 0.3 from the
+        // edge; live the body left the strip at 0.81 off it. Baritone's MovementTraverse never jumps on
+        // the level; here a level hop is kept for open ground and dropped when the feet cell or the
+        // next waypoint has an open side with no floor under it (a wall beside is not a drop).
+        if (canJump && !needJumpUp && TungstenConfig.get().walkerNoHopBesideDrop
+                && (besideDrop(player.getEntityWorld(), wp)
+                    || besideDrop(player.getEntityWorld(),
+                            kaptainwutax.tungsten.path.movements.RotationHelper.playerFeet(player)))) {
+            canJump = false;
+            walkerNoHopBesideDrop++;
         }
         mc.options.jumpKey.setPressed(canJump);
 

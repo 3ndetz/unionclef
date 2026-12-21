@@ -2140,6 +2140,19 @@ public class Py4jEntryPoint {
             keys.put("sneak", mc.options.sneakKey.isPressed());
             keys.put("sprint", mc.options.sprintKey.isPressed());
             out.put("speed", Math.sqrt(v.x * v.x + v.z * v.z));
+            // Contact and the route the walker is following, for entries onto ladders / steps.
+            out.put("climbing", p.isClimbing());
+            out.put("horizontalCollision", p.horizontalCollision);
+            out.put("verticalCollision", p.verticalCollision);
+            // Hazard contact as the client sees it (bw-239: a lava death the route did not report):
+            // inLava / inWater = the body touches that fluid; onFire = burning now (vanilla's flag,
+            // the server's word on a multiplayer client); fireTicks = burn time left as the client counts it.
+            out.put("inLava", p.isInLava());
+            out.put("inWater", p.isTouchingWater());
+            out.put("onFire", p.isOnFire());
+            out.put("fireTicks", p.getFireTicks());
+            var wwp = kaptainwutax.tungsten.task.BlockPathWalker.getCurrentWaypoint();
+            out.put("walkerWaypoint", wwp == null ? null : wwp.getX() + "," + wwp.getY() + "," + wwp.getZ());
             // Is anything else driving right now? An agent's holdKey competes with these for yaw.
             out.put("navActive", kaptainwutax.tungsten.task.FastNavigator.isActive());
             out.put("walker", kaptainwutax.tungsten.task.BlockPathWalker.isRunning());
@@ -2457,6 +2470,100 @@ public class Py4jEntryPoint {
             _mod.getInputControls().tryPress(input);
             return true;
         }, false));
+    }
+
+    /**
+     * tapKey with a receipt, for measuring rather than acting differently: the same single press,
+     * plus what happened to it at the call. Returns {ok, input, accepted (false = suppressed: the
+     * same input was already pressed this tick and waits for its release -- tapKey reports true
+     * either way), suppressedBy ("none" / "waitingForRelease"), tick (client world time),
+     * crosshairAtCall {type MISS/BLOCK/ENTITY/NONE, entityId/entityType/entityName/distance or
+     * pos/side}, dispatchSeq (pass to getInputDispatches to read the attack this press produced)}.
+     * For "attack" the dispatch itself happens on the next client tick, in vanilla's doAttack.
+     */
+    public Map<String, Object> tapKeyReceipt(String name) {
+        var input = inputByName(name);
+        if (input == null) return Map.of("ok", false, "reason", "unknown input: " + name);
+        return onClientThread(() -> {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            Map<String, Object> out = new HashMap<>();
+            out.put("ok", true);
+            out.put("input", name);
+            out.put("dispatchSeq", adris.altoclef.control.AttackDispatchLog.lastSeq());
+            out.put("tick", mc.world == null ? -1L : mc.world.getTime());
+            out.put("crosshairAtCall", adris.altoclef.control.AttackDispatchLog.describe(mc.crosshairTarget));
+            boolean accepted = _mod.getInputControls().tryPress(input);
+            out.put("accepted", accepted);
+            out.put("suppressedBy", accepted ? "none" : "waitingForRelease");
+            return out;
+        }, Map.of("ok", false, "reason", "client thread timeout"));
+    }
+
+    /**
+     * One vanilla attack press, only at a named target -- a guard, never an extra action. At the call
+     * (client thread) the crosshair must be on the entity with UUID {@code targetUuid} and, with
+     * {@code requireOtherTeam}, that entity must be a player whose vanilla scoreboard team differs
+     * from ours (both teams present). Then the same single press tapKey makes is given, and the SAME
+     * check runs again at the head of vanilla's doAttack on the tick it consumes the press; if it
+     * fails there, that one attack is cancelled. Reasons (suppressedBy here, refusedBy in
+     * getInputDispatches): notInGame, gui, cooldown (vanilla's attack timer > 0: it would refuse),
+     * noTarget, targetMismatch (call) / targetChanged (dispatch), teamUnknown, ally,
+     * waitingForRelease; at dispatch also delayed (the press reached doAttack more than 3 client ticks
+     * late: cancelled, never let through) -- and if vanilla throws the press away (a screen opened, a
+     * world change: KeyBinding.unpressAll) the guard goes with it, logged as guard "dropped",
+     * refusedBy "pressCleared". The guard belongs to the press, not to a time window: it never
+     * lets an unchecked attack through. Returns tapKeyReceipt's fields plus targetUuid, requireOtherTeam,
+     * attackCooldown and attackStrength (vanilla's swing charge 0..1, information only). Read
+     * getInputDispatches(dispatchSeq) after a tick: guard passed/refused and refusedBy. tapKey and
+     * tapKeyReceipt are unchanged and unguarded.
+     */
+    public Map<String, Object> tapAttackGuarded(String targetUuid, boolean requireOtherTeam) {
+        return onClientThread(() -> {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            Map<String, Object> out = new HashMap<>();
+            out.put("ok", true);
+            out.put("input", "attack");
+            out.put("targetUuid", targetUuid == null ? "none" : targetUuid);
+            out.put("requireOtherTeam", requireOtherTeam);
+            out.put("dispatchSeq", adris.altoclef.control.AttackDispatchLog.lastSeq());
+            out.put("tick", mc.world == null ? -1L : mc.world.getTime());
+            out.put("crosshairAtCall", adris.altoclef.control.AttackDispatchLog.describe(mc.crosshairTarget));
+            int cd = ((adris.altoclef.mixins.AttackCooldownAccessor) mc).altoclef$getAttackCooldown();
+            out.put("attackCooldown", cd);
+            out.put("attackStrength", mc.player == null ? 0.0 : (double) mc.player.getAttackCooldownProgress(0.5f));
+            String why = adris.altoclef.control.AttackDispatchLog.verdict(mc, targetUuid, requireOtherTeam, cd, false);
+            if (why != null) {
+                out.put("accepted", false);
+                out.put("suppressedBy", why);
+                return out;
+            }
+            adris.altoclef.control.AttackDispatchLog.arm(targetUuid, requireOtherTeam, mc.world.getTime());
+            boolean accepted = _mod.getInputControls().tryPress(kaptainwutax.tungsten.path.movements.Input.CLICK_LEFT);
+            if (!accepted) adris.altoclef.control.AttackDispatchLog.disarm();
+            out.put("accepted", accepted);
+            out.put("suppressedBy", accepted ? "none" : "waitingForRelease");
+            return out;
+        }, Map.of("ok", false, "reason", "client thread timeout"));
+    }
+
+    /**
+     * Read-only: vanilla's player-input attacks (MinecraftClient.doAttack -- a pressed attack key,
+     * from tapKey/holdKey or a human) with seq > sinceSeq, oldest first, at most limit (<= 0: 64).
+     * Each: seq, tick, cooldown and refusedByCooldown (cooldown > 0: vanilla did nothing with the
+     * press), crosshair at dispatch (as in tapKeyReceipt) -- what an unrefused press attacked: an
+     * ENTITY, a BLOCK started, or a MISS swing -- and vanillaReturn (doAttack's raw value: true only
+     * when a block began breaking, false for entity hits and misses alike). Whether damage landed is
+     * the server's call. Automatic combat does not pass
+     * through doAttack and is not listed. Returns {ok, lastSeq, dispatches}.
+     */
+    public Map<String, Object> getInputDispatches(int sinceSeq, int limit) {
+        return onClientThread(() -> {
+            Map<String, Object> out = new HashMap<>();
+            out.put("ok", true);
+            out.put("lastSeq", adris.altoclef.control.AttackDispatchLog.lastSeq());
+            out.put("dispatches", adris.altoclef.control.AttackDispatchLog.since(sinceSeq, limit));
+            return out;
+        }, Map.of("ok", false, "reason", "client thread timeout"));
     }
 
     /** Hold a control for ms milliseconds (released by a scheduled client task). */
@@ -5286,7 +5393,7 @@ public class Py4jEntryPoint {
     /** Walk until standing IN block cell (x,y,z) -- the feet cell, slab-aware, body settled --
      *  rather than gotoXYZ's "within 2 blocks". For a counter, a generator, a spot to place from.
      *  Same engine and movement as gotoXYZ (FastNavigator, exact-cell goal; baritone GoalBlock).
-     *  Returns immediately; poll pathStatus until arrived (= inCell and settled; a partial route
+     *  Returns immediately; poll pathStatus until arrived (= inCell, settled and the navigator done; a partial route
      *  never counts). The goal is the FEET cell, the one the body stands IN: a requested cell that
      *  holds something to stand on (a slab, the floor) with free space above is normalized to the
      *  cell above it (standCell). The reply carries requested, goal and normalized. */
@@ -5393,6 +5500,79 @@ public class Py4jEntryPoint {
             }
             Map<String, Object> out = new HashMap<>();
             out.put("ok", true);
+            return out;
+        }, Map.of("ok", false, "reason", "client thread timeout"));
+    }
+
+    /** Read-only: the last plan the navigator applied -- goal, end, complete, and its waypoints as
+     *  "x,y,z" with "+phys" / "+break" / "+place" flags (capped at 128), plus how the route ended
+     *  (outcome, as in pathStatus). For explaining a route after the fact. */
+    public Map<String, Object> getLastPlan() {
+        Map<String, Object> out = new HashMap<>();
+        var g = kaptainwutax.tungsten.task.FastNavigator.lastPlanGoal;
+        var e = kaptainwutax.tungsten.task.FastNavigator.lastPlanEnd;
+        String oc = kaptainwutax.tungsten.task.FastNavigator.lastOutcome;
+        out.put("ok", true);
+        out.put("goal", g == null ? "none" : g.getX() + "," + g.getY() + "," + g.getZ());
+        out.put("end", e == null ? "none" : e.getX() + "," + e.getY() + "," + e.getZ());
+        out.put("complete", kaptainwutax.tungsten.task.FastNavigator.lastPlanComplete);
+        out.put("cells", new ArrayList<>(kaptainwutax.tungsten.task.FastNavigator.lastPlanCells));
+        out.put("outcome", kaptainwutax.tungsten.task.FastNavigator.isActive() ? "running" : oc == null ? "none" : oc);
+        return out;
+    }
+
+    /**
+     * Read-only: every follow / flee / combat intent the mod is carrying now. legacyAttack and
+     * legacyAvoid = names marked by attackPlayer / avoidPlayer whose 30 s timer has not run out
+     * (MobDefenseChain acts on them); punk* = the tungsten combat engine (punk/punkAny); follow* =
+     * the tungsten follow engine (followPlayer); userTask = the running altoclef user task or null;
+     * taskChain = the chain driving the bot this tick or null. Navigation is in pathStatus.
+     */
+    public Map<String, Object> getIntentStatus() {
+        return onClientThread(this::intentStatusOnClientThread,
+                Map.of("ok", false, "reason", "client thread timeout"));
+    }
+
+    private Map<String, Object> intentStatusOnClientThread() {
+        Map<String, Object> out = new HashMap<>();
+        boolean inGame = AltoClef.inGame();
+        var tt = inGame ? _mod.getDamageTracker().getThreatTable() : null;
+        out.put("ok", true);
+        out.put("legacyAttack", tt == null ? List.of() : tt.activeIntents(true));
+        out.put("legacyAvoid", tt == null ? List.of() : tt.activeIntents(false));
+        out.put("punkActive", kaptainwutax.tungsten.task.PunkPlayerTask.isActive());
+        out.put("punkTarget", kaptainwutax.tungsten.task.PunkPlayerTask.getTargetName());
+        out.put("followActive", kaptainwutax.tungsten.task.FollowPlayerTask.isActive());
+        out.put("followTarget", kaptainwutax.tungsten.task.FollowPlayerTask.getTargetName());
+        var ut = _mod.getUserTaskChain() == null ? null : _mod.getUserTaskChain().getCurrentTask();
+        out.put("userTask", ut == null ? null : ut.toString());
+        var chain = _mod.getTaskRunner() == null ? null : _mod.getTaskRunner().getCurrentTaskChain();
+        out.put("taskChain", chain == null ? null : chain.getClass().getSimpleName());
+        return out;
+    }
+
+    /**
+     * Drop every follow / flee / combat intent, and nothing else: attackPlayer / avoidPlayer marks
+     * expire now (ThreatTable.forget, the existing clear), the tungsten combat engine stops
+     * (punkStop), the follow engines stop (followStop). Does NOT touch navigation or other tasks --
+     * stopPathing stays the way to stop those, unchanged. Returns {ok, before, after}, both
+     * getIntentStatus snapshots taken on this tick; read getIntentStatus again later to confirm
+     * nothing re-armed (MobDefenseChain sees the cleared marks on its next tick).
+     */
+    public Map<String, Object> stopIntents() {
+        return onClientThread(() -> {
+            Map<String, Object> before = intentStatusOnClientThread();
+            if (AltoClef.inGame()) _mod.getDamageTracker().getThreatTable().forget();
+            kaptainwutax.tungsten.task.PunkPlayerTask.stop();
+            kaptainwutax.tungsten.task.FollowPlayerTask.stop();
+            if (_mod.getUserTaskChain() != null
+                    && _mod.getUserTaskChain().getCurrentTask() instanceof adris.altoclef.tasks.movement.FollowPlayerTask) {
+                _mod.getUserTaskChain().cancel(_mod);
+            }
+            Map<String, Object> out = new HashMap<>();
+            out.put("ok", true);
+            out.put("before", before);
+            out.put("after", intentStatusOnClientThread());
             return out;
         }, Map.of("ok", false, "reason", "client thread timeout"));
     }
@@ -5644,9 +5824,19 @@ public class Py4jEntryPoint {
                 out.put("feetCell", feet.getX() + "," + feet.getY() + "," + feet.getZ());
                 out.put("inCell", inCell);
                 out.put("settled", settled);
-                if (_gotoExact) out.put("arrived", inCell && settled);
+                // Not while the navigator is still driving: a route passing THROUGH the goal cell is
+                // in it and slow for a tick at a step landing, and reported arrived mid-route (bench
+                // carpet_to_platform: "arrived" at 0.9 s, then the body walked on into the next cell).
+                // The navigator's own exact arrival also checks the coast, and then it stops.
+                if (_gotoExact) out.put("arrived", inCell && settled
+                        && !kaptainwutax.tungsten.task.FastNavigator.isActive());
             }
             out.put("navActive", kaptainwutax.tungsten.task.FastNavigator.isActive());
+            // How the last route ended: running / arrived / "unreachable: <why> at <cell>" / stopped /
+            // none -- the navigator's own verdict, so a give-up is not read as a silent stall.
+            String oc = kaptainwutax.tungsten.task.FastNavigator.lastOutcome;
+            out.put("outcome", kaptainwutax.tungsten.task.FastNavigator.isActive() ? "running"
+                    : oc == null ? "none" : oc);
             // stopped: nothing of tungsten can move the body any more -- navigator, walker, executor
             // and the physics search all idle. After stopPathing, navActive/walker/executor drop at
             // once (the stop runs on the client thread); the physics search thread notices its stop
@@ -7050,7 +7240,55 @@ public class Py4jEntryPoint {
     }
 
     public Map<String, Object> getGameState() {
+        return getGameState(true);
+    }
+
+    // Client-thread time spent building getGameState, per path ([0] with the bed scan, [1] without):
+    // calls, total ns, max ns. Read by getGameStateCost().
+    private static final long[][] GAME_STATE_COST = new long[2][3];
+
+    /**
+     * getGameState with the bed scan optional. includeBeds=true is exactly getGameState(). With
+     * false the 81x81x17 bed scan (up to 111,537 block reads on the client thread) is skipped:
+     * self, players and playerCount are the same fields, "beds" is ABSENT (not an empty list --
+     * nothing was looked at) and "bedsIncluded": false says so. For frequent self/player polling.
+     */
+    public Map<String, Object> getGameState(boolean includeBeds) {
         return onClientThread(() -> {
+            long t0 = System.nanoTime();
+            Map<String, Object> r = gameStateOnClientThread(includeBeds);
+            long ns = System.nanoTime() - t0;
+            synchronized (GAME_STATE_COST) {
+                long[] c = GAME_STATE_COST[includeBeds ? 0 : 1];
+                c[0]++;
+                c[1] += ns;
+                c[2] = Math.max(c[2], ns);
+            }
+            return r;
+        }, Map.of("inGame", false, "error", "client thread timeout"));
+    }
+
+    /** Read-only diagnostics: client-thread time of getGameState since launch, per path --
+     *  {full:{calls, meanMs, maxMs}, noBeds:{calls, meanMs, maxMs}}. reset=true zeroes it after reading. */
+    public Map<String, Object> getGameStateCost(boolean reset) {
+        Map<String, Object> out = new HashMap<>();
+        synchronized (GAME_STATE_COST) {
+            String[] names = {"full", "noBeds"};
+            for (int i = 0; i < 2; i++) {
+                long[] c = GAME_STATE_COST[i];
+                Map<String, Object> m = new HashMap<>();
+                m.put("calls", c[0]);
+                m.put("meanMs", c[0] == 0 ? 0.0 : c[1] / 1e6 / c[0]);
+                m.put("maxMs", c[2] / 1e6);
+                out.put(names[i], m);
+                if (reset) java.util.Arrays.fill(c, 0L);
+            }
+        }
+        return out;
+    }
+
+    private Map<String, Object> gameStateOnClientThread(boolean includeBeds) {
+        {
             Map<String, Object> out = new HashMap<>();
             MinecraftClient client = MinecraftClient.getInstance();
             var me = client.player;
@@ -7146,6 +7384,10 @@ public class Py4jEntryPoint {
             out.put("players", players);
             out.put("playerCount", players.size());
 
+            if (!includeBeds) {
+                out.put("bedsIncluded", false);
+                return out;
+            }
             // bed scan (bedwars perception) — nearest bed blocks in a radius, so
             // the agent knows where to attack (enemy bed) / defend (own bed)
             List<Map<String, Object>> beds = new ArrayList<>();
@@ -7180,7 +7422,7 @@ public class Py4jEntryPoint {
                     Double.parseDouble((String) b.get("distance"))));
             out.put("beds", beds);
             return out;
-        }, Map.of("inGame", false, "error", "client thread timeout"));
+        }
     }
 
     /** Bed / point defense (TODO 6.4): wall up the target cell by placing
@@ -7248,6 +7490,82 @@ public class Py4jEntryPoint {
             out.put("blocks", blocks);
             return out;
         }, Map.of("ok", false, "error", "client thread timeout"));
+    }
+
+    /**
+     * Read-only: the server's tab list (PlayerListEntry) with each player's vanilla scoreboard team,
+     * exactly as the server sent it -- the data vanilla itself uses for name colours and friendly
+     * fire. Nothing is inferred: no armour colour, no name-colour guessing. A player the server put
+     * in no team has {@code team = null, teamState = "none"}; that means "the server said nothing",
+     * not "enemy". Returns {ok, self:{name, uuid, team...}, players:[{name, uuid, self, gameMode,
+     * tabName (the server's tab display text or null), loaded (an entity is in render range),
+     * teamState, team:{name, displayName, color, prefix, suffix, friendlyFire, seeFriendlyInvisibles}
+     * or null, sameTeamAsSelf (true/false, null when either side has no team)}], count}.
+     * Names sorted; at most {@code limit} rows (1-256, default 64 when <= 0).
+     */
+    public Map<String, Object> getPlayerTeams(int limit) {
+        int cap = limit <= 0 ? 64 : Math.min(limit, 256);
+        return onClientThread(() -> {
+            MinecraftClient client = MinecraftClient.getInstance();
+            Map<String, Object> out = new HashMap<>();
+            if (client.getNetworkHandler() == null || client.world == null || client.player == null) {
+                out.put("ok", false);
+                out.put("error", "not in a world");
+                return out;
+            }
+            String selfName = client.player.getName().getString();
+            net.minecraft.scoreboard.Team selfTeam = client.player.getScoreboardTeam();
+            Map<String, Object> self = new HashMap<>();
+            self.put("name", selfName);
+            self.put("uuid", client.player.getUuid().toString());
+            self.put("teamState", selfTeam == null ? "none" : "assigned");
+            self.put("team", teamInfo(selfTeam));
+            List<Map<String, Object>> players = new ArrayList<>();
+            for (net.minecraft.client.network.PlayerListEntry e : client.getNetworkHandler().getPlayerList()) {
+                var prof = e.getProfile();
+                //#if MC >= 12111
+                //$$ String name = prof.name();
+                //$$ java.util.UUID id = prof.id();
+                //#else
+                String name = prof.getName();
+                java.util.UUID id = prof.getId();
+                //#endif
+                net.minecraft.scoreboard.Team t = e.getScoreboardTeam();
+                Map<String, Object> pm = new HashMap<>();
+                pm.put("name", name);
+                pm.put("uuid", id == null ? null : id.toString());
+                pm.put("self", id != null && id.equals(client.player.getUuid()));
+                pm.put("gameMode", e.getGameMode() == null ? null
+                        : e.getGameMode().name().toLowerCase(java.util.Locale.ROOT));
+                pm.put("tabName", e.getDisplayName() == null ? null : e.getDisplayName().getString());
+                pm.put("loaded", id != null && client.world.getPlayerByUuid(id) != null);
+                pm.put("teamState", t == null ? "none" : "assigned");
+                pm.put("team", teamInfo(t));
+                pm.put("sameTeamAsSelf", t == null || selfTeam == null ? null : t.isEqual(selfTeam));
+                players.add(pm);
+            }
+            players.sort((a, b) -> String.valueOf(a.get("name")).compareToIgnoreCase(String.valueOf(b.get("name"))));
+            int total = players.size();
+            if (players.size() > cap) players = new ArrayList<>(players.subList(0, cap));
+            out.put("ok", true);
+            out.put("self", self);
+            out.put("players", players);
+            out.put("count", total);
+            return out;
+        }, Map.of("ok", false, "error", "client thread timeout"));
+    }
+
+    private static Map<String, Object> teamInfo(net.minecraft.scoreboard.Team t) {
+        if (t == null) return null;
+        Map<String, Object> m = new HashMap<>();
+        m.put("name", t.getName());
+        m.put("displayName", t.getDisplayName().getString());
+        m.put("color", t.getColor().getName());          // the server's team colour setting
+        m.put("prefix", t.getPrefix().getString());
+        m.put("suffix", t.getSuffix().getString());
+        m.put("friendlyFire", t.isFriendlyFireAllowed());
+        m.put("seeFriendlyInvisibles", t.shouldShowFriendlyInvisibles());
+        return m;
     }
 
     /** Is the in-game voice chat (Plasmo/SVC) connected on this server? */

@@ -115,6 +115,11 @@ public final class FastNavigator {
      *  complete flag) or ends short of it in the open (a partial route), and where it ends. Lets a
      *  caller tell "walking to the point" from "walking to the nearest place the planner found". */
     public static volatile BlockPos lastPlanGoal, lastPlanEnd;
+    /** The waypoints of the last applied plan, as the planner returned them: "x,y,z" plus a flag
+     *  suffix -- "+phys" (a jump left to the physics engine), "+break" / "+place" (cells to edit
+     *  first). Capped at 128. Read-only, for explaining a route after the fact (bw-239: a
+     *  "complete" plan whose walk ended in lava). Empty when the last plan was empty. */
+    public static volatile java.util.List<String> lastPlanCells = java.util.List.of();
     public static volatile boolean lastPlanComplete;
     /** A moved goal closer than this to the old one only updates the goal, no new search. */
     private static final double RETARGET_REPLAN_DIST = 1.0;
@@ -198,13 +203,25 @@ public final class FastNavigator {
      * Summing v + v*drag + ... also covers slippery supporting blocks.
      */
     private static boolean coastStaysInCell(ClientPlayerEntity player, BlockPos cell) {
-        if (!player.isOnGround()) return true;
-        BlockPos support = ((kaptainwutax.tungsten.mixin.AccessorEntity) player).tungsten$getVelocityAffectingPos();
-        //#if MC < 12111
-        //$$ double drag = player.getWorld().getBlockState(support).getBlock().getSlipperiness() * 0.91F;
-        //#else
-        double drag = player.getEntityWorld().getBlockState(support).getBlock().getSlipperiness() * 0.91F;
-        //#endif
+        // ON A LADDER THE BODY IS "SETTLED" IN THE AIR, AND STILL MOVING (2026-11-27). settledBody counts
+        // isClimbing, and this used to wave every off-ground body through -- so an exact goal at the foot
+        // of a 2-wide ladder strip arrived mid-slide at ~0.1 block/tick sideways and coasted into the
+        // next column (bw-256 foot: arrived at x 901.38, rested at 900.72). Off the ground vanilla's
+        // horizontal drag is the air value, 0.91 (LivingEntity.travel), so project with that.
+        boolean climbingCoast = !player.isOnGround() && player.isClimbing()
+                && TungstenConfig.get().arrivalCoastCountsClimbing;
+        if (!player.isOnGround() && !climbingCoast) return true;
+        double drag;
+        if (climbingCoast) {
+            drag = 0.91F;
+        } else {
+            BlockPos support = ((kaptainwutax.tungsten.mixin.AccessorEntity) player).tungsten$getVelocityAffectingPos();
+            //#if MC < 12111
+            //$$ drag = player.getWorld().getBlockState(support).getBlock().getSlipperiness() * 0.91F;
+            //#else
+            drag = player.getEntityWorld().getBlockState(support).getBlock().getSlipperiness() * 0.91F;
+            //#endif
+        }
         if (drag >= 1.0) return player.getVelocity().horizontalLengthSquared() == 0.0;
         double x = player.getX() + player.getVelocity().x / (1.0 - drag);
         double z = player.getZ() + player.getVelocity().z / (1.0 - drag);
@@ -576,6 +593,8 @@ public final class FastNavigator {
                                       java.util.function.Predicate<BlockPos> reached,
                                       boolean fromDrive, Object owner) {
         stop();
+        lastOutcome = null;
+        pendingGiveUpReason = null;
         lastPlanGoal = null;
         lastPlanEnd = null;
         lastPlanComplete = false;
@@ -625,7 +644,20 @@ public final class FastNavigator {
     /** True while a caller asked to stand IN one exact cell (the builder positioning itself). */
     public static boolean hasExactCell() { return active && exactCell != null && !exactFromDrive; }
 
+    /** How the last route ended, for callers that must tell "gave up" from "arrived" without reading
+     *  the log: "arrived", "unreachable: <why> at <cell>" (every give-up below), or "stopped" (ended
+     *  from outside). Null while a route runs or before the first one. */
+    public static volatile String lastOutcome = null;
+    private static volatile String pendingGiveUpReason = null;
+
+    /** Give the route up on the next tick, saying why (read back as lastOutcome). */
+    private static void giveUp(String reason) {
+        pendingGiveUpReason = reason;
+        pendingGiveUp = true;
+    }
+
     public static void stop() {
+        if (active && lastOutcome == null) lastOutcome = "stopped";
         planGeneration.incrementAndGet();
         planning = false;
         swapOnNextPlan = false;
@@ -678,6 +710,8 @@ public final class FastNavigator {
         if (pendingGiveUp) {
             pendingGiveUp = false;
             navStallGaveUp++;
+            lastOutcome = "unreachable: " + (pendingGiveUpReason == null ? "gave up" : pendingGiveUpReason)
+                    + " at " + player.getBlockPos().toShortString();
             BlockPathWalker.stop();
             stop();
             return;
@@ -742,6 +776,7 @@ public final class FastNavigator {
         if (!arrived && goalTest != null && sphereArrived) navArrivalRefusedByGoal++;
         if (arrived) {
             Debug.logMessage("FastNavigator: arrived (" + String.format("%.1f", dist) + ")");
+            lastOutcome = "arrived";
             BlockPathWalker.stop();
             if (TungstenConfig.get().arrivalNeedsSettledBody) {
                 var exA = kaptainwutax.tungsten.TungstenModDataContainer.EXECUTOR;
@@ -858,6 +893,7 @@ public final class FastNavigator {
                 return;
             }
             navStallGaveUp++;
+            lastOutcome = "unreachable: no progress after a re-plan at " + here.toShortString();
             Debug.logWarning("FastNavigator: no progress at " + here.toShortString()
                     + " after a re-plan — goal unreachable from here, giving the route up");
             // TODOS.md, live void-death repro 2026-09-03: this said "handing over" but did not —
@@ -1010,7 +1046,7 @@ public final class FastNavigator {
                                 physicsHandoffFrom.z, PHYSICS_PRIMARY_MS, PHYSICS_FAILURE_MS));
                         physicsFailStreak = 0;
                         physicsHandoffTarget = null;
-                        pendingGiveUp = true;
+                        giveUp("the physics hand-off failed");
                         return;
                     }
                     Debug.logMessage(String.format(
@@ -1161,7 +1197,7 @@ public final class FastNavigator {
                             "Wall too high to jump, but the goal is %.0f below — not towering up",
                             player.getY() - goal.y));
                     navTowerRefusedBelow++;
-                    pendingGiveUp = true;
+                    giveUp("wall too high to jump and the goal is below");
                     return;
                 }
                 // ⛔ AND A COLUMN THAT HAS ALREADY REFUSED A TOWER DOES NOT GET ASKED AGAIN (G62,
@@ -1176,7 +1212,7 @@ public final class FastNavigator {
                     Debug.logWarning("Wall too high to jump and this column has already refused a tower"
                             + " — giving the route up");
                     kaptainwutax.tungsten.task.PillarTask.pillarColumnRefused++;
-                    pendingGiveUp = true;
+                    giveUp("wall too high to jump and this column already refused a tower");
                     return;
                 }
                 // ⛔ A TOWER FROM INSIDE A CARPET IS A DIG FIRST (G82, 2026-09-13). The 22:39
@@ -1201,7 +1237,7 @@ public final class FastNavigator {
                             Debug.logWarning("Wall too high to jump and the " + fst.getBlock()
                                     + " the feet stand in cannot be broken — giving the route up");
                             navFeetRefused++;
-                            pendingGiveUp = true;
+                            giveUp("wall too high to jump and the feet block cannot be broken");
                             return;
                         }
                         Debug.logMessage("Wall too high to jump — clearing the " + fst.getBlock()
@@ -1244,7 +1280,7 @@ public final class FastNavigator {
                     if (unbreakable) {
                         Debug.logWarning("Wall too high to jump and the ceiling above cannot be mined — giving the route up");
                         navCeilingRefused++;
-                        pendingGiveUp = true;
+                        giveUp("wall too high to jump and the ceiling cannot be mined");
                         return;
                     }
                     if (!ceiling.isEmpty()) {
@@ -1291,7 +1327,7 @@ public final class FastNavigator {
                     Debug.logWarning("FastNavigator: physics already found no way to " + jump.toShortString()
                             + " twice — giving the route up");
                     navPhysicsGaveUp++;
-                    pendingGiveUp = true;
+                    giveUp("physics found no way to " + jump.toShortString() + " twice");
                     return;
                 }
                 // ⛔ THE ROOT IS THE BODY AT REPLAY TIME, SO THE BODY MUST BE AT REST WHEN THE
@@ -1733,6 +1769,19 @@ public final class FastNavigator {
         lastPlanGoal = goalCell;
         lastPlanComplete = !res.isEmpty() && res.complete;
         lastPlanEnd = res.isEmpty() ? null : res.path.get(res.path.size() - 1).pos;
+        if (res.isEmpty()) {
+            lastPlanCells = java.util.List.of();
+        } else {
+            java.util.List<String> cells = new java.util.ArrayList<>();
+            for (FastPlanner.Waypoint w : res.path) {
+                if (cells.size() >= 128) break;
+                cells.add(w.pos.getX() + "," + w.pos.getY() + "," + w.pos.getZ()
+                        + (w.needsPhysics ? "+phys" : "")
+                        + (w.toBreak != null && !w.toBreak.isEmpty() ? "+break" : "")
+                        + (w.toPlace != null && !w.toPlace.isEmpty() ? "+place" : ""));
+            }
+            lastPlanCells = java.util.List.copyOf(cells);
+        }
         if (res.isEmpty()) { navEmptyRes++; return; }
         if (res.path.size() == 1) {
             navShortRes++;
@@ -1851,7 +1900,7 @@ public final class FastNavigator {
                 Debug.logWarning(String.format(
                         "FastNavigator: no leg from here toward a goal %d below (%.1f -> %.1f) — giving the route up",
                         start.getY() - goalCell.getY(), before, after));
-                pendingGiveUp = true;
+                giveUp("no leg toward a goal below");
                 return;
             }
             if (!walkThePartial && before - after < MIN_PARTIAL_PROGRESS) {

@@ -47,6 +47,14 @@ wrong, and this section exists so it never is again.
 > (seed + player + nearby regions, capped at 15 GB total, no save under 40 GB free) -- keep it that
 > way, run `checkpoint.py list` to see the budget, and delete what you no longer need (videos, logs).
 >
+> ⛔⛔ **STOP WHAT YOU STARTED, CLEAN WHAT YOU MADE (operator 2026-11-29).** When a work pass ends
+> -- not "at some point", at the end of it -- stop the bench (`docker stop uctest-mc-tester1
+> uctest-mc-tester2 uctest-server uctest-gamer-server`, compose project `deploy`) and any `uc-build-*`
+> builder, and delete the build copies under `deploy/runner/artifacts/<name>/source` you no longer
+> need (keep only the jars someone was handed). Check with `docker ps -a`: a stop can answer "did not
+> receive an exit event" and still exit. Never touch other projects' containers (`uberpersona-lab-*`
+> and the rest are live). The bench was once left running for two days after the work was done.
+>
 > ⛔⛔ **PORT BARITONE'S LOGIC, DO NOT RE-INVENT IT (operator 2026-09-24).** baritone already hit the same
 > problems (hazards, powder snow, lava, falls, mining under yourself, mob danger). Before writing a
 > fix, find how baritone handles that case (`baritone/src/main/java`, source reference) and port that
