@@ -204,6 +204,6 @@ print(json.dumps({"rows": rows}, default=str)[:6000])
 print(json.dumps({"checks": checks}))
 cmds([f"kill @e[type=pig,x={CX},y={STAND_Y},z={CZ},distance=..20]", f"setblock {CX} {STAND_Y} {CZ - 2} minecraft:air",
       "team remove uc_gray", "team remove uc_red", "effect clear tester2",
-      f"tp tester2 {CX + 0.5} {STAND_Y} {CZ + 0.5}", f"forceload remove {CX - 8} {CZ - 8} {CX + 8} {CZ + 8}"])
+      f"tp tester2 {CX + 4.5} {STAND_Y} {CZ - 4.5}", f"forceload remove {CX - 8} {CZ - 8} {CX + 8} {CZ + 8}"])
 print(json.dumps({"summary": f"{sum(checks.values())}/{len(checks)}"}))
 sys.exit(0 if all(checks.values()) else 1)

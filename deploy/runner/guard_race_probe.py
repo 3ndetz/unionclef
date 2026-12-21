@@ -87,6 +87,6 @@ if MODE == "sprint":
 print(json.dumps({"mode": MODE, "timejump": JUMP, "rounds": ROUNDS, "dispatches": len(rows), "tally": tally, "leaks": len(leaks),
                   "leakRows": leaks[:5]}))
 for c in [f"kill @e[type=pig,x={CX},y={STAND_Y},z={CZ},distance=..20]", "team remove uc_gray", "team remove uc_red",
-          "time set day", f"tp tester2 {CX + 0.5} {STAND_Y} {CZ + 0.5}"]:
+          "time set day", f"tp tester2 {CX + 4.5} {STAND_Y} {CZ - 4.5}"]:
     rcon.cmd(c, allow_reject=True)
 sys.exit(1 if leaks else 0)

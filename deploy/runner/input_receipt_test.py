@@ -36,7 +36,10 @@ for c in [f"forceload add {CX - 8} {CZ - 8} {CX + 8} {CZ + 8}",
           f"kill @e[type=pig,x={CX},y={STAND_Y},z={CZ},distance=..20]",
           "gamemode survival tester1", "clear tester1",
           f"tp tester1 {CX + 0.5} {STAND_Y} {CZ + 0.5} 0 0",
-          f"summon pig {CX + 0.5} {STAND_Y} {CZ + 3.0} {{NoAI:1b,Health:10f}}"]:
+          f"summon pig {CX + 0.5} {STAND_Y} {CZ + 3.0} {{NoAI:1b,Health:10f}}",
+          # tester2 out of the way: a teammate left on tester1's spot puts its hitbox under every ray
+          # (a "miss" at the sky read ENTITY tester2 at distance 0.0)
+          f"tp tester2 {CX + 4.5} {STAND_Y} {CZ - 4.5}"]:
     rcon.cmd(c, allow_reject=True)
 time.sleep(2.0)
 bot.py.call("stopPathing")
