@@ -1,5 +1,35 @@
 # Progress
 
+## 2026-12-21 - Navigation and UberPersona merge
+
+### Investigate
+
+Both remote branches reached `38fe4b95`. The first merge, `9ce441a7`, brought 33 commits from `nav-retarget` onto `07982e81`. The second changed only the guard and input test fixtures. The `src` and `tungsten` trees are identical across the two merges.
+
+The bench JAR in `deploy/runner/artifacts/merge-main-20261222/` was built from `9ce441a7`. Its SHA-256 is `a22d98e544e7b1c1c3b890236f287bea97a40f3ca92386ab0843295916d9adee`. It shares a filename with the public 0.95.67 JAR. The release tag still points to `07982e81`. The build used Fabric Loom 1.15.5 and the isolated offline cache at `deploy/runner/artifacts/gradle-home-20261222/`, without user properties. The November cache has been retired.
+
+### Plan
+
+1. **Fix mid-ladder arrival first.** In [the mixed-height test](../../deploy/runner/mixed_height_test.py), the complete plan ended at (900, −58, 900). The last feet cell was one block low and the player settled at Y = −60. The 0.5 s poll recorded no `arrived` signal. The reported false positive in live play needs a tick trace. Record vertical velocity, climbing, navigator state, `feetCell`, `settled` and `arrived` through the stop. Require no transient success and a matching pose one second after arrival. Repeat the nine cases and all six navigation gates.
+2. **Capture bw-345 before changing partial routes.** Save `getLastPlan()`, `pathStatus().outcome`, actual descent cells and the build policy. Replay the same geometry to distinguish a short plan from a failed movement.
+3. **Test partial route selection.** [Baritone](../../baritone/src/main/java/baritone/pathing/calc/AbstractNodeCostSearch.java#L201) requires squared distance above 25. [FastPlanner](../../tungsten/src/main/java/kaptainwutax/tungsten/path/fast/FastPlanner.java#L88) accepts equality and [uses the best node](../../tungsten/src/main/java/kaptainwutax/tungsten/path/fast/FastPlanner.java#L782) when no candidate qualifies. Compare below, at and above five blocks and with no qualifying candidate. Recheck bw-298 and bw-345 before changing the default.
+
+### Implement
+
+The merge tightens exact `gotoCell` arrival, ladder entry and descent, edge jumps and slab footing. It adds route outcomes and plans, lava and fire flags, player teams, optional bed scans and their cost, intent controls and input dispatch receipts. `tapAttackGuarded` checks the target UUID and team when the attack is dispatched.
+
+Verified the existing build and logs under `tests/` in the merge directory. No new gameplay run was started.
+
+| Check | Evidence |
+| --- | --- |
+| Navigation | 6/6 at 29.3–30.0 FPS. The bridge passed on the first attempt. Mixed height was 8/9 with only `deck_to_ladder_mid` failing. |
+| bw-298 | 8/8 with breaking and placing disabled. Two slab arrivals and six expected `unreachable` outcomes, four at the physics handoff and two after replanning. |
+| Guard | 12/12 checks. Tick sprint with a time jump produced 15 allowed presses, five refusals on target change and zero leaks in 20 dispatches. |
+| Input | `receipt.log` scored 5/6 when a player occupied the miss target. Moving the second tester aside yielded 6/6 in `receipt2.log`. |
+| MCP | 4/4 parity checks and 3/3 team checks. |
+
+[Survival](../SURVIVAL_ROADMAP.md) remains paused at `dec15-step-brickC`. On an authorised resume, reconcile the local experiments against the merge in `Py4jEntryPoint`, `McpServer`, `BlockPathWalker` and `FastNavigator` before rebuilding. No new release was made.
+
 ## 2026-12-17 - Pause at the fortress and prepare 0.95.67
 
 - Investigate. A raw continuation at the fortress ended with 14 pearls, no rods and no picks. The earlier blaze kills produced no recorded rod pickups. One paired 180-second comparison from `dec15-brick-approach` saw occupied-grid retractions fall from 108 to zero. Both replacement picks wore out later.
