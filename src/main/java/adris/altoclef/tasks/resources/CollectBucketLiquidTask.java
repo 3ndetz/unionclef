@@ -195,7 +195,7 @@ public class CollectBucketLiquidTask extends ResourceTask {
 
                 // We can reach the block.
                 if (LookHelper.getReach(blockPos).isPresent() &&
-                        Nav.isSafeToCancel()) {
+                        Nav.isSafeToCancel() && (toCollect != Blocks.LAVA || firmFooting(mod))) {
                     tries++;
                     approachTarget = null; // in reach: the approach clock starts again next time
                     return new InteractWithBlockTask(new ItemTarget(Items.BUCKET, 1), blockPos, toCollect != Blocks.LAVA, new Vec3i(0, 1, 0));
@@ -239,6 +239,13 @@ public class CollectBucketLiquidTask extends ResourceTask {
                     approachTarget = null;
                     return null;
                 }
+                if (toCollect == Blocks.LAVA) {
+                    BlockPos stand = scoopStand(mod, blockPos);
+                    if (stand != null) {
+                        setDebugState("Going to a firm cell beside the lava");
+                        return new adris.altoclef.tasks.movement.GetToBlockTask(stand);
+                    }
+                }
                 return new GetCloseToBlockTask(blockPos.up());
             }, isSafeSourceLiquid, toCollect);
         }
@@ -253,6 +260,65 @@ public class CollectBucketLiquidTask extends ResourceTask {
 
         return new TimeoutWanderTask();
     }
+    /**
+     * Is there ground under the body that will still be there when the route is dropped? A full bucket
+     * changes the goal at once. In the replay of 2026-12-22 that happened halfway through a jump over
+     * the lake: the route was gone, the body came down in the lava, a full set of iron with it.
+     */
+    private static boolean firmFooting(AltoClef mod) {
+        var player = mod.getPlayer();
+        BlockPos feet = player.getBlockPos();
+        return player.isOnGround() && !kaptainwutax.tungsten.path.RouteHazards.lethalColumn(mod.getWorld(),
+                feet.getX(), feet.getY(), feet.getZ(), new BlockPos.Mutable());
+    }
+
+    private BlockPos standFor, stand;
+    private long standCheckedMs;
+
+    /**
+     * The nearest cell with a firm floor from which the bucket reaches this source, or null.
+     *
+     * <p>GetCloseToBlockTask shrinks its radius until something stops it, and beside a lake the thing
+     * that stops it is the lake.
+     */
+    private BlockPos scoopStand(AltoClef mod, BlockPos source) {
+        long now = System.currentTimeMillis();
+        if (source.equals(standFor) && now - standCheckedMs < 1_000) return stand;
+        standFor = source;
+        standCheckedMs = now;
+        stand = null;
+        var world = mod.getWorld();
+        var player = mod.getPlayer();
+        var scratch = new BlockPos.Mutable();
+        double reach = player.getBlockInteractionRange() - 0.3;
+        var surface = net.minecraft.util.math.Vec3d.ofCenter(source).add(0, 0.35, 0);
+        double best = Double.MAX_VALUE;
+        for (BlockPos cell : BlockPos.iterate(source.add(-4, -1, -4), source.add(4, 4, 4))) {
+            if (cell.getX() == source.getX() && cell.getZ() == source.getZ()) continue;
+            var eye = new net.minecraft.util.math.Vec3d(cell.getX() + 0.5, cell.getY() + 1.62, cell.getZ() + 0.5);
+            if (eye.distanceTo(surface) > reach) continue;
+            BlockPos floor = cell.down();
+            if (!world.getBlockState(floor).isFullCube(world, floor)
+                    || !world.getBlockState(cell).getCollisionShape(world, cell).isEmpty()
+                    || !world.getBlockState(cell.up()).getCollisionShape(world, cell.up()).isEmpty()
+                    || !world.getFluidState(cell).isEmpty()
+                    || kaptainwutax.tungsten.path.RouteHazards.lethalColumn(world, cell.getX(), cell.getY(), cell.getZ(), scratch)) continue;
+            // Each open side with lava under it is a knock or an overstep away from a swim.
+            double cost = Math.sqrt(cell.getSquaredDistance(player.getBlockPos()));
+            for (Direction d : Direction.Type.HORIZONTAL) {
+                if (kaptainwutax.tungsten.path.RouteHazards.lethalColumn(world, cell.getX() + d.getOffsetX(),
+                        cell.getY(), cell.getZ() + d.getOffsetZ(), scratch)) cost += 3;
+            }
+            if (cost >= best) continue;
+            var hit = world.raycast(new RaycastContext(eye, surface, RaycastContext.ShapeType.OUTLINE,
+                    RaycastContext.FluidHandling.SOURCE_ONLY, player));
+            if (!hit.getBlockPos().equals(source)) continue;
+            best = cost;
+            stand = cell.toImmutable();
+        }
+        return stand;
+    }
+
     int tries = 0;
     TimerGame timeoutTimer = new TimerGame(2);
     /** Approach progress toward the current source; see collectFrom. */
