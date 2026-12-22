@@ -118,6 +118,61 @@ public class BeatMinecraftTask extends Task {
     private boolean goldGivenUp;
     public static volatile int goldHelmetGivenUp;
 
+    /**
+     * Iron worn into the nether. The plan only ever knew diamond armour, and the diamonds for it were
+     * cut from the trip (TungstenConfig.diamondsBeforeNether), so the bot arrived at every fortress in
+     * a gold helmet with a stone sword. Same checkpoint, 2026-12-22: nine replays like that, nine
+     * deaths; with these four pieces handed over, one of three lived out its eight minutes and another
+     * killed a blaze. The helmet stays gold, for the piglins. Best value for the iron first.
+     */
+    private static final Item[] IRON_GEAR = {Items.IRON_CHESTPLATE, Items.IRON_LEGGINGS, Items.IRON_SWORD, Items.IRON_BOOTS};
+    private static final Item[] IRON_GEAR_BETTER = {Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_SWORD, Items.DIAMOND_BOOTS};
+    private static final int[] IRON_GEAR_COST = {8, 7, 2, 4};
+    private static final int IRON_GEAR_TOTAL = 21;
+    /** Pickaxe, two buckets, shield, flint and steel. */
+    private static final int CORE_IRON = 11;
+    /** Time the gear may add to the trip; after it the bot goes with what it has (cf. GOLD_BUDGET_S). */
+    private static final long IRON_GEAR_BUDGET_MS = 900_000L;
+    private long ironGearSpentMs, ironGearLastMs;
+    private boolean ironGearGivenUp;
+
+    private static boolean hasGearPiece(AltoClef mod, int piece) {
+        return hasItem(mod, IRON_GEAR[piece]) || hasItem(mod, IRON_GEAR_BETTER[piece]);
+    }
+
+    /** Ingots for the pieces still missing. */
+    private static int missingIronGear(AltoClef mod) {
+        int iron = 0;
+        for (int i = 0; i < IRON_GEAR.length; i++) {
+            if (!hasGearPiece(mod, i)) iron += IRON_GEAR_COST[i];
+        }
+        return iron;
+    }
+
+    /** Ingots the tools come first for: the gear must not eat the pickaxe or the bucket. */
+    private static int missingCoreIron(AltoClef mod) {
+        ItemStorageTracker items = mod.getItemStorage();
+        int needed = CORE_IRON;
+        if (items.hasItem(Items.FLINT_AND_STEEL)) needed--;
+        if (hasItem(mod, Items.SHIELD)) needed--;
+        if (items.hasItem(Items.IRON_PICKAXE, Items.DIAMOND_PICKAXE)) needed -= 3;
+        return needed - Math.min(items.getItemCount(Items.BUCKET, Items.WATER_BUCKET, Items.LAVA_BUCKET), 2) * 3;
+    }
+
+    /** Counts the time gear alone keeps us in the overworld. Called once a tick while gathering. */
+    private void tickIronGearBudget(AltoClef mod) {
+        long now = System.currentTimeMillis();
+        if (!ironGearGivenUp && missingIronGear(mod) > 0 && missingCoreIron(mod) <= 1) {
+            if (ironGearLastMs > 0) ironGearSpentMs += Math.min(1000, now - ironGearLastMs);
+            if (ironGearSpentMs > IRON_GEAR_BUDGET_MS) {
+                ironGearGivenUp = true;
+                Debug.logMessage("No full iron gear within " + IRON_GEAR_BUDGET_MS / 1000 + " s, "
+                        + missingIronGear(mod) + " ingots short; going on without it");
+            }
+        }
+        ironGearLastMs = now;
+    }
+
     private static boolean hasAnyGoldArmor(AltoClef mod) {
         return mod.getItemStorage().hasItem(Items.GOLDEN_HELMET, Items.GOLDEN_CHESTPLATE,
                 Items.GOLDEN_LEGGINGS, Items.GOLDEN_BOOTS);
@@ -296,6 +351,12 @@ public class BeatMinecraftTask extends Task {
         ));
 
         gatherResources.add(new CraftItemPriorityTask(330, getRecipeTarget(Items.DIAMOND_SWORD), a -> itemStorage.getItemCount(Items.DIAMOND) >= 2 && StorageHelper.miningRequirementMet(MiningRequirement.DIAMOND)));
+        for (int i = 0; i < IRON_GEAR.length; i++) {
+            final int piece = i;
+            gatherResources.add(new CraftItemPriorityTask(345 - i, getRecipeTarget(IRON_GEAR[i]),
+                    a -> !hasGearPiece(a, piece) && missingCoreIron(a) <= 1
+                            && itemStorage.getItemCount(Items.IRON_INGOT) >= IRON_GEAR_COST[piece]));
+        }
         gatherResources.add(new CraftItemPriorityTask(400, getRecipeTarget(Items.GOLDEN_HELMET), a -> itemStorage.getItemCount(Items.GOLD_INGOT) >= 5));
 
         addSleepTask(mod);
@@ -510,13 +571,12 @@ public class BeatMinecraftTask extends Task {
             count += hasItem(mod, Items.SHIELD) ? 1 : 0;
             count += hasItem(mod, Items.FLINT_AND_STEEL) ? 1 : 0;
 
-            count += hasItem(mod, Items.IRON_SWORD) ? 2 : 0;
             count += hasItem(mod, Items.IRON_PICKAXE) ? 3 : 0;
 
             count += hasItem(mod, Items.IRON_HELMET) ? 5 : 0;
-            count += hasItem(mod, Items.IRON_CHESTPLATE) ? 8 : 0;
-            count += hasItem(mod, Items.IRON_LEGGINGS) ? 7 : 0;
-            count += hasItem(mod, Items.IRON_BOOTS) ? 4 : 0;
+            for (int i = 0; i < IRON_GEAR.length; i++) {
+                if (hasGearPiece(mod, i)) count += IRON_GEAR_COST[i];
+            }
 
             return count;
         } else if (item == Items.RAW_GOLD) {
@@ -608,13 +668,17 @@ public class BeatMinecraftTask extends Task {
 
     private void addPickupImportantItemsTask(AltoClef mod) {
         List<Item> importantItems = List.of(Items.IRON_PICKAXE, Items.DIAMOND_PICKAXE, Items.GOLDEN_HELMET, Items.DIAMOND_SWORD,
-                Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, Items.FLINT_AND_STEEL);
+                Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, Items.FLINT_AND_STEEL,
+                Items.IRON_CHESTPLATE, Items.IRON_LEGGINGS, Items.IRON_BOOTS, Items.IRON_SWORD);
 
         gatherResources.add(new ActionPriorityTask(mod1 -> {
             Pair<Task, Double> pair = new Pair<>(null, 0d);
 
             for (Item item : importantItems) {
                 if (item == Items.IRON_PICKAXE && mod1.getItemStorage().hasItem(Items.DIAMOND_PICKAXE)) continue;
+                // The iron sword is thrown out once there is a diamond one; do not go back for it.
+                int gear = java.util.Arrays.asList(IRON_GEAR).indexOf(item);
+                if (gear >= 0 && hasGearPiece(mod1, gear)) continue;
 
                 if (!mod1.getItemStorage().hasItem(item) && mod1.getEntityTracker().itemDropped(item)) {
                     pair.setLeft(new PickupDroppedItemTask(item, 1));
@@ -688,19 +752,14 @@ public class BeatMinecraftTask extends Task {
 
             boolean hasSufficientPickaxe = itemStorage.hasItem(Items.IRON_PICKAXE, Items.DIAMOND_PICKAXE);
 
-            int neededIron = 11;
-            if (itemStorage.hasItem(Items.FLINT_AND_STEEL)) {
-                neededIron--;
+            int neededIron = missingCoreIron(mod);
+            // The tools are made; the gear is smelted in one go, or as far as it got when time is up.
+            if (neededIron <= 1) {
+                int gear = missingIronGear(mod);
+                int raw = itemStorage.getItemCount(Items.RAW_IRON) + itemStorage.getItemCount(Items.IRON_INGOT);
+                if (gear > 0 && (raw >= gear + neededIron || ironGearGivenUp && raw >= 8)) neededIron += gear;
+                if (gear > 0 && ironGearGivenUp) neededIron = Math.min(neededIron, raw);
             }
-            if (hasItem(mod, Items.SHIELD)) {
-                neededIron--;
-            }
-            if (hasSufficientPickaxe) {
-                neededIron -= 3;
-            }
-
-            neededIron -= Math.min(itemStorage.getItemCount(Items.BUCKET, Items.WATER_BUCKET, Items.LAVA_BUCKET), 2) * 3;
-
 
             int count = itemStorage.getItemCount(Items.RAW_IRON);
             int ingots = itemStorage.getItemCount(Items.IRON_INGOT);
@@ -829,7 +888,8 @@ public class BeatMinecraftTask extends Task {
 
     private void addOreMiningTasks() {
         gatherResources.add(getOrePriorityTask(Items.COAL, MiningRequirement.STONE, 1050, 250, 5, 4, 7));
-        gatherResources.add(getOrePriorityTask(Items.RAW_IRON, MiningRequirement.STONE, 1050, 250, 5, 11, 11));
+        gatherResources.add(getOrePriorityTask(Items.RAW_IRON, MiningRequirement.STONE, 1050, 250, 5,
+                CORE_IRON + IRON_GEAR_TOTAL, CORE_IRON + IRON_GEAR_TOTAL));
         gatherResources.add(getOrePriorityTask(Items.RAW_GOLD, MiningRequirement.IRON, 1050, 250, 5, 5, 5));
         // Was minCount 27 (full diamond armour before the nether): any known diamond ore then outranked
         // the nether for as long as the count was short, and full58 spent its last hour at y=9-13
@@ -1285,7 +1345,8 @@ public class BeatMinecraftTask extends Task {
      * @param mod The AltoClef instance.
      */
     private void addProtectedItems(AltoClef mod) {
-        mod.getBehaviour().addProtectedItems(Items.ENDER_EYE, Items.BLAZE_ROD, Items.BLAZE_POWDER, Items.ENDER_PEARL, Items.CRAFTING_TABLE, Items.IRON_INGOT, Items.WATER_BUCKET, Items.FLINT_AND_STEEL, Items.SHIELD, Items.SHEARS, Items.BUCKET, Items.GOLDEN_HELMET, Items.SMOKER, Items.FURNACE);
+        mod.getBehaviour().addProtectedItems(Items.ENDER_EYE, Items.BLAZE_ROD, Items.BLAZE_POWDER, Items.ENDER_PEARL, Items.CRAFTING_TABLE, Items.IRON_INGOT, Items.WATER_BUCKET, Items.FLINT_AND_STEEL, Items.SHIELD, Items.SHEARS, Items.BUCKET, Items.GOLDEN_HELMET, Items.SMOKER, Items.FURNACE,
+                Items.IRON_CHESTPLATE, Items.IRON_LEGGINGS, Items.IRON_BOOTS, Items.IRON_SWORD);
 
         // Add protected items using helper classes
         mod.getBehaviour().addProtectedItems(ItemHelper.BED);
@@ -1715,6 +1776,14 @@ public class BeatMinecraftTask extends Task {
             return new EquipArmorTask(Items.DIAMOND_BOOTS);
         }
 
+
+        for (int i = 0; i < IRON_GEAR.length; i++) {
+            Item piece = IRON_GEAR[i];
+            if (piece != Items.IRON_SWORD && itemStorage.hasItem(piece) && !StorageHelper.isArmorEquipped(piece)
+                    && !hasItem(mod, IRON_GEAR_BETTER[i])) {
+                return new EquipArmorTask(piece);
+            }
+        }
 
         if (!StorageHelper.isBigCraftingOpen() && !StorageHelper.isFurnaceOpen() && !StorageHelper.isSmokerOpen() && !StorageHelper.isBlastFurnaceOpen() && !StorageHelper.isChestOpen()) {
             //can cause the bot to get stuck
@@ -2935,7 +3004,13 @@ public class BeatMinecraftTask extends Task {
 
         @Override
         public void update(int count) {
-            super.update(getCountWithCraftedFromOre(mod, oreItem));
+            int have = getCountWithCraftedFromOre(mod, oreItem);
+            if (oreItem == Items.RAW_IRON) {
+                tickIronGearBudget(mod);
+                // Out of time: what is still missing counts as had, and the trip goes ahead.
+                if (ironGearGivenUp) have += missingIronGear(mod);
+            }
+            super.update(have);
         }
 
     }

@@ -3,22 +3,24 @@ package adris.altoclef.tasks.movement;
 import adris.altoclef.AltoClef;
 import adris.altoclef.Debug;
 import adris.altoclef.control.Nav;
-import adris.altoclef.tasks.construction.DestroyBlockTask;
 import adris.altoclef.tasks.entity.AbstractKillEntityTask;
 import adris.altoclef.tasksystem.Task;
 import adris.altoclef.util.helpers.EntityHelper;
 import adris.altoclef.util.helpers.LookHelper;
+import adris.altoclef.util.helpers.StorageHelper;
 import adris.altoclef.util.helpers.TungstenHelper;
 import kaptainwutax.tungsten.TungstenModDataContainer;
 import kaptainwutax.tungsten.helpers.BlockPlaceHelper;
 import kaptainwutax.tungsten.path.movements.Input;
 import kaptainwutax.tungsten.task.BlockPathWalker;
 import kaptainwutax.tungsten.task.FastNavigator;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.mob.CreeperEntity;
 import net.minecraft.entity.mob.EndermanEntity;
 import net.minecraft.registry.Registries;
+import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
@@ -44,9 +46,8 @@ import java.util.Set;
  * 23 berries in the pack. {@link NightShelterTask} digs three down into soft ground and takes its
  * time; this one needs no pickaxe, no particular floor and about eight blocks.
  *
- * <p>Four walls two high. Terrain counts as wall. The roof is only added when something is there to
- * place it against: from inside, the top face of a two-high wall is out of sight, and what kills us
- * here walks or shoots flat.
+ * <p>Four walls two high. Terrain counts as wall. Then the top, which needs a jump to have something
+ * to be placed against.
  *
  * <p>What waits outside is fought from inside. A wall cell at foot height is taken out and the body
  * crouches: from 1.27 the eye sees the legs of whoever stands behind the gap, and the sword reaches
@@ -92,7 +93,8 @@ public class CombatShelterTask extends Task {
     private boolean everSealed, done, mobInTheWay;
     private final Set<BlockPos> gaps = new HashSet<>();
     private BlockPos cutting;
-    private int fightIdle, sinceGap, hurts;
+    private int fightIdle, sinceGap, hurts, roofTicks;
+    private static final int ROOF_TICKS = 80;
     private float fightHealth;
 
     /** @param threat where the worst of it comes from; that side is walled first. May be null. */
@@ -135,7 +137,7 @@ public class CombatShelterTask extends Task {
         current = this;
         gaps.clear();
         cutting = null;
-        fightIdle = sinceGap = 0;
+        fightIdle = sinceGap = roofTicks = 0;
         sealed = false;
         feet = null;
         buildTicks = holdTicks = noHealTicks = stallTicks = 0;
@@ -172,6 +174,7 @@ public class CombatShelterTask extends Task {
             feet = here.toImmutable();
             gaps.clear();
             cutting = null;
+            roofTicks = 0;
             BlockPlaceHelper.clearQueue();
             settledForGaps = false;
             stallTicks = 0;
@@ -179,7 +182,9 @@ public class CombatShelterTask extends Task {
         }
 
         List<BlockPos> open = openCells(world);
-        sealed = open.isEmpty() && here.equals(feet);
+        // The jump that closes the top is not leaving.
+        boolean home = here.equals(feet) || !player.isOnGround() && here.equals(feet.up());
+        sealed = open.isEmpty() && home;
         List<BlockPos> free = new ArrayList<>(open);
         free.removeIf(cell -> !world.getEntitiesByClass(LivingEntity.class, new Box(cell),
                 e -> e != player && e.isAlive()).isEmpty());
@@ -193,7 +198,7 @@ public class CombatShelterTask extends Task {
                 return null;
             }
             gapHealth = player.getHealth();
-            sealed = here.equals(feet);
+            sealed = home;
         } else if (!sealed && !mobInTheWay && open.size() <= GAPS_TOLERATED) {
             stallTicks = open.size() < lastOpen ? 0 : stallTicks + 1;
             lastOpen = open.size();
@@ -203,7 +208,7 @@ public class CombatShelterTask extends Task {
                 BlockPlaceHelper.clearQueue();
                 Debug.logMessage("No way to close " + open.get(0).toShortString() + ", healing with "
                         + open.size() + " gap(s)");
-                sealed = here.equals(feet);
+                sealed = home;
             }
         }
         if (!sealed) {
@@ -239,19 +244,19 @@ public class CombatShelterTask extends Task {
                     + Math.round(player.getHealth()) + " health after " + buildTicks + " ticks");
         }
         buildTicks = 0;
-        BlockPos roof = feet.up(2);
-        if (world.getBlockState(roof).isReplaceable() && BlockPlaceHelper.queued() == 0
-                && holdTicks < 40 && !mod.getFoodChain().isTryingToEat()
-                && BlockPlaceHelper.canSeePlacementFace(roof) && BlockPlaceHelper.equipThrowaway(player)) {
-            BlockPlaceHelper.beginBatch(List.of(roof), heldBlock(player));
-        }
         holdTicks++;
         boolean crowd = false;
-        Task dig = null;
+        boolean dig = false;
+        boolean roofing = closeTheTop(mod, player, world);
+        if (!roofing) mod.getInputControls().release(Input.JUMP);
+        // The food chain starts a bite once this reads true, and a bite keeps the top open.
+        sealed = !roofing;
         if (!settledForGaps && hurts < MAX_GAP_HURTS && holdTicks <= MAX_HOLD_TICKS) {
             List<LivingEntity> near = atTheDoor(mod, player);
             crowd = !near.isEmpty() && fightIdle <= FIGHT_IDLE_TICKS;
-            if (crowd) dig = fightThroughGap(mod, player, world, near);
+            // An open top is an open door for whoever stands higher: no gap under one.
+            if (crowd && !roofing && !passable(world, feet.up(2))) dig = fightThroughGap(mod, player, world, near);
+            else if (crowd && !roofing) fightIdle++;
         }
         if (player.getHealth() > bestHealth) {
             bestHealth = player.getHealth();
@@ -263,9 +268,9 @@ public class CombatShelterTask extends Task {
                 || (noHealTicks > NO_HEAL_TIMEOUT_TICKS && !mod.getFoodChain().isTryingToEat()))) {
             done = true;
         }
-        setDebugState(!crowd ? "Healing behind the walls" : dig != null ? "Opening a gap at foot height"
+        setDebugState(!crowd ? "Healing behind the walls" : roofing ? "Closing the top" : dig ? "Opening a gap at foot height"
                 : "Fighting through the gap");
-        return dig;
+        return null;
     }
 
     /** Whoever wants in and fights with its hands, nearest first. */
@@ -285,8 +290,8 @@ public class CombatShelterTask extends Task {
         return near;
     }
 
-    /** One tick of it. Returns the digging when a gap is still to be made, null otherwise. */
-    private Task fightThroughGap(AltoClef mod, ClientPlayerEntity player, World world, List<LivingEntity> near) {
+    /** One tick of it. True while a gap is still being made. */
+    private boolean fightThroughGap(AltoClef mod, ClientPlayerEntity player, World world, List<LivingEntity> near) {
         sinceGap++;
         if (cutting != null) {
             if (passable(world, cutting)) {
@@ -296,7 +301,8 @@ public class CombatShelterTask extends Task {
                 fightHealth = player.getHealth();
                 cutting = null;
             } else {
-                return new DestroyBlockTask(cutting);
+                cut(mod, player, world, cutting);
+                return true;
             }
         }
         if (!gaps.isEmpty()) {
@@ -306,11 +312,11 @@ public class CombatShelterTask extends Task {
                 gapHurts++;
                 gaps.clear();
                 sinceGap = 0;
-                return null;
+                return false;
             }
             fightHealth = player.getHealth();
         }
-        if (mod.getFoodChain().isTryingToEat() || player.getHealth() < GAP_MIN_HEALTH) return null;
+        if (mod.getFoodChain().isTryingToEat() || player.getHealth() < GAP_MIN_HEALTH) return false;
         fightIdle++;
         if (!gaps.isEmpty()) {
             mod.getInputControls().hold(Input.SNEAK);
@@ -319,12 +325,12 @@ public class CombatShelterTask extends Task {
                 if (aim == null) continue;
                 fightIdle = 0;
                 sinceGap = 0;
-                if (AbstractKillEntityTask.equipWeapon(mod)) return null;
+                if (AbstractKillEntityTask.equipWeapon(mod)) return false;
                 LookHelper.lookAt(mod, aim);
                 if (player.getAttackCooldownProgress(0) >= 1 && mod.getControllerExtras().attackIfTargeted(e)) gapHits++;
-                return null;
+                return false;
             }
-            if (sinceGap < GAP_IDLE_TICKS) return null;
+            if (sinceGap < GAP_IDLE_TICKS) return false;
         }
         // A side with someone behind it, nearest first.
         for (LivingEntity e : near) {
@@ -332,9 +338,73 @@ public class CombatShelterTask extends Task {
             BlockPos cell = feet.offset(side);
             if (gaps.contains(cell) || !cuttable(mod, world, cell)) continue;
             cutting = cell;
-            return new DestroyBlockTask(cell);
+            return true;
         }
-        return null;
+        return false;
+    }
+
+    /**
+     * Take out this one cell and no other. DestroyBlockTask also clears what stands in its line: in
+     * the replay of 2026-12-22 that was the wall cell above, and the wither skeleton behind it had
+     * its arm in the shelter two seconds later.
+     */
+    private static void cut(AltoClef mod, ClientPlayerEntity player, World world, BlockPos cell) {
+        var keys = mod.getInputControls();
+        if (mod.getFoodChain().isTryingToEat()) {
+            keys.release(Input.CLICK_LEFT);
+            return;
+        }
+        var state = world.getBlockState(cell);
+        var tool = StorageHelper.getBestToolSlot(mod, state);
+        if (tool.isPresent()) StorageHelper.equipMiningTool(mod, tool.get(), state);
+        LookHelper.lookAt(mod, Vec3d.ofCenter(cell));
+        if (MinecraftClient.getInstance().crosshairTarget instanceof BlockHitResult hit
+                && hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(cell)) {
+            keys.hold(Input.CLICK_LEFT);
+        } else {
+            keys.release(Input.CLICK_LEFT);
+        }
+    }
+
+    /**
+     * Close the top. The roof cell has nothing beside it that can be seen from inside, so one block
+     * goes on top of a wall first, set from the top of a jump; the roof is then placed against it.
+     * Without it whatever stands a block higher sees and reaches over the walls.
+     */
+    private boolean closeTheTop(AltoClef mod, ClientPlayerEntity player, World world) {
+        BlockPos roof = feet.up(2);
+        if (!passable(world, roof)) return false;
+        if (!world.getBlockState(roof).isReplaceable() || roofTicks > ROOF_TICKS || mod.getFoodChain().isTryingToEat()) return false;
+        roofTicks++;
+        if (BlockPlaceHelper.queued() > 0) return true;
+        if (!BlockPlaceHelper.equipThrowaway(player)) return false;
+        var keys = mod.getInputControls();
+        if (player.isOnGround() && BlockPlaceHelper.canSeePlacementFace(roof)) {
+            keys.release(Input.JUMP);
+            BlockPlaceHelper.beginBatch(List.of(roof), heldBlock(player));
+            return true;
+        }
+        for (Direction side : Direction.Type.HORIZONTAL) {
+            if (!passable(world, roof.offset(side))) return true;   // there is one; wait to land and see it
+        }
+        BlockPos on = null;
+        for (Direction side : Direction.Type.HORIZONTAL) {
+            BlockPos wall = feet.offset(side).up();
+            if (passable(world, wall) || !world.getBlockState(wall.up()).isReplaceable()
+                    || !world.getEntitiesByClass(LivingEntity.class, new Box(wall.up()), e -> e.isAlive()).isEmpty()) continue;
+            on = wall;
+            break;
+        }
+        if (on == null) return false;
+        keys.hold(Input.JUMP);
+        Direction side = Direction.getFacing(on.getX() - feet.getX(), 0, on.getZ() - feet.getZ());
+        LookHelper.lookAt(mod, new Vec3d(on.getX() + 0.5 - side.getOffsetX() * 0.3, on.getY() + 1, on.getZ() + 0.5 - side.getOffsetZ() * 0.3));
+        if (player.getEyePos().y > on.getY() + 1.4
+                && MinecraftClient.getInstance().crosshairTarget instanceof BlockHitResult hit
+                && hit.getBlockPos().equals(on) && hit.getSide() == Direction.UP) {
+            BlockPlaceHelper.tryPlace(hit);
+        }
+        return true;
     }
 
     /** The upper cell must stay a wall, and nothing may run or fall into the gap. */
@@ -482,6 +552,8 @@ public class CombatShelterTask extends Task {
     private static void releaseLegs(AltoClef mod) {
         var keys = mod.getInputControls();
         keys.release(Input.SNEAK);
+        keys.release(Input.JUMP);
+        keys.release(Input.CLICK_LEFT);
         keys.release(Input.MOVE_FORWARD);
         keys.release(Input.MOVE_BACK);
         keys.release(Input.MOVE_LEFT);
