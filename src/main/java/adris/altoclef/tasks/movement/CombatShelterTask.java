@@ -11,8 +11,10 @@ import kaptainwutax.tungsten.path.movements.Input;
 import kaptainwutax.tungsten.task.BlockPathWalker;
 import kaptainwutax.tungsten.task.FastNavigator;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.registry.Registries;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
@@ -52,7 +54,7 @@ public class CombatShelterTask extends Task {
     private BlockPos feet;
     private int buildTicks, holdTicks, noHealTicks;
     private float bestHealth;
-    private boolean everSealed, done;
+    private boolean everSealed, done, mobInTheWay;
 
     /** @param threat where the worst of it comes from; that side is walled first. May be null. */
     public CombatShelterTask(Vec3d threat) {
@@ -72,6 +74,14 @@ public class CombatShelterTask extends Task {
     /** Did the walls ever close? A caller should not start over at once if they did not. */
     public boolean everSealed() {
         return everSealed;
+    }
+
+    /**
+     * Every cell still open has a mob standing in it. No block goes in there, so the caller should
+     * let the sword clear it.
+     */
+    public boolean mobInTheWay() {
+        return mobInTheWay;
     }
 
     @Override
@@ -108,6 +118,10 @@ public class CombatShelterTask extends Task {
 
         List<BlockPos> open = openCells(world);
         sealed = open.isEmpty() && here.equals(feet);
+        List<BlockPos> free = new ArrayList<>(open);
+        free.removeIf(cell -> !world.getEntitiesByClass(LivingEntity.class, new Box(cell),
+                e -> e != player && e.isAlive()).isEmpty());
+        mobInTheWay = !open.isEmpty() && free.isEmpty();
         if (!sealed) {
             if (++buildTicks > BUILD_TIMEOUT_TICKS) {
                 gaveUp++;
@@ -116,13 +130,18 @@ public class CombatShelterTask extends Task {
                 return null;
             }
             centre(mod, player);
-            if (BlockPlaceHelper.queued() == 0 && !open.isEmpty()) {
+            if (mobInTheWay) {
+                BlockPlaceHelper.clearQueue();
+                setDebugState("A mob stands where the wall goes");
+                return null;
+            }
+            if (BlockPlaceHelper.queued() == 0 && !free.isEmpty()) {
                 if (!BlockPlaceHelper.equipThrowaway(player)) {
                     gaveUp++;
                     done = true;
                     return null;
                 }
-                BlockPlaceHelper.beginBatch(open, heldBlock(player));
+                BlockPlaceHelper.beginBatch(free, heldBlock(player));
             }
             setDebugState("Walling in, " + open.size() + " to go");
             return null;

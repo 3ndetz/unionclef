@@ -12,6 +12,7 @@ import adris.altoclef.tasksystem.Task;
 import adris.altoclef.tasks.entity.AbstractKillEntityTask;
 import adris.altoclef.tasks.entity.CombatTask;
 import adris.altoclef.tasks.entity.KillEntitiesTask;
+import adris.altoclef.tasks.entity.TunnelStandTask;
 import adris.altoclef.tasks.movement.CombatShelterTask;
 import adris.altoclef.tasks.movement.CustomBaritoneGoalTask;
 import adris.altoclef.tasks.movement.DodgeProjectilesTask;
@@ -633,6 +634,52 @@ public class MobDefenseChain extends SingleTaskChain {
                 || e.getMainHandStack().getItem() instanceof net.minecraft.item.RangedWeaponItem;
     }
 
+    private TunnelStandTask standTask;
+    private ClientPlayerEntity standPlayer;
+    private long standRetryMs, standSearchMs;
+    private static final long STAND_RETRY_MS = 30_000L, STAND_SEARCH_MS = 500L;
+    /** Blocks a tick a chasing wither skeleton gains on us while we get into place. */
+    private static final double CROWD_PACE = 0.12;
+
+    /**
+     * More than one tall melee mob's worth of trouble is coming and there is a passage two blocks
+     * high to meet it in: go there while it is still on its way ({@link TunnelStandTask}).
+     *
+     * <p>Avoided mobs weigh two, the rest one; armour raises what we take on in the open. Without
+     * anything too tall for the passage it is no better than open ground, and creepers make it worse.
+     */
+    private boolean standInPassage(AltoClef mod) {
+        long now = System.currentTimeMillis();
+        ClientPlayerEntity player = mod.getPlayer();
+        if (standTask != null) {
+            if (player == standPlayer && player.isAlive() && !standTask.isFinished() && !player.isInLava()) return true;
+            if (!standTask.wasUsed()) standRetryMs = now + STAND_RETRY_MS;
+            standTask = null;
+            return false;
+        }
+        if (now < standRetryMs || now - standSearchMs < STAND_SEARCH_MS || !player.isOnGround()
+                || player.isTouchingWater() || player.isInLava()) return false;
+        int weight = 0;
+        double tallest = Double.MAX_VALUE;
+        synchronized (BaritoneHelper.MINECRAFT_LOCK) {
+            for (LivingEntity e : mod.getEntityTracker().getHostiles()) {
+                if (!e.isAlive() || !e.isInRange(player, SHOOTER_RANGE) || e instanceof EndermanEntity
+                        || mod.getBehaviour().shouldExcludeFromForcefield(e)
+                        || !EntityHelper.isAngryAtPlayer(mod, e)) continue;
+                if (e instanceof CreeperEntity) return false;
+                weight += isAvoidedMob(e) && !(e instanceof BlazeEntity) ? 2 : 1;
+                if (e.getHeight() > 2 && !shootsFromAfar(e)) tallest = Math.min(tallest, e.distanceTo(player));
+            }
+        }
+        if (tallest == Double.MAX_VALUE || weight < 4 + player.getArmor() / 5) return false;
+        standSearchMs = now;
+        TunnelStandTask.Site site = TunnelStandTask.find(mod);
+        if (site == null || site.eta() * CROWD_PACE + 2 > tallest) return false;
+        standPlayer = player;
+        standTask = new TunnelStandTask(site);
+        return true;
+    }
+
     /** Ticks a flight from a dangerous mob was declined because it was in contact and nearly beaten. */
     public static volatile int mdFinishContact;
     /** Arm's reach of the tall melee mobs, plus the ground covered while we turn round. */
@@ -935,6 +982,10 @@ public class MobDefenseChain extends SingleTaskChain {
             lockedOnEntity = null;
             needsChangeOnAttack = false;
             doingFunkyStuff = false;
+            if (shelterTask.mobInTheWay()) {
+                kaptainwutax.tungsten.combat.WeaponSelector.equipBestMelee(mod.getPlayer());
+                doForceField(mod);
+            }
             setTask(shelterTask);
             return 70;
         }
@@ -942,7 +993,7 @@ public class MobDefenseChain extends SingleTaskChain {
                 && nearlyBeatenInContact(mod, universallyDangerous.get());
         if (finishContact) mdFinishContact++;
         if (universallyDangerous.isPresent() && mod.getPlayer().getHealth() <= 10
-                && fleeSuppressedTicks == 0 && !finishContact) {
+                && fleeSuppressedTicks == 0 && !finishContact && standTask == null) {
             net.minecraft.util.math.BlockPos here = mod.getPlayer().getBlockPos();
             if (fleeAnchor != null && fleeAnchor.equals(here)) {
                 fleeStuckTicks++;
@@ -1007,6 +1058,11 @@ public class MobDefenseChain extends SingleTaskChain {
                 || !mod.getMLGBucketChain().doneMLG() || mod.getMLGBucketChain().isChorusFruiting()) {
             killAura.stopShielding(mod);
             stopShielding(mod);
+            // A bite between two visitors: standing down would let the user task walk us out.
+            if (standTask != null && TunnelStandTask.holding() && standInPassage(mod)) {
+                setTask(standTask);
+                return 70;
+            }
             return Float.NEGATIVE_INFINITY;
         }
 
@@ -1037,6 +1093,15 @@ public class MobDefenseChain extends SingleTaskChain {
 
         // Force field
         doForceField(mod);
+
+        // Ahead of the arrow dodge and of the fight: both walk the body out of the passage.
+        if (standInPassage(mod)) {
+            runAwayTask = null;
+            lockedOnEntity = null;
+            needsChangeOnAttack = false;
+            setTask(standTask);
+            return 70;
+        }
 
         // Dodge projectiles (ported from autoclef: direct sprint+jump sideways, or baritone in danger zones)
         if (mod.getModSettings().isDodgeProjectiles() && projectileIsClose) {

@@ -223,6 +223,10 @@ public class FoodChain extends SingleTaskChain {
     private boolean areEnemiesNearby(AltoClef mod) {
         // Walled in, a mob against the outside of the wall is as good as absent.
         if (adris.altoclef.tasks.movement.CombatShelterTask.sealed()) return false;
+        // Walls first: the bite and the block want the same hand. An archer 12 blocks off is too far
+        // to forbid a bite, and it shot the body dead with berries in hand and two cells still open
+        // (mob_fortress_crowd, 2026-12-22).
+        if (adris.altoclef.tasks.movement.CombatShelterTask.holding()) return true;
         double dangerRange = isTryingToEat ? EAT_ABORT_RANGE : EAT_START_CLEAR;
         for (LivingEntity hostile : mod.getEntityTracker().getHostiles()) {
             double d = hostile.distanceTo(mod.getPlayer());

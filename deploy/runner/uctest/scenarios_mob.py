@@ -1377,7 +1377,7 @@ class MobCrossfireShelter(MobMelee):
         if _count(ctx, "skeleton") != 2 or _count(ctx, "wither_skeleton") != 1:
             raise RuntimeError("expected two skeletons and one wither skeleton")
         ctx.geo["hp_start"] = ctx.bot.health()
-        if not 8 <= ctx.geo["hp_start"] <= 11:
+        if not 8 <= ctx.geo["hp_start"] <= 12:
             raise RuntimeError(f"expected a hurt player, got {ctx.geo['hp_start']}")
         ctx.geo["hp"] = []
         ctx.bot.cmd("@idle")
@@ -1397,6 +1397,59 @@ class MobCrossfireShelter(MobMelee):
                         f"deaths={ctx.deaths()} hp=[{trace}]")
         yield Criterion("healed under it", bool(hp) and ctx.deaths() == 0 and max(hp) >= 16,
                         f"start={ctx.geo.get('hp_start')} best={max(hp, default=0)}")
+
+
+class MobFortressCrowd(MobCrossfireShelter):
+    """Three wither skeletons and two archers at full health, with a netherrack hill at hand.
+
+    The crowd that killed seven fortress entries in a row on 2026-12-22. Any way of living through
+    it counts; the hill is there because the nether always has one.
+    """
+    id = "mob_fortress_crowd"
+    duration = 150
+    bot_kit = MobCrossfireShelter.bot_kit + ["item replace entity {name} hotbar.1 with stone_pickaxe"]
+    MOBS = (("skeleton", 12.5, 5.5), ("skeleton", 12.5, -5.5), ("wither_skeleton", 11.5, 0.5),
+            ("wither_skeleton", 12.5, 2.5), ("wither_skeleton", 12.5, -2.5))
+
+    def build(self, arena, ctx):
+        super().build(arena, ctx)
+        ctx.rcon.cmd(f"fill -12 {STAND_Y} -4 -4 {STAND_Y + 5} 4 netherrack")
+
+    def _start_prepared_zombie(self, ctx):
+        r, player = ctx.rcon, ctx.bot.name
+        if not str(ctx.bot.py.call("getRunnerStatus")).startswith("active=false"):
+            raise RuntimeError("crowd course requires an inactive runner during setup")
+        for kind in ("skeleton", "wither_skeleton"):
+            r.cmd(f"kill @e[type={kind}]", allow_reject=True)
+        r.cmd("scoreboard objectives remove ucBlocker", allow_reject=True)
+        r.cmd("scoreboard objectives add ucBlocker minecraft.killed:minecraft.wither_skeleton")
+        r.cmd(f"scoreboard players set {player} ucBlocker 0")
+        r.cmd("gamerule natural_health_regeneration true")
+        ctx.geo["entered_mob_fixture"] = True
+        for kind, x, z in self.MOBS:
+            r.cmd(f"execute positioned {x} {STAND_Y} {z} summon {kind} "
+                  "run data merge entity @s {NoAI:1b,PersistenceRequired:1b}")
+        time.sleep(2)
+        if _count(ctx, "skeleton") != 2 or _count(ctx, "wither_skeleton") != 3:
+            raise RuntimeError("expected two skeletons and three wither skeletons")
+        ctx.geo["hp"] = []
+        ctx.bot.cmd("@idle")
+        for kind in ("skeleton", "wither_skeleton"):
+            r.cmd("execute as @e[type=%s] run data merge entity @s {NoAI:0b}" % kind)
+
+    def early_stop(self, ctx):
+        return ctx.deaths() > 0 or _count(ctx, "wither_skeleton") == 0
+
+    def judge(self, ctx):
+        hp = [h for h in ctx.geo.get("hp", []) if h is not None]
+        trace = " ".join(f"{h:.0f}" for h in hp)
+        # The kills are reported, not required: a mob that lost sight of the bot stands about
+        # for good, and an idle bot has no reason to go after it.
+        kills = ctx.rcon.score(ctx.bot.name, "ucBlocker")
+        yield Criterion("survived the crowd", bool(hp) and ctx.deaths() == 0,
+                        f"deaths={ctx.deaths()} killed={kills} of 3 hp=[{trace}]")
+        yield Criterion("fit to go on", bool(hp) and hp[-1] >= 14,
+                        f"last hp={hp[-1] if hp else None}")
 
 
 class MobWeaponFromPack(MobMelee):
@@ -2733,7 +2786,7 @@ class ArrowDodgeLedge(ArrowDodge):
         yield from super().judge(ctx)
 
 
-SCENARIOS = [MobMelee, MobMeleeLip, MobMeleeRelease, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobLastTool, MobWitherInterception, MobWitherContact, MobCrossfireShelter, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
+SCENARIOS = [MobMelee, MobMeleeLip, MobMeleeRelease, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobLastTool, MobWitherInterception, MobWitherContact, MobCrossfireShelter, MobFortressCrowd, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
              MobEndermenShelter, MobEndermenPillar, MobEndermenPacked, MobEndermenNeighbour, MobEndermenCanopy, MobEndermenAwning, MobEndermenPost, MobEndermenPostEdge, MobEndermenLowRoof,
              MobEndermenReturn, MobEndermenAlcove, MobEndermenSideView, MobEndermenSeparateFloor, MobEndermenDistantWall,
              MobEndermenForestShelf,
