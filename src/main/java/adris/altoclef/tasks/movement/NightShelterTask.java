@@ -64,6 +64,22 @@ public class NightShelterTask extends Task {
         return holding;
     }
 
+    private BlockPos searchFrom;
+    private long searchSinceTick;
+    private static volatile long givenUpNight = -1;
+    private static final int SEARCH_TICKS = 60 * 20;
+
+    /**
+     * True for the rest of a night in which no site could be reached.
+     *
+     * <p>⛔ On its own bridge 40 blocks over a lake the bot asked for a route to dry land for ten
+     * minutes, no route each time (iron5, 2026-12-22). Going on with the work moves the body, and
+     * the search for a site is only worth repeating from somewhere else.
+     */
+    public static boolean givenUpTonight(World world) {
+        return world.getTimeOfDay() / 24000L == givenUpNight;
+    }
+
     /** Can this inventory cap a shelter? */
     public static boolean hasBlock(AltoClef mod) {
         return mod.getItemStorage().hasItem(mod.getThrowawayItems().toArray(new Item[0]));
@@ -76,6 +92,7 @@ public class NightShelterTask extends Task {
         holding = false;
         approach = null;
         nextSiteScanTick = 0;
+        searchFrom = null;
     }
 
     @Override
@@ -84,6 +101,15 @@ public class NightShelterTask extends Task {
         World world = mod.getWorld();
         holding = false;
         BlockPos feet = mod.getPlayer().getBlockPos();
+        if (top == null && !committed) {
+            if (searchFrom == null || !searchFrom.isWithinDistance(feet, 4)) {
+                searchFrom = feet.toImmutable();
+                searchSinceTick = world.getTime();
+            } else if (world.getTime() - searchSinceTick > SEARCH_TICKS) {
+                Debug.logMessage("No way to a shelter site from " + feet.toShortString() + ": going on without one tonight");
+                givenUpNight = world.getTimeOfDay() / 24000L;
+            }
+        }
 
         if (committed && top != null && floods(world, top)) {
             committed = false;   // water or lava reached the shaft: pick somewhere else
@@ -267,6 +293,8 @@ public class NightShelterTask extends Task {
         // there and burn only once the sun is up. Measured on the rung-bucket replay: a shelter
         // left at dawn met them at once, 20 -> 10 health chasing a zombie. Stay until time 1000.
         int t = WorldHelper.getTimeOfDay();
+        World world = AltoClef.getInstance().getWorld();
+        if (world != null && givenUpTonight(world)) return true;
         return !WorldHelper.isShelterNight() && t >= 1000;
     }
 

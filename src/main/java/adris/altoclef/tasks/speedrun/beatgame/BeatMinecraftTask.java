@@ -2054,6 +2054,7 @@ public class BeatMinecraftTask extends Task {
                     // whether that alone is a shelter night is TungstenConfig.nightShelterInStorm.
                     if (kaptainwutax.tungsten.TungstenConfig.get().nightShelterOnSurface
                             && WorldHelper.isShelterNight()
+                            && !adris.altoclef.tasks.movement.NightShelterTask.givenUpTonight(mod.getWorld())
                             && mod.getWorld().isSkyVisible(head)) {
                         // No block needed up front: the two cells it digs drop the cap (full50 spent
                         // its first night on the surface for want of one, with 25 items in the pack).
