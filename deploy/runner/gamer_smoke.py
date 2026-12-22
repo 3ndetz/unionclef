@@ -1353,6 +1353,7 @@ def _run():
             return False
 
     _lava_last = [None]
+    _dumped = [0.0]
     _lava_died = [False]
     # THE SERVER COUNTS DEATHS; THE CLIENT ONLY SOMETIMES DOES (2026-09-28). WorldSurvivalChain
     # counts a death on a tick that sees health 0, and the chains do not tick on the death screen:
@@ -1615,6 +1616,15 @@ def _run():
         except Exception as e:
             positions.observe(0, None, None)
             print(f"  poll error (client may be busy): {str(e)[:80]}")
+            # A frozen client leaves no crash report: on 2026-12-22 the render thread went silent for
+            # 50 s and the process ended with status 0. SIGQUIT makes the JVM print every thread's
+            # stack to its log and go on running.
+            if time.time() - _dumped[0] > 300:
+                _dumped[0] = time.time()
+                sh(["docker", "exec", CLIENT, "sh", "-c",
+                    "for c in /proc/[0-9]*/comm; do [ \"$(cat $c 2>/dev/null)\" = java ] && "
+                    "kill -QUIT $(echo $c | cut -d/ -f3); done; true"], 20)
+                print(f"  thread dump requested: docker logs --since 1m {CLIENT}")
         # Finish this poll, including the death evidence and save pins.
         # The normal logout, end snapshot and failed verdict still run.
         if STOP_ON_DEATH and _lava_died[0]:

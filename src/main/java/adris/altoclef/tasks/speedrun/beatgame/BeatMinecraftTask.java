@@ -2072,7 +2072,7 @@ public class BeatMinecraftTask extends Task {
                     return sleepThroughNightTask;
                 }
             }
-            if (!itemStorage.hasItem(ItemHelper.BED) && (mod.getBlockScanner().anyFound(blockPos -> WorldHelper.canBreak(blockPos), ItemHelper.itemsToBlocks(ItemHelper.BED)) || isTaskRunning(mod, getOneBedTask))) {
+            if (!itemStorage.hasItem(ItemHelper.BED) && bedToTakeAlong(mod)) {
                 setDebugState("Getting one bed to sleep in at night.");
                 return getOneBedTask;
             }
@@ -2454,6 +2454,32 @@ public class BeatMinecraftTask extends Task {
     }
 
     private static final int BED_NEAR_RADIUS = 8;
+
+    /**
+     * Is there a bed to pick up, and has today's time for it not run out?
+     *
+     * <p>⛔ This held on for as long as its own task ran, found bed or not. In both replays of
+     * 2026-12-22 from the lava lake, iron armour on and the portal half cast, the collector had
+     * given the bed up and wandered "for Infinity blocks": 23 minutes in one spot, then 19 minutes
+     * round the caves. A bed is a convenience; a minute a day is what it is worth.
+     */
+    private boolean bedToTakeAlong(AltoClef mod) {
+        long day = mod.getWorld().getTimeOfDay() / 24000L;
+        if (day != bedTakeDay) {
+            bedTakeDay = day;
+            bedTakeSpentMs = 0;
+        }
+        if (bedTakeSpentMs > BED_TAKE_BUDGET_MS) return false;
+        if (!mod.getEntityTracker().itemDropped(ItemHelper.BED)
+                && !mod.getBlockScanner().anyFound(WorldHelper::canBreak, ItemHelper.itemsToBlocks(ItemHelper.BED))) return false;
+        long now = System.currentTimeMillis();
+        if (bedTakeLastMs > 0) bedTakeSpentMs += Math.min(1000, now - bedTakeLastMs);
+        bedTakeLastMs = now;
+        return true;
+    }
+
+    private long bedTakeDay = -1, bedTakeSpentMs, bedTakeLastMs;
+    private static final long BED_TAKE_BUDGET_MS = 60_000;
 
     /**
      * Checks if any beds are found in the game.
