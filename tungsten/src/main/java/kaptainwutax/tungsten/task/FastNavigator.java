@@ -656,7 +656,28 @@ public final class FastNavigator {
         pendingGiveUp = true;
     }
 
+    /** An exact goal reached on a ladder, held by sneaking until the body leaves it or a new route
+     *  or stopPathing starts. Null when nothing is held. Read-only for callers. */
+    public static volatile BlockPos ladderHoldCell = null;
+
+    /** While idle: keep holding a ladder cell reached as an exact goal, else let go once. */
+    private static void tickLadderHold(ClientPlayerEntity player) {
+        BlockPos cell = ladderHoldCell;
+        if (cell == null || player == null) return;
+        if (player.isClimbing() && !player.isOnGround()
+                && kaptainwutax.tungsten.path.movements.RotationHelper.playerFeet(player).equals(cell)) {
+            TungstenMod.mc.options.sneakKey.setPressed(true);
+        } else {
+            ladderHoldCell = null;
+            TungstenMod.mc.options.sneakKey.setPressed(false);
+        }
+    }
+
     public static void stop() {
+        if (ladderHoldCell != null) {          // a new route, stopPathing or arrival: let go of the ladder
+            ladderHoldCell = null;
+            if (TungstenMod.mc != null && TungstenMod.mc.options != null) TungstenMod.mc.options.sneakKey.setPressed(false);
+        }
         if (active && lastOutcome == null) lastOutcome = "stopped";
         planGeneration.incrementAndGet();
         planning = false;
@@ -706,7 +727,10 @@ public final class FastNavigator {
 
     /** Ticked from the client mixin alongside the other tungsten tasks. */
     public static void tick(ClientPlayerEntity player) {
-        if (!active || player == null || goal == null) return;
+        if (!active || player == null || goal == null) {
+            tickLadderHold(player);
+            return;
+        }
         if (pendingGiveUp) {
             pendingGiveUp = false;
             navStallGaveUp++;
@@ -754,6 +778,13 @@ public final class FastNavigator {
         boolean settledBody = !TungstenConfig.get().arrivalNeedsSettledBody
                 || ((player.isOnGround() || (player.isTouchingWater() && goalWet) || player.isClimbing())
                     && player.getVelocity().horizontalLengthSquared() < 0.05
+                    // ON A LADDER, ALSO NOT SLIDING (2026-12-22). A climbing body counted as settled at
+                    // any vertical speed, so an exact goal in the middle of a ladder "arrived" while the
+                    // body slid through it and ended two cells lower (bench deck_to_ladder_mid). Sliding
+                    // is clamped at -0.15 a tick and reads about -0.22 after gravity; a body held by
+                    // sneaking reads about -0.08 (gravity alone).
+                    && (!player.isClimbing() || player.isOnGround() || !TungstenConfig.get().ladderArrivalNeedsHold
+                        || player.getVelocity().y > -0.12)
                     && kaptainwutax.tungsten.path.movements.MovementQueue.safeToCancel());
         // G55: the feet cell with baritone's +0.1251 -- on a chest or a slab the naive block
         // position reads the cell BELOW the one the body stands in, and an exact arrival on the
@@ -777,6 +808,7 @@ public final class FastNavigator {
         if (arrived) {
             Debug.logMessage("FastNavigator: arrived (" + String.format("%.1f", dist) + ")");
             lastOutcome = "arrived";
+            final BlockPos arrivedExactCell = exactCell;   // stop() below clears exactCell
             BlockPathWalker.stop();
             if (TungstenConfig.get().arrivalNeedsSettledBody) {
                 var exA = kaptainwutax.tungsten.TungstenModDataContainer.EXECUTOR;
@@ -799,6 +831,15 @@ public final class FastNavigator {
             // did not cover this one.
             TungstenMod.clearGotoTarget();
             stop();
+            // An exact goal on a ladder is a place to STAY: released, the body slides down the column.
+            // Keep sneaking there (baritone holds a ladder the same way, MovementPillar.java:282-286)
+            // until the body leaves the cell or the next route / stopPathing starts (stop() clears it).
+            if (TungstenConfig.get().exactArrivalHoldsLadder && arrivedExactCell != null
+                    && player.isClimbing() && !player.isOnGround()
+                    && kaptainwutax.tungsten.path.movements.RotationHelper.playerFeet(player).equals(arrivedExactCell)) {
+                ladderHoldCell = arrivedExactCell;
+                TungstenMod.mc.options.sneakKey.setPressed(true);
+            }
             return;
         }
 

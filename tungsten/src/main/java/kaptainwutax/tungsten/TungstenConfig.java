@@ -5136,6 +5136,15 @@ public class TungstenConfig {
      *  passes the coast check, the old rule. */
     public boolean arrivalCoastCountsClimbing = true;
 
+    /** An exact arrival on a ladder (climbing, off the ground) also needs the body held, not sliding
+     *  (vertical speed above -0.12; a slide reads about -0.22). False = any vertical speed, the old rule. */
+    public boolean ladderArrivalNeedsHold = true;
+
+    /** After an exact arrival on a ladder, keep sneaking there (the vanilla ladder hold, as baritone
+     *  MovementPillar.java:282-286) until the body leaves the cell or a new route / stopPathing starts.
+     *  The walker also sneaks once centred in the goal cell on a ladder. False = let go, the old rule. */
+    public boolean exactArrivalHoldsLadder = true;
+
     /** BlockPathWalker does not hop on the level within 2.5 blocks of a route's last waypoint (a
      *  step up still jumps), so the body can settle in an exact 1x1 goal instead of hopping over
      *  it. False = hop whenever facing and the landing is safe, the old rule. */

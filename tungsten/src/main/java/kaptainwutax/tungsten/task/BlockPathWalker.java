@@ -796,8 +796,15 @@ public class BlockPathWalker {
                 && (overHazard(player) || kaptainwutax.tungsten.path.RouteHazards.segmentLethal(
                         player.getEntityWorld(), playerPos, Vec3d.ofBottomCenter(path.get(waypointIdx + 1))));
         boolean landingAtRisk = holdLanding(player, wp, dist);
+        // The last waypoint on a ladder is done only once the body is HELD there (sneaking, not
+        // sliding: vertical speed above -0.12); finishing it while sliding stopped the walker and its
+        // sneak with it, and the body slid out of the goal cell (bench deck_to_ladder_mid).
+        boolean ladderGoalNotHeld = onLadderNow && waypointIdx == path.size() - 1
+                && TungstenConfig.get().exactArrivalHoldsLadder && !player.isOnGround()
+                && player.getVelocity().y <= -0.12;
         if (!returningToSupport && !landingAtRisk && !holdCorner && dist < 1.5 && (!onLadderNow || Math.abs(playerPos.y - wpPos.y) < 0.4)
-                && !fallingToward && !standingAbove && !ascentNotReached && !finalStandNotReached) {
+                && !fallingToward && !standingAbove && !ascentNotReached && !finalStandNotReached
+                && !ladderGoalNotHeld) {
             waypointIdx++;
             if (waypointIdx >= path.size()) {
                 stop();
@@ -855,12 +862,19 @@ public class BlockPathWalker {
                         WindMouseRotation.INSTANCE.setTargetFast((float) DirectionHelper.calcYawFromVec3d(
                                 playerPos, new Vec3d(wp.getX() + 0.5, playerPos.y, wp.getZ() + 0.5)), 0);
                     }
+                    // IN THE GOAL CELL ON A LADDER, HOLD ON (2026-12-22). Letting go slides the body on
+                    // down the column; the bench deck_to_ladder_mid goal ended two cells lower. Vanilla
+                    // holds a climbing body while sneaking; baritone holds a ladder that way
+                    // (MovementPillar.java:282-286). Only for the route's last waypoint, the cell the
+                    // body is in: on the way down it still lets go and slides.
+                    boolean holdHere = wp.equals(cell) && waypointIdx == path.size() - 1
+                            && kaptainwutax.tungsten.TungstenConfig.get().exactArrivalHoldsLadder;
                     lmc.options.forwardKey.setPressed(!centred);
                     lmc.options.sprintKey.setPressed(false);
                     lmc.options.backKey.setPressed(false);
                     lmc.options.leftKey.setPressed(false);
                     lmc.options.rightKey.setPressed(false);
-                    lmc.options.sneakKey.setPressed(false);
+                    lmc.options.sneakKey.setPressed(holdHere);
                     lmc.options.jumpKey.setPressed(false);
                     return;
                 }
