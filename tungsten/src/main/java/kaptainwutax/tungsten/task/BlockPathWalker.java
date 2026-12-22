@@ -870,7 +870,12 @@ public class BlockPathWalker {
                     // holds a climbing body while sneaking; baritone holds a ladder that way
                     // (MovementPillar.java:282-286). Only for the route's last waypoint, the cell the
                     // body is in: on the way down it still lets go and slides.
-                    boolean holdHere = wp.equals(cell) && waypointIdx == path.size() - 1
+                    // The FEET cell, as the navigator and pathStatus count it (floor(y + 0.1251), baritone
+                    // playerFeet) -- not `cell` (getBlockPos, floor(y)): between y -57.125 and -57.0 the
+                    // two disagree, and the hold engaged one cell above the goal and parked the body
+                    // there until the navigator gave up (bench mid probe, 2 runs of 6).
+                    boolean holdHere = wp.equals(kaptainwutax.tungsten.path.movements.RotationHelper.playerFeet(player))
+                            && waypointIdx == path.size() - 1
                             && FastNavigator.isActive() && wp.equals(FastNavigator.lastPlanGoal)
                             && kaptainwutax.tungsten.TungstenConfig.get().exactArrivalHoldsLadder;
                     lmc.options.forwardKey.setPressed(!centred);
