@@ -67,12 +67,35 @@ public final class WeaponSelector {
      */
     public static boolean hasBetterThanHeld(ClientPlayerEntity player) {
         if (player == null) return false;
-        double held = meleeScore(player.getInventory().getStack(
-                player.getInventory().getSelectedSlot()));
+        boolean noSweep = sweepWouldAnger(player);
+        double held = score(player.getInventory().getStack(
+                player.getInventory().getSelectedSlot()), noSweep);
         for (int slot = 0; slot < 9; slot++) {
-            if (meleeScore(player.getInventory().getStack(slot)) > held) return true;
+            if (score(player.getInventory().getStack(slot), noSweep) > held) return true;
         }
         return false;
+    }
+
+    /**
+     * Would a sword's sweep reach a zombified piglin that is still calm?
+     *
+     * <p>Vanilla sweeps on any full-charge sword hit from the ground without a sprint, enchanted or
+     * not, and touches everything beside the target within three blocks of the player
+     * (PlayerEntity.attack). One piglin touched brings the whole pack. Fortress replays of
+     * 2026-12-22: swings at a wither skeleton, then a ring of angry piglins, then death; baritone's
+     * Avoidance.java:77 likewise tells calm ones from attackers. An axe does not sweep.
+     */
+    public static boolean sweepWouldAnger(ClientPlayerEntity player) {
+        return !player.getEntityWorld().getEntitiesByClass(
+                net.minecraft.entity.mob.ZombifiedPiglinEntity.class,
+                player.getBoundingBox().expand(4.0),
+                z -> z.isAlive() && !z.isAttacking()).isEmpty();
+    }
+
+    /** A sword that must not sweep is still better than a fist, and worse than any axe. */
+    private static double score(ItemStack stack, boolean noSweep) {
+        double s = meleeScore(stack);
+        return noSweep && s > 0 && stack.isIn(net.minecraft.registry.tag.ItemTags.SWORDS) ? 1.0 : s;
     }
 
     /** Melee value of each weapon (vanilla attack damage, ties broken by speed). */
@@ -305,15 +328,16 @@ public final class WeaponSelector {
 
         int bestSlot = -1;
         double bestScore = 0;
+        boolean noSweep = sweepWouldAnger(player);
         for (int slot = 0; slot < 9; slot++) {
-            double score = meleeScore(player.getInventory().getStack(slot));
+            double score = score(player.getInventory().getStack(slot), noSweep);
             if (score > bestScore) { bestScore = score; bestSlot = slot; }
         }
         if (bestSlot < 0) return false;                       // nothing to switch to
 
         int selected = player.getInventory().getSelectedSlot();
         if (selected == bestSlot) return false;
-        if (meleeScore(player.getInventory().getStack(selected)) >= bestScore) return false;
+        if (score(player.getInventory().getStack(selected), noSweep) >= bestScore) return false;
 
         player.getInventory().setSelectedSlot(bestSlot);
         syncSlot(player, bestSlot);

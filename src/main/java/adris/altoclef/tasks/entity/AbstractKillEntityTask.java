@@ -195,6 +195,10 @@ public abstract class AbstractKillEntityTask extends AbstractDoToEntityTask {
      * prefers a sword to an axe the way the numbers do, not by naming the type.
      */
     public static Item bestWeapon(AltoClef mod) {
+        if (kaptainwutax.tungsten.combat.WeaponSelector.sweepWouldAnger(mod.getPlayer())) {
+            Item noSweep = highestDps(mod, false);
+            if (noSweep instanceof AxeItem) return noSweep;
+        }
         return highestDps(mod, true);
     }
 

@@ -1344,6 +1344,39 @@ class MobWitherContact(MobWitherInterception):
                         f"wither_skeleton={blocker} deaths={ctx.deaths()} damage_taken={damage} tenths of HP")
 
 
+class MobPiglinBystanders(MobWitherContact):
+    """A wither skeleton at arm's length with calm zombified piglins around it.
+
+    Fortress replays of 2026-12-22: the sword's sweep touched a calm one, the pack turned on the bot
+    and killed it. The piglins are paused, so whatever health they lose is ours.
+    """
+    id = "mob_piglin_bystanders"
+    duration = 40
+    bot_kit = MobWitherContact.bot_kit + ["item replace entity {name} hotbar.1 with stone_axe"]
+    PIGLINS = ((2.5, 1.7), (2.5, -0.7), (4.3, 1.5))
+
+    def _start_prepared_zombie(self, ctx):
+        r = ctx.rcon
+        r.cmd("kill @e[type=zombified_piglin]", allow_reject=True)
+        for x, z in self.PIGLINS:
+            r.cmd(f"execute positioned {x} {STAND_Y} {z} summon zombified_piglin "
+                  "run data merge entity @s {NoAI:1b,PersistenceRequired:1b}")
+        super()._start_prepared_zombie(ctx)
+
+    def judge(self, ctx):
+        r = ctx.rcon
+        r.cmd("scoreboard objectives add ucCalm dummy", allow_reject=True)
+        r.cmd("execute as @e[type=zombified_piglin] store result score @s ucCalm run data get entity @s Health 10")
+        r.cmd("execute store result score untouched ucCalm if entity @e[type=zombified_piglin,scores={ucCalm=200..}]")
+        untouched = r.score("untouched", "ucCalm")
+        blocker = r.score(ctx.bot.name, "ucBlocker")
+        r.cmd("kill @e[type=zombified_piglin]", allow_reject=True)
+        yield Criterion("killed the mob in contact", blocker == 1 and ctx.deaths() == 0,
+                        f"wither_skeleton={blocker} deaths={ctx.deaths()}")
+        yield Criterion("bystanders untouched", untouched == len(self.PIGLINS),
+                        f"untouched={untouched} of {len(self.PIGLINS)}")
+
+
 class MobCrossfireShelter(MobMelee):
     """Hurt, bowmen on two sides and a wither skeleton coming: does the bot live and heal?
 
@@ -2786,7 +2819,7 @@ class ArrowDodgeLedge(ArrowDodge):
         yield from super().judge(ctx)
 
 
-SCENARIOS = [MobMelee, MobMeleeLip, MobMeleeRelease, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobLastTool, MobWitherInterception, MobWitherContact, MobCrossfireShelter, MobFortressCrowd, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
+SCENARIOS = [MobMelee, MobMeleeLip, MobMeleeRelease, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobLastTool, MobWitherInterception, MobWitherContact, MobPiglinBystanders, MobCrossfireShelter, MobFortressCrowd, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
              MobEndermenShelter, MobEndermenPillar, MobEndermenPacked, MobEndermenNeighbour, MobEndermenCanopy, MobEndermenAwning, MobEndermenPost, MobEndermenPostEdge, MobEndermenLowRoof,
              MobEndermenReturn, MobEndermenAlcove, MobEndermenSideView, MobEndermenSeparateFloor, MobEndermenDistantWall,
              MobEndermenForestShelf,

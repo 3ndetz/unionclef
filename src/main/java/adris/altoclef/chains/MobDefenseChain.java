@@ -578,6 +578,14 @@ public class MobDefenseChain extends SingleTaskChain {
             shelterTask = null;
             return false;
         }
+        // Walls the user task put up are taken over: this chain would otherwise walk out of them to
+        // fight, and nobody would fight from inside.
+        CombatShelterTask standing = CombatShelterTask.current();
+        if (standing != null && CombatShelterTask.sealed() && !standing.isFinished()) {
+            shelterPlayer = player;
+            shelterTask = standing;
+            return true;
+        }
         // Burning is no reason to stay out: there is no water to run to in the nether, and the fire
         // that was on us goes out behind a wall as fast as in front of it (2026-12-22, third replay).
         float health = healthAfterAilments(player);
