@@ -191,6 +191,7 @@ public class UnstuckChain extends SingleTaskChain {
         // accumulating the window. Water recovery reads the same history.
         if (adris.altoclef.tasks.entity.EndermanShelterTask.holding()
                 || adris.altoclef.tasks.entity.EndermanShelterTask.watchingGround()
+                || adris.altoclef.tasks.movement.CombatShelterTask.holding()
                 || adris.altoclef.tasks.movement.NightShelterTask.holding()) {
             movementSamples = 0;
             return;

@@ -1244,6 +1244,7 @@ class MobWitherInterception(MobMelee):
         for key, stat in (("ucBlocker", "killed:minecraft.wither_skeleton"),
                           ("ucPursued", "killed:minecraft.zombie"),
                           ("ucHit", "custom:minecraft.damage_taken")):
+            r.cmd(f"scoreboard objectives remove {key}", allow_reject=True)
             r.cmd(f"scoreboard objectives add {key} minecraft.{stat}", allow_reject=True)
             r.cmd(f"scoreboard players set {player} {key} 0")
         ctx.geo["entered_mob_fixture"] = True
@@ -1285,6 +1286,117 @@ class MobWitherInterception(MobMelee):
                         f"wither_skeleton={blocker} zombie={pursued}")
         yield Criterion("no hit during the interception", damage == 0 and ctx.deaths() == 0,
                         f"damage_taken={damage} tenths of HP")
+
+
+class MobWitherContact(MobWitherInterception):
+    """A wither skeleton at arm's length and an ordinary skeleton across the field.
+
+    Fortress death of 2026-12-22: defence walked 13 blocks to the ordinary skeleton with a wither
+    skeleton hitting its back, because the latter was no target above 10 HP. The far one is a
+    paused decoy, so every point of damage here comes from the mob in contact.
+    """
+    id = "mob_wither_contact"
+    duration = 40
+    bot_kit = ["item replace entity {name} weapon.mainhand with stone_sword",
+               "item replace entity {name} weapon.offhand with shield",
+               "item replace entity {name} armor.head with golden_helmet"]
+
+    def _start_prepared_zombie(self, ctx):
+        r, player = ctx.rcon, ctx.bot.name
+        if not str(ctx.bot.py.call("getRunnerStatus")).startswith("active=false"):
+            raise RuntimeError("contact course requires an inactive runner during setup")
+        for kind in ("skeleton", "wither_skeleton"):
+            r.cmd(f"kill @e[type={kind}]", allow_reject=True)
+        for key, stat in (("ucBlocker", "killed:minecraft.wither_skeleton"),
+                          ("ucPursued", "killed:minecraft.skeleton"),
+                          ("ucHit", "custom:minecraft.damage_taken")):
+            # The interception course uses the same names with other statistics.
+            r.cmd(f"scoreboard objectives remove {key}", allow_reject=True)
+            r.cmd(f"scoreboard objectives add {key} minecraft.{stat}")
+            r.cmd(f"scoreboard players set {player} {key} 0")
+        ctx.geo["entered_mob_fixture"] = True
+        for kind, x in (("skeleton", -12.5), ("wither_skeleton", 3.5)):
+            r.cmd(f"execute positioned {x} {STAND_Y} 0.5 summon {kind} "
+                  "run data merge entity @s {NoAI:1b,PersistenceRequired:1b}")
+        time.sleep(2)
+        for kind in ("skeleton", "wither_skeleton"):
+            if _count(ctx, kind) != 1 or r.entity_float(f"@e[type={kind},limit=1]", "NoAI") != 1:
+                raise RuntimeError(f"expected a single paused {kind}")
+        if ctx.bot.health() != 20:
+            raise RuntimeError("damaged during setup")
+        reply = r.cmd("data merge entity @e[type=wither_skeleton,limit=1] {NoAI:0b}")
+        if "Modified entity data" not in reply:
+            raise RuntimeError(f"could not activate the wither skeleton: {reply}")
+        ctx.bot.cmd("@idle")
+        ctx.geo["active"] = False
+
+    def drive_tick(self, ctx, t):
+        super().drive_tick(ctx, t)
+        ctx.geo["done"] = ctx.rcon.score(ctx.bot.name, "ucBlocker") == 1
+
+    def judge(self, ctx):
+        blocker = ctx.rcon.score(ctx.bot.name, "ucBlocker")
+        damage = ctx.rcon.score(ctx.bot.name, "ucHit")
+        first = ctx.geo.get("first")
+        yield Criterion("defence active", bool(ctx.geo.get("active")))
+        yield Criterion("killed the mob in contact first", first == (1, 0), f"first={first}")
+        yield Criterion("survived the contact", blocker == 1 and ctx.deaths() == 0,
+                        f"wither_skeleton={blocker} deaths={ctx.deaths()} damage_taken={damage} tenths of HP")
+
+
+class MobCrossfireShelter(MobMelee):
+    """Hurt, bowmen on two sides and a wither skeleton coming: does the bot live and heal?
+
+    Both fortress deaths of 2026-12-22 ended here: under 10 health, a flight that arrows and a
+    wither skeleton kept up with, and a pack full of netherrack and berries.
+    """
+    id = "mob_crossfire_shelter"
+    duration = 120
+    bot_kit = ["item replace entity {name} weapon.mainhand with stone_sword",
+               "item replace entity {name} weapon.offhand with shield",
+               "item replace entity {name} hotbar.3 with netherrack 64",
+               "item replace entity {name} hotbar.4 with sweet_berries 23"]
+    MOBS = (("skeleton", -9.5, 0.5), ("skeleton", 9.5, 3.5), ("wither_skeleton", 8.5, -4.5))
+
+    def _start_prepared_zombie(self, ctx):
+        r, player = ctx.rcon, ctx.bot.name
+        if not str(ctx.bot.py.call("getRunnerStatus")).startswith("active=false"):
+            raise RuntimeError("crossfire course requires an inactive runner during setup")
+        for kind in ("skeleton", "wither_skeleton"):
+            r.cmd(f"kill @e[type={kind}]", allow_reject=True)
+        ctx.geo["entered_mob_fixture"] = True
+        for kind, x, z in self.MOBS:
+            r.cmd(f"execute positioned {x} {STAND_Y} {z} summon {kind} "
+                  "run data merge entity @s {NoAI:1b,PersistenceRequired:1b}")
+        # The arena switches this off for the fights that count damage; healing is the subject here.
+        r.cmd("gamerule natural_health_regeneration true")
+        time.sleep(2)
+        # Last, so that regeneration does not undo it while the tracker warms up.
+        r.cmd(f"damage {player} 11 minecraft:generic")
+        time.sleep(0.5)
+        if _count(ctx, "skeleton") != 2 or _count(ctx, "wither_skeleton") != 1:
+            raise RuntimeError("expected two skeletons and one wither skeleton")
+        ctx.geo["hp_start"] = ctx.bot.health()
+        if not 8 <= ctx.geo["hp_start"] <= 11:
+            raise RuntimeError(f"expected a hurt player, got {ctx.geo['hp_start']}")
+        ctx.geo["hp"] = []
+        ctx.bot.cmd("@idle")
+        for kind in ("skeleton", "wither_skeleton"):
+            r.cmd("execute as @e[type=%s] run data merge entity @s {NoAI:0b}" % kind)
+
+    def drive_tick(self, ctx, t):
+        ctx.geo["hp"].append(ctx.bot.health())
+
+    def early_stop(self, ctx):
+        return ctx.deaths() > 0 or (ctx.geo["hp"] and (ctx.geo["hp"][-1] or 0) >= 18)
+
+    def judge(self, ctx):
+        hp = [h for h in ctx.geo.get("hp", []) if h is not None]
+        trace = " ".join(f"{h:.0f}" for h in hp)
+        yield Criterion("survived the crossfire", bool(hp) and ctx.deaths() == 0,
+                        f"deaths={ctx.deaths()} hp=[{trace}]")
+        yield Criterion("healed under it", bool(hp) and ctx.deaths() == 0 and max(hp) >= 16,
+                        f"start={ctx.geo.get('hp_start')} best={max(hp, default=0)}")
 
 
 class MobWeaponFromPack(MobMelee):
@@ -2621,7 +2733,7 @@ class ArrowDodgeLedge(ArrowDodge):
         yield from super().judge(ctx)
 
 
-SCENARIOS = [MobMelee, MobMeleeLip, MobMeleeRelease, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobLastTool, MobWitherInterception, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
+SCENARIOS = [MobMelee, MobMeleeLip, MobMeleeRelease, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobLastTool, MobWitherInterception, MobWitherContact, MobCrossfireShelter, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
              MobEndermenShelter, MobEndermenPillar, MobEndermenPacked, MobEndermenNeighbour, MobEndermenCanopy, MobEndermenAwning, MobEndermenPost, MobEndermenPostEdge, MobEndermenLowRoof,
              MobEndermenReturn, MobEndermenAlcove, MobEndermenSideView, MobEndermenSeparateFloor, MobEndermenDistantWall,
              MobEndermenForestShelf,

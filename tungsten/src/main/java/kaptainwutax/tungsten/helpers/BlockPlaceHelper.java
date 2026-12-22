@@ -275,6 +275,12 @@ public final class BlockPlaceHelper {
 
     public static boolean walkToBuild() { return walkToBuild; }
 
+    private static volatile boolean fastAim;
+
+    /** Turn to the next face at the walker's pace instead of the builder's: for walls put up under
+     *  fire. Whoever switches it on switches it off. */
+    public static void setFastAim(boolean on) { fastAim = on; }
+
     /**
      * One placement's worth of work per tick, at most.
      *
@@ -462,7 +468,7 @@ public final class BlockPlaceHelper {
                 // walk here, then aim.
                 stopWalking();
                 kaptainwutax.tungsten.util.WindMouseRotation.INSTANCE
-                        .setTarget(place.getYaw(), place.getPitch());
+                        .setTarget(place.getYaw(), place.getPitch(), fastAim);
                 BlockHitResult hit = RealPlacement.readyToPlace(mc, target);
                 // "A face exists" is NOT progress, and counting it as progress disabled the very
                 // escape hatch below: an aim that never converges kept resetting idleTicks, so the

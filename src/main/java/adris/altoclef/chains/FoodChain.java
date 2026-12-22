@@ -221,6 +221,8 @@ public class FoodChain extends SingleTaskChain {
      * list is walked now: getHostiles() for mobs, getTrackedEntities for players.
      */
     private boolean areEnemiesNearby(AltoClef mod) {
+        // Walled in, a mob against the outside of the wall is as good as absent.
+        if (adris.altoclef.tasks.movement.CombatShelterTask.sealed()) return false;
         double dangerRange = isTryingToEat ? EAT_ABORT_RANGE : EAT_START_CLEAR;
         for (LivingEntity hostile : mod.getEntityTracker().getHostiles()) {
             double d = hostile.distanceTo(mod.getPlayer());

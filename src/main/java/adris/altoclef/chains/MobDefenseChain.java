@@ -12,6 +12,7 @@ import adris.altoclef.tasksystem.Task;
 import adris.altoclef.tasks.entity.AbstractKillEntityTask;
 import adris.altoclef.tasks.entity.CombatTask;
 import adris.altoclef.tasks.entity.KillEntitiesTask;
+import adris.altoclef.tasks.movement.CombatShelterTask;
 import adris.altoclef.tasks.movement.CustomBaritoneGoalTask;
 import adris.altoclef.tasks.movement.DodgeProjectilesTask;
 import adris.altoclef.tasks.movement.IdleTask;
@@ -345,6 +346,16 @@ public class MobDefenseChain extends SingleTaskChain {
     private static final List<Class<? extends Entity>> ignoredMobs = List.of(Entities.WARDEN, WitherEntity.class, BlazeEntity.class,
             WitherSkeletonEntity.class, HoglinEntity.class, ZoglinEntity.class, PiglinBruteEntity.class, VindicatorEntity.class, MagmaCubeEntity.class);
 
+    /** Inside this one of {@link #ignoredMobs} is already fighting us: its arm plus one stride. */
+    private static final double AVOIDED_CONTACT_RANGE = 5;
+
+    private static boolean isAvoidedMob(Entity entity) {
+        for (Class<? extends Entity> ignored : ignoredMobs) {
+            if (ignored.isInstance(entity)) return true;
+        }
+        return false;
+    }
+
     private static boolean shielding = false;
     private final DragonBreathTracker dragonBreathTracker = new DragonBreathTracker();
     private final KillAura killAura = new KillAura();
@@ -410,6 +421,7 @@ public class MobDefenseChain extends SingleTaskChain {
 
     /** The range at which the annoying-hostile branch takes this mob on (see it for the values). */
     private static double annoyingRangeOf(AltoClef mod, Entity e) {
+        if (isAvoidedMob(e)) return AVOIDED_CONTACT_RANGE;
         boolean ranged = e instanceof SkeletonEntity || e instanceof WitchEntity || e instanceof PillagerEntity
                 || e instanceof PiglinEntity || e instanceof StrayEntity || e instanceof CaveSpiderEntity;
         if (!ranged) return 10;
@@ -539,6 +551,121 @@ public class MobDefenseChain extends SingleTaskChain {
         return !threats.isEmpty() && canDealWithScore(mod) >= getDangerousnessScore(threats);
     }
 
+    private CombatShelterTask shelterTask;
+    private ClientPlayerEntity shelterPlayer;
+    private long shelterRetryMs, fleeFailedMs;
+    private static final long SHELTER_RETRY_MS = 10_000L, FLEE_FAILED_MEMORY_MS = 5_000L;
+    private static final double SHOOTER_RANGE = 16;
+    /** Below the health the shelter lets go at, or coming out would mean going straight back in. */
+    private static final float SHELTER_HEALTH_CAP = 14;
+
+    /**
+     * Hurt, and running will not end it: wall ourselves in and heal ({@link CombatShelterTask}).
+     *
+     * <p>Running does not end it when something that shoots has us in view -- an arrow outruns a
+     * sprint -- or when a flight was just given up as going nowhere. One melee mob in the open is
+     * neither, and is still run from or fought as before.
+     */
+    private boolean takeCover(AltoClef mod) {
+        long now = System.currentTimeMillis();
+        ClientPlayerEntity player = mod.getPlayer();
+        if (shelterTask != null) {
+            // A respawn makes a new player: walls begun by the dead one are not its business.
+            if (player == shelterPlayer && !shelterTask.isFinished() && player.isAlive()
+                    && !player.isInLava()) return true;
+            if (!shelterTask.everSealed()) shelterRetryMs = now + SHELTER_RETRY_MS;
+            shelterTask = null;
+            return false;
+        }
+        // Burning is no reason to stay out: there is no water to run to in the nether, and the fire
+        // that was on us goes out behind a wall as fast as in front of it (2026-12-22, third replay).
+        float health = healthAfterAilments(player);
+        if (health > SHELTER_HEALTH_CAP || now < shelterRetryMs || !player.isOnGround()
+                || player.isTouchingWater() || player.isInLava()) return false;
+        if (kaptainwutax.tungsten.helpers.BlockPlaceHelper.scaffoldCount(player) < CombatShelterTask.BLOCKS_NEEDED) return false;
+        LivingEntity nearest = null, shooter = null;
+        int threats = 0;
+        synchronized (BaritoneHelper.MINECRAFT_LOCK) {
+            for (LivingEntity e : mod.getEntityTracker().getHostiles()) {
+                if (!e.isAlive() || !e.isInRange(player, SHOOTER_RANGE)
+                        || mod.getBehaviour().shouldExcludeFromForcefield(e)
+                        || !EntityHelper.isAngryAtPlayer(mod, e)) continue;
+                // Its blast takes the walls with it, and us inside them.
+                if (e instanceof CreeperEntity) return false;
+                threats++;
+                double d = e.squaredDistanceTo(player);
+                if (nearest == null || d < nearest.squaredDistanceTo(player)) nearest = e;
+                if (shootsFromAfar(e) && (shooter == null || d < shooter.squaredDistanceTo(player))) shooter = e;
+            }
+        }
+        if (nearest == null) return false;
+        // The fight branch weighs weapon and armour against the crowd and never asks how much health
+        // is left to spend on it: at 11 health it took on two archers and a wither skeleton, and lost
+        // within four seconds (mob_crossfire_shelter). One attacker 10, two 12, more 14.
+        if (health > Math.min(SHELTER_HEALTH_CAP, 8 + 2 * threats)) return false;
+        if (nearlyBeatenInContact(mod, nearest)) return false;
+        if (shooter == null && now - fleeFailedMs > FLEE_FAILED_MEMORY_MS) return false;
+        shelterPlayer = player;
+        shelterTask = new CombatShelterTask((shooter == null ? nearest : shooter).getPos());
+        return true;
+    }
+
+    /**
+     * Health left once what is already on the body has run its course. A wither skeleton's hit takes
+     * 8 and the ten seconds of wither it leaves another 5: at 12 health the fight is already at 7.
+     */
+    private static float healthAfterAilments(ClientPlayerEntity player) {
+        float owed = 0;
+        var wither = player.getStatusEffect(StatusEffects.WITHER);
+        if (wither != null && !wither.isInfinite()) {
+            owed += wither.getDuration() / (float) Math.max(1, 40 >> wither.getAmplifier());
+        }
+        // The client is told that it burns, not for how long; an arrow's fire is five seconds.
+        if (player.isOnFire() && !player.hasStatusEffect(StatusEffects.FIRE_RESISTANCE)) owed += 4;
+        return player.getHealth() - owed;
+    }
+
+    /** A wither skeleton is a RangedAttackMob by class and swings a sword: ask the hand as well. */
+    private static boolean shootsFromAfar(LivingEntity e) {
+        if (e instanceof BlazeEntity) return true;
+        if (!(e instanceof net.minecraft.entity.ai.RangedAttackMob)) return false;
+        return !(e instanceof AbstractSkeletonEntity)
+                || e.getMainHandStack().getItem() instanceof net.minecraft.item.RangedWeaponItem;
+    }
+
+    /** Ticks a flight from a dangerous mob was declined because it was in contact and nearly beaten. */
+    public static volatile int mdFinishContact;
+    /** Arm's reach of the tall melee mobs, plus the ground covered while we turn round. */
+    private static final double FINISH_CONTACT_RANGE = 3.5;
+    private static final int FINISH_CONTACT_SWINGS = 5;
+
+    /**
+     * This one mob stands at arm's length, no other arm reaches us, and a few swings finish it.
+     *
+     * <p>Archers further off do not change the answer: they shoot a back as well as a face, and a
+     * wall cannot be put into the cell this mob stands in.
+     *
+     * <p>One wither skeleton hit is 8 health and the wither that follows takes the rest of the way
+     * under 10, so "run at low health" turned every such fight into a walk with our back to the
+     * sword: in the fortress (2026-12-22) that was 4 s of being hit and then death. Leaving contact
+     * costs at least the hits that finishing costs. A brute or a hoglin at full health is far more
+     * than a few swings, so the flight from those stays.
+     */
+    private boolean nearlyBeatenInContact(AltoClef mod, Entity threat) {
+        if (!(threat instanceof LivingEntity mob) || !mob.isAlive()) return false;
+        if (!mob.isInRange(mod.getPlayer(), FINISH_CONTACT_RANGE)) return false;
+        Item sword = getBestSword(mod);
+        if (sword == null || mob.getHealth() > (meleeDamageOf(sword) + 1) * FINISH_CONTACT_SWINGS) return false;
+        synchronized (BaritoneHelper.MINECRAFT_LOCK) {
+            for (LivingEntity e : mod.getEntityTracker().getHostiles()) {
+                if (e != mob && e.isAlive() && !shootsFromAfar(e)
+                        && e.isInRange(mod.getPlayer(), AVOIDED_CONTACT_RANGE)
+                        && EntityHelper.isAngryAtPlayer(mod, e)) return false;
+            }
+        }
+        return true;
+    }
+
     private static int getDangerousnessScore(List<LivingEntity> toDealWithList) {
         int numberOfProblematicEntities = toDealWithList.size();
         for (LivingEntity toDealWith : toDealWithList) {
@@ -550,6 +677,11 @@ public class MobDefenseChain extends SingleTaskChain {
             ) {
                 // Drowned with tridents are also REALLY dangerous, maybe we should increase this??
                 numberOfProblematicEntities += 5;
+            } else if (isAvoidedMob(toDealWith)) {
+                // Contact alone makes these candidates, so their size has to count: one more per
+                // zombie's worth of health past the first. Wither skeleton 1, vindicator and hoglin
+                // 2, piglin brute 3, warden 25.
+                numberOfProblematicEntities += Math.max(0, (int) Math.ceil(toDealWith.getMaxHealth() / 20.0) - 1);
             }
         }
         return numberOfProblematicEntities;
@@ -794,8 +926,23 @@ public class MobDefenseChain extends SingleTaskChain {
             fleeSuppressedTicks--;
         }
         Optional<Entity> universallyDangerous = getUniversallyDangerousMob(mod);
+        // Before the eating check below: a bite makes this chain stand down, and the user task it
+        // would hand the body to starts by digging through the wall.
+        if (takeCover(mod)) {
+            killAura.stopShielding(mod);
+            stopShielding(mod);
+            runAwayTask = null;
+            lockedOnEntity = null;
+            needsChangeOnAttack = false;
+            doingFunkyStuff = false;
+            setTask(shelterTask);
+            return 70;
+        }
+        boolean finishContact = universallyDangerous.isPresent()
+                && nearlyBeatenInContact(mod, universallyDangerous.get());
+        if (finishContact) mdFinishContact++;
         if (universallyDangerous.isPresent() && mod.getPlayer().getHealth() <= 10
-                && fleeSuppressedTicks == 0) {
+                && fleeSuppressedTicks == 0 && !finishContact) {
             net.minecraft.util.math.BlockPos here = mod.getPlayer().getBlockPos();
             if (fleeAnchor != null && fleeAnchor.equals(here)) {
                 fleeStuckTicks++;
@@ -806,6 +953,7 @@ public class MobDefenseChain extends SingleTaskChain {
             // Three seconds of "fleeing" without leaving the block is not flight.
             if (fleeStuckTicks > 60) {
                 mdFleeStuck++;
+                fleeFailedMs = System.currentTimeMillis();
                 fleeStuckTicks = 0;
                 fleeAnchor = null;
                 fleeSuppressedTicks = 100;
@@ -971,7 +1119,7 @@ public class MobDefenseChain extends SingleTaskChain {
         }
         // Dodge all mobs cause we boutta die son
         if (isInDanger(mod) && !escapeDragonBreath(mod) && !mod.getFoodChain().isShouldStop()
-                && !dangerIsBeatable(mod)) {
+                && !dangerIsBeatable(mod) && !finishContact) {
             if (targetEntity == null || WorldHelper.isSurroundedByHostiles()) {
                 // ⛔ YOU CANNOT OUTRUN AN ARROW, AND THIS BRANCH HAS BEEN TRYING TO.
                 //
@@ -1011,6 +1159,7 @@ public class MobDefenseChain extends SingleTaskChain {
                 if (fleeSuppressedTicks == 0 && lastDamageMs - fleeSinceMs > FLEE_CONTACT_MS
                         && getBestSword(mod) != null) {
                     mdFleeStuck++;
+                    fleeFailedMs = System.currentTimeMillis();
                     fleeSuppressedTicks = 100;
                     runAwayTask = null;
                 }
@@ -1128,17 +1277,16 @@ public class MobDefenseChain extends SingleTaskChain {
                         // Skip entities with combat immunity (5 reposition cycles, no damage → 5 min ignore)
                         if (AbstractKillEntityTask.hasImmunity(hostile)) continue;
 
-                        boolean isIgnored = false;
-                        for (Class<? extends Entity> ignored : ignoredMobs) {
-                            if (ignored.isInstance(hostile)) {
-                                isIgnored = true;
-                                break;
-                            }
-                        }
-
                         // do not go and "attack" these mobs, just hit them if on low HP, or they are close
-                        if (isIgnored) {
-                            if (mod.getPlayer().getHealth() <= 10) {
+                        // ⛔ THE SECOND HALF OF THAT SENTENCE WAS NEVER WRITTEN (2026-12-22). In the
+                        // fortress a wither skeleton stood at arm's length and was no candidate at all
+                        // above 10 health, so the chain took on an ordinary skeleton 13 blocks away and
+                        // walked to it with the wither skeleton hitting its back: 20 -> 0 in 6 s, a
+                        // sword in hand. A mob already in contact is not one we would be going to.
+                        if (isAvoidedMob(hostile)) {
+                            if (mod.getPlayer().getHealth() <= 10
+                                    || (hostile.isInRange(mod.getPlayer(), AVOIDED_CONTACT_RANGE)
+                                        && EntityHelper.isAngryAtPlayer(mod, hostile))) {
                                 toDealWithList.add(hostile);
                             }
                         } else {
