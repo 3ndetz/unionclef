@@ -1,6 +1,7 @@
 package adris.altoclef.tasks.entity;
 
 import adris.altoclef.AltoClef;
+import adris.altoclef.tasksystem.Task;
 import net.minecraft.entity.Entity;
 
 import java.util.Optional;
@@ -23,7 +24,25 @@ public class KillEntityTask extends AbstractKillEntityTask {
 
     @Override
     protected Optional<Entity> getEntityTarget(AltoClef mod) {
-        return Optional.of(target);
+        return Optional.ofNullable(target);
+    }
+
+    @Override
+    public boolean isFinished() {
+        // Baritone FollowProcess.java:69-79 drops dead and untracked
+        // targets. Check the actual instance too, since an id can be
+        // reused. In sillLip both single-target commands kept steering
+        // toward the dead zombie until the bench stopped the task.
+        var world = AltoClef.getInstance().getWorld();
+        return target == null || !target.isAlive() || world == null
+                || world.getEntityById(target.getId()) != target;
+    }
+
+    @Override
+    protected Task onTick() {
+        // A nested task can receive another tick before its parent
+        // chooses a replacement. Do not start a search for a corpse.
+        return isFinished() ? null : super.onTick();
     }
 
     @Override
@@ -37,6 +56,6 @@ public class KillEntityTask extends AbstractKillEntityTask {
 
     @Override
     protected String toDebugString() {
-        return "Killing " + target.getType().getTranslationKey();
+        return target == null ? "No target" : "Killing " + target.getType().getTranslationKey();
     }
 }

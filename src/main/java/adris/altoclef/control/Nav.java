@@ -406,6 +406,11 @@ public final class Nav {
      * wanted when they asked.
      */
     public static boolean isSafeToCancel() {
+        // PathingBehavior.java:119,153,315 uses the movement's own veto.
+        // On mine_bridge_log the miner took over at X=3.192, onGround=true
+        // but with no floor at X=3 yet. A ground check alone loses the bridge.
+        if (!kaptainwutax.tungsten.path.movements.MovementQueue.safeToCancel()) return false;
+
         boolean tungstenDriving = adris.altoclef.util.helpers.TungstenHelper.isActive()
                 || kaptainwutax.tungsten.path.movements.MovementQueue.isRunning()
                 || kaptainwutax.tungsten.task.BlockPathWalker.isRunning();

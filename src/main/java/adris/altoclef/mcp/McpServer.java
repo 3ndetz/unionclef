@@ -480,6 +480,15 @@ public class McpServer {
                 + "(walk | step_up | drop | blocked) and up (open | blocked), enclosed = no way out without "
                 + "breaking or building. Tells 'boxed in' from 'no route'.",
                 schema(), a -> api.getOriginStatus());
+        tool("getEntitiesInfo",
+                "List loaded non-player entities nearest first, including numeric ids as strings, positions, "
+                + "types and distances. A limit of zero returns all. Use the id while the entity is loaded.",
+                schema("limit:int"), a -> api.getEntitiesInfo(argInt(a, "limit")));
+        tool("followEntity",
+                "Follow a loaded non-player entity by id from getEntitiesInfo. Stops when it unloads. "
+                + "Use a radius in blocks, or zero for two blocks. Returns ok or a reason. Poll followStatus.",
+                schema("id:int", "radius:number"),
+                a -> api.followEntity(argInt(a, "id"), a.has("radius") ? a.get("radius").getAsDouble() : 0));
         tool("followPlayer",
                 "Follow a player by name (movement only, never attacks) with the engine built for moving "
                 + "targets, the same as the in-game @follow: re-aims at the player's live position, holds "
@@ -496,7 +505,7 @@ public class McpServer {
                 + "acting and a settled position after, without reading getGameState.",
                 schema(), a -> api.getSelfPose());
         tool("followStatus",
-                "The follow engine: active, target, radius, seen (player loaded), distance (-1 unseen).",
+                "Read active, target, radius, seen, distance (-1 unseen) and the id for direct entity tracking.",
                 schema(), a -> api.followStatus());
         tool("followStop", "Stop following.", schema(), a -> api.followStop());
         tool("getLastPlan",

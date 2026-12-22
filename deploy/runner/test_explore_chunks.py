@@ -1,10 +1,10 @@
 """An exploration pass needs a real route and a measured displacement."""
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from uctest.arena import STAND_Y
-from uctest.scenarios_nav import NavExploreBend, NavExploreChunks, NavLavaLip, NavLavaRejoin
+from uctest.scenarios_nav import NavBridgeGoal, NavExploreBend, NavExploreChunks, NavLavaLip, NavLavaRejoin
 
 
 START = (0.5, STAND_Y, 0.5)
@@ -24,6 +24,33 @@ class ExplorationTests(unittest.TestCase):
             if course.early_stop(ctx):
                 break
         return all(c.ok for c in course.judge(ctx))
+
+    def test_last_bridge_cell_needs_support_release_and_a_committed_traverse(self):
+        c = NavBridgeGoal()
+        g = dict(ready=True, entries0=1, entries1=1, floor=True)
+        ctx = SimpleNamespace(geo=g, deaths=lambda: 0)
+        base = dict(event="end-client-tick", pos=[16.2, c.y, 0.5], seq=21, ground=True,
+                    hp=20, lava=False, queue=False, navigator=False, keys=".......")
+        edge = dict(base, queue=True, queueSafeToCancel=False, navigator=True,
+                    navigatorGoal=f"(16.5, {float(c.y)}, 0.5)",
+                    queueMovement="MovementTraverse", queueTo=f"16, {c.y}, 0", keys="......C")
+        with patch("uctest.movement_trace.drain", return_value=[edge] + [base] * 19):
+            c.observe(ctx)
+        self.assertFalse(c.early_stop(ctx))
+        with patch("uctest.movement_trace.drain", return_value=[base]):
+            c.observe(ctx)
+        self.assertTrue(c.early_stop(ctx))
+        self.assertTrue(all(k.ok for k in c.judge(ctx)))
+        g["foreign"] = (78, "(32.5, 65.0, 0.5)")
+        self.assertFalse(all(k.ok for k in c.judge(ctx)))
+        g.pop("foreign")
+        for key in ("floor", "rest", "ready", "entries0", "entries1", "committed", "seen_goal"):
+            old = g.pop(key)
+            self.assertFalse(all(k.ok for k in c.judge(ctx)))
+            g[key] = old
+        with patch("uctest.movement_trace.drain", return_value=[dict(base, lava=True)]):
+            c.observe(ctx)
+        self.assertFalse(all(k.ok for k in c.judge(ctx)))
 
     def test_radius_requires_progress_in_the_arena(self):
         self.assertFalse(self.passes([GOAL], departure=(1, STAND_Y, 0.5)))

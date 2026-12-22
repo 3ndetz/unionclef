@@ -398,6 +398,65 @@ class CraftPackPicks(CraftLeaveTable):
                         f"picks={actual.get('minecraft:stone_pickaxe')} items={actual}")
 
 
+class CraftFortressTools(CraftLeaveTable):
+    """The brickB recipes, with just enough room for both picks and the sword."""
+    id = "craft_fortress_tools"
+    duration = 75
+    # 28 stacks of netherrack, one each of the five other ingredients.
+    stock = {"warped_stem": 1, "warped_planks": 1, "ender_pearl": 14,
+             "cobblestone": 64, "stone_axe": 1, "netherrack": 28 * 64}
+
+    def build(self, arena, ctx):
+        super().build(arena, ctx)
+        ctx.rcon.cmd(f"setblock 0 {STAND_Y} 2 crafting_table")
+
+    def drive_start(self, ctx):
+        r, name = ctx.rcon, ctx.bot.name
+        r.cmd(f"clear {name}", allow_reject=True)
+        for item, amount in self.stock.items():
+            r.cmd(f"give {name} {item} {amount}")
+        time.sleep(1)
+        inv = ctx.bot.py.call("getInventoryFull")
+        if (inventory_counts(inv) != self.starting_items() or
+                sum(s["empty"] for s in inv["slots"][:36]) != 3):
+            raise RuntimeError("expected three empty spaces and one stem")
+        movement_trace.start(ctx, "fortress-tools")
+        ctx.bot.cmd("@get [stone_pickaxe 2, stone_sword]")
+
+    def drive_tick(self, ctx, elapsed):
+        g = ctx.geo
+        for row in movement_trace.drain(ctx):
+            if row["event"] != "end-client-tick":
+                continue
+            if row.get("personalGrid"):
+                g.setdefault("grid", row["seq"])
+            if row.get("tableOpen"):
+                g.setdefault("table", row["seq"])
+            elif "table" in g and row.get("personalGrid") == 0 and row["cursorEmpty"] and not row["tasks"]:
+                g["closed"] = row["seq"]
+        g["items"] = inventory_counts(ctx.bot.py.call("getInventoryFull"))
+
+    def expected(self):
+        items = self.starting_items()
+        del items["minecraft:warped_stem"]
+        items["minecraft:cobblestone"] -= 8
+        items.update({"minecraft:stone_pickaxe": 2, "minecraft:stone_sword": 1,
+                      "minecraft:stick": 3})
+        return items
+
+    def early_stop(self, ctx):
+        return ("closed" in ctx.geo and ctx.geo.get("items") == self.expected()) or ctx.deaths() > 0
+
+    def judge(self, ctx):
+        g = ctx.geo
+        seq = [g.get(k) for k in ("grid", "table", "closed")]
+        yield Criterion("made the handles before using the table and released both grids",
+                        all(x is not None for x in seq) and seq[0] < seq[1] < seq[2] and not ctx.deaths(),
+                        f"grid, table, released={seq}")
+        yield Criterion("two picks, one sword, three spare sticks, one plank and no loss",
+                        g.get("items") == self.expected(), f"items={g.get('items')}")
+
+
 class CraftBirchGrid(CraftTable):
     """Make a table and sticks from two birch logs using only the personal grid."""
 
@@ -3168,7 +3227,7 @@ class LavaBoxedSource(LavaFarLake):
 
 SCENARIOS = [CraftTable, CraftWoodPickaxe, CraftPickaxeMixedWood, CraftFullInventory, CraftStonePickaxe, CraftLeaveTable, CraftKeepSticks, CraftOverheadTable, MineStone, SmeltIron, CookProtectedSmoker,
              GamerMineChamber, GamerMineWorn, GamerMineIron, MineBridgeLog,
-             CraftBirchGrid, GamerBirchStart, GamerBedNight, GamerManualCraft, GamerWindowCraft, CraftSplitSticks, CraftTightSticks, CraftRefill, CraftPackPicks,
+             CraftBirchGrid, GamerBirchStart, GamerBedNight, GamerManualCraft, GamerWindowCraft, CraftSplitSticks, CraftTightSticks, CraftRefill, CraftPackPicks, CraftFortressTools,
              CraftIronPickaxe, WanderRecovery, CraftAtDistantTable, CraftSpareTable,
              ChopTree, ChopCanopy, MineDiamond, MineCoal, GotoThenMine, EscapeLava, EscapeLavaPool, EscapeLavaStep, EscapeLavaDeep, EscapeLavaDeepKit, EscapeLavaDeepFed,
              PickupDrop, PickupDropSide, PickupDropLedge, PickupDropPit,

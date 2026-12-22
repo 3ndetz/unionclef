@@ -45,6 +45,19 @@ public abstract class AbstractKillEntityTask extends AbstractDoToEntityTask {
     /** Tungsten's duelling engine -- aim, spacing, strafe, crit timing, disengage. One per task. */
     private final kaptainwutax.tungsten.combat.CombatController _combat =
             new kaptainwutax.tungsten.combat.CombatController();
+    private boolean controllerDrove;
+
+    @Override
+    protected void onStop(Task interruptTask) {
+        // KillAuraHelper releases only its own approach. A close-range
+        // handoff must also retire the controller's strafe, jump and aim.
+        if (controllerDrove) {
+            _combat.releaseKeys();
+            controllerDrove = false;
+        }
+        super.onStop(interruptTask);
+    }
+
     /** When we entered striking range with the target's health unchanged; 0 = not in reach. */
     private long _inReachSinceMs = 0L;
     /** How long in reach without the target losing health before we blame the angle. Set to match
@@ -564,7 +577,7 @@ public abstract class AbstractKillEntityTask extends AbstractDoToEntityTask {
                         && KillAuraHelper.isCombatMovementActive() && dist <= BAND_CLOSE_UNTIL) {
                     KillAuraHelper.stopCombatMovement(mod);   // the controller owns the keys from here
                 }
-                _combat.tick(mod.getPlayer(), player, mod.getWorld());
+                controllerDrove |= _combat.tick(mod.getPlayer(), player, mod.getWorld());
                 kaTungstenTicks++;
 
                 // NO-DAMAGE DETECTION HAS TO CHANGE ITS YARDSTICK.

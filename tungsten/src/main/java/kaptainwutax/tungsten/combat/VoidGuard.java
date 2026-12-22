@@ -105,6 +105,19 @@ public final class VoidGuard {
         return System.currentTimeMillis() - meleeAtMs < MELEE_GUARD_MS;
     }
 
+    /**
+     * Baritone MovementTraverse.java:303-308,330-331 keeps sneak while the
+     * player's feet cell is over air but the back edge still has support.
+     * The same geometry occurs after knockback. In sillA the centre landed
+     * 0.115 blocks beyond the bank with 0.194 blocks/tick still to travel.
+     * edgeAhead deliberately ignores a fall already in progress. Here the
+     * player is grounded, so vanilla can still clip the outward component.
+     * Leave inward input available to get back on the bank.
+     */
+    private static boolean overhanging(ClientPlayerEntity player, Vec3d pos, WorldView world) {
+        return player.isOnGround() && VoidDetector.fallHeight(pos, world) > 3;
+    }
+
     public static void protect(ClientPlayerEntity player, Vec3d pos, Vec3d vel, WorldView world) {
         // IS THE GUARD EVEN ON DUTY? Two thirds of the bot's real deaths are "fell from a high
         // place" -- six of nine in every run of a clean sweep. Either this never runs, or it runs
@@ -172,10 +185,12 @@ public final class VoidGuard {
         wasAirborneOverVoid = airborneOverVoid;
         sawEdgeLastTick = edgeByKey || edgeByVel;
 
-        if (edgeByKey || edgeByVel) {
+        boolean lip = overhanging(player, pos, world);
+        if (edgeByKey || edgeByVel || lip) {
             vgEdgeSeen++;
             mc.options.jumpKey.setPressed(false);
             mc.options.sneakKey.setPressed(true);
+            if (lip) mc.options.sprintKey.setPressed(false);
             if (edgeByKey) {
                 mc.options.forwardKey.setPressed(false);
                 mc.options.backKey.setPressed(false);
@@ -209,7 +224,9 @@ public final class VoidGuard {
      */
     public static void apply(CombatMoveIntent intent, ClientPlayerEntity player,
                              Vec3d pos, Vec3d vel, WorldView world) {
-        if (intent == null || !intent.active) return;
+        if (intent == null) return;
+        boolean lip = overhanging(player, pos, world);
+        if (!intent.active && !lip) return;
         double horizSpeed = Math.sqrt(vel.x * vel.x + vel.z * vel.z);
         boolean nearVoid = VoidDetector.voidWithin(pos, world, 3, 3);
         double look = Math.max(1.4, horizSpeed * 10.0);
@@ -232,7 +249,9 @@ public final class VoidGuard {
         if (jumpTowardEdge) {
             intent.jump = false;
         }
-        if (edgeByKey || edgeByVel) {
+        if (edgeByKey || edgeByVel || lip) {
+            intent.active = true;
+            if (lip) intent.sprint = false;
             intent.jump = false;
             intent.sneak = true;
             if (edgeByKey) {

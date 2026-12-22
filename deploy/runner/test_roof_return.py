@@ -36,6 +36,19 @@ class RoofReturnTests(unittest.TestCase):
         self.assertEqual([r[0] for r in first], [41, 41, 42])
         self.assertEqual(self.ctx.geo["returned"][0], 43)
 
+    def test_settling_uses_age_and_needs_twenty_unbroken_ticks(self):
+        def row(age, **extra):
+            return dict(dict(self.hold, keys=".......", seq=age*3, age=age), **extra)
+        self.feed(dict(self.edge, age=100, keys="......."), row(101, keys="F...S.."))
+        self.feed(*(row(age) for age in range(102, 110)))
+        self.feed(row(110, pos=(1.006, STAND_Y, 0.5)))
+        self.feed(*(row(age) for age in range(111, 130)))
+        self.feed(*(row(age) for age in range(131, 150)))
+        self.assertNotIn("settled_ticks", self.ctx.geo)
+        self.feed(row(150))
+        self.assertEqual(self.ctx.geo["first_key_ticks"], 1)
+        self.assertEqual(self.ctx.geo["settled_ticks"], 31)
+
     def test_building_and_approaching_do_not_count_as_holding(self):
         self.feed(self.edge, dict(self.hold, tasks=self.edge["tasks"]),
                   dict(self.hold, seq=44, tasks=self.hold["tasks"] + ["PlaceBlockTask"]))

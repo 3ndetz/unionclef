@@ -57,6 +57,8 @@ public class BlockPathWalker {
     // moves — so a stall is detected by the BOT's own displacement instead (pressed
     // against a wall / not physically advancing).
     private static boolean liveMode = false;
+    private static boolean liveBypass;
+    private static BlockPos liveFloor;
     /** The caller asked to keep this walk even while the executor runs — see startBFS(path, true). */
     private static boolean owningMovement = false;
     /** Route provenance survives the navigator ending, until this walker is stopped/replaced. */
@@ -167,6 +169,10 @@ public class BlockPathWalker {
      * falls back to BFS + physics A*. Call every tick with the live target.
      */
     public static void steerLive(Vec3d target) {
+        steerLive(target, false);
+    }
+
+    static void steerLive(Vec3d target, boolean bypass) {
         if (target == null) return;
         if (!active || mode != Mode.DIRECT) {
             start(target, null);   // (re)start a DIRECT sprint (resets liveMode=false)
@@ -174,6 +180,7 @@ public class BlockPathWalker {
             directTarget = target; // keep progress/mode, just re-aim
         }
         liveMode = true;
+        liveBypass = bypass;
     }
 
     /** Start BFS-only (no direct sprint). */
@@ -235,6 +242,8 @@ public class BlockPathWalker {
         returningToSupport = false;
         path = null;
         directTarget = null;
+        liveBypass = false;
+        liveFloor = null;
         waypointIdx = 0;
         noProgressTicks = 0;
         lastDistToTarget = Double.MAX_VALUE;
@@ -511,13 +520,37 @@ public class BlockPathWalker {
                         directTarget.y,
                         playerPos.z + toZ / horiz * aheadDist));
         boolean landingSafe = SafetySystem.isJumpLandingSafe(playerPos, player.getVelocity(), world);
-        boolean pathSafe = !SafetySystem.hasHolesOnPath(playerPos, aheadCheck, world);
+        // Baritone MovementDescend.java:110-133 tests one lower landing from
+        // the departure floor. A sprint jump can put the feet one cell above
+        // it. In batchNear the last hop on each ridge counted that extra
+        // cell as part of the drop and aborted a clear one-block descent.
+        // Confirm the surface under this body before using it as a reference.
+        BlockPos feet = player.getBlockPos();
+        boolean oneBelow = liveMode && world.getBlockState(feet.down()).isAir()
+                && CombatPathfinder.isWalkable(feet.down(), world)
+                && CombatPathfinder.canPassThrough(feet.up(), world)
+                && !CombatPathfinder.isHazardOrSlow(feet.up(), world);
+        if (liveMode && player.isOnGround() && CombatPathfinder.isWalkable(feet, world)) liveFloor = feet;
+        // stowTerrain at the far lip: the runner is still at the apex,
+        // now over the lower floor. Count the jump once, never subtract
+        // the descent too. A missing take-off or deeper drop stays unsafe.
+        boolean overDescent = liveMode && liveFloor != null && !player.isOnGround()
+                && feet.getY() == liveFloor.getY() + 1
+                && feet.getSquaredDistance(liveFloor) <= 37
+                && world.getBlockState(feet.down()).isAir()
+                && world.getBlockState(feet).isAir()
+                && CombatPathfinder.isWalkable(feet.down(2), world);
+        Vec3d departure = (oneBelow || overDescent) && !player.isOnGround()
+                ? playerPos.add(0, -1, 0) : playerPos;
+        boolean pathSafe = !SafetySystem.hasHolesOnPath(departure, aheadCheck, world);
         // isWalkable needs a SOLID block under the feet — always false mid-air. Evaluating
         // it while airborne false-bailed the live chase at every bunny-hop apex ("danger ->
         // BFS") and armed the 2s steer cooldown, so the drift-prone physics executor did the
         // moving and never closed on a runner (RW-9). Only a danger when actually grounded.
-        boolean groundSafe = !player.isOnGround()
-                || CombatPathfinder.isWalkable(player.getBlockPos(), world);
+        // While crossing the lip the body can still overlap the last
+        // upper block after its centre has entered the lower column.
+        boolean groundSafe = !player.isOnGround() || oneBelow
+                || CombatPathfinder.isWalkable(feet, world);
 
         // ⛔ A HOLE IS NOT THE ONLY THING ON A STRAIGHT LINE THAT KILLS (G108 nether, 2026-09-21).
         // DIRECT is the mode this walker STARTS in -- "direct-sprint toward target, BFS path is
@@ -561,7 +594,7 @@ public class BlockPathWalker {
         }
 
         // close enough — done (success, not a bail)
-        if (dist < 1.5) {
+        if (dist < (liveBypass ? 0.40 : 1.5)) {
             stoppedByBail = false;
             stop();
             return;
@@ -597,7 +630,19 @@ public class BlockPathWalker {
         mc.options.sneakKey.setPressed(false);
 
         boolean canJump = (yawErr < 45.0) && TungstenConfig.get().followJumpingEnabled
-                && onGround && landingSafe;
+                && onGround && !oneBelow && !liveBypass && landingSafe;
+        if (canJump && liveMode && horiz > 1.0e-6) {
+            BlockPos stride = BlockPos.ofFloored(playerPos.x + toX / horiz * 1.25, playerPos.y,
+                    playerPos.z + toZ / horiz * 1.25);
+            // MovementDescend.java:255-265 walks the lip into a one-block
+            // descent. reserveTerrain took a third sprint jump just as
+            // the floor dropped, losing steering for the entire descent.
+            boolean stepDown = world.getBlockState(stride.down()).isAir()
+                    && CombatPathfinder.isWalkable(stride.down(), world);
+            // Within one sprint jump of the runner, stay grounded unless
+            // the next stride actually requires an ascent.
+            canJump = !stepDown && (horiz >= 3.5 || CombatPathfinder.isWalkable(stride.up(), world));
+        }
         mc.options.jumpKey.setPressed(canJump);
 
         if (DEBUG && (dbgN++ % 2 == 0)) {
@@ -1129,6 +1174,18 @@ public class BlockPathWalker {
         // off the top of a step and 20 blocks down into lava. Tungsten's executor also drifts where
         // baritone's does not, so the overshoot cell must be neither lethal (RouteHazards) nor the lip
         // of a drop deeper than 3.
+        // MovementTraverse.java:250-261 jumps to recover height, not
+        // to cross the final few centimetres of a level walk. In
+        // stowReturn the impulse carried the feet from X=-0.08 to 1.006
+        // across the entire goal cell under a low roof. Approach on foot
+        // only if both cells already have dry, level support.
+        boolean finalStride = nextWpPos == null && onGround && !climbing && dist < 1.0
+                && wp.getY() == player.getBlockPos().getY()
+                && Math.abs(playerPos.y - wp.getY()) < 0.01
+                && CombatPathfinder.isWalkable(player.getBlockPos(), player.getEntityWorld())
+                && CombatPathfinder.isWalkable(wp, player.getEntityWorld())
+                && player.getEntityWorld().getBlockState(wp.down()).isSolidBlock(player.getEntityWorld(), wp.down());
+        if (finalStride) player.setSprinting(false);
         boolean overshootSafe = !returningToSupport && !landingAtRisk && overshootSafe(player.getEntityWorld(), playerPos, wp);
         if (!overshootSafe && move) {
             walkerNoSprintOvershoot++;
@@ -1137,7 +1194,7 @@ public class BlockPathWalker {
             // through a descent when the next column is dangerous.
             if (holdCorner || intoHole) player.setSprinting(false);
         }
-        mc.options.sprintKey.setPressed(move && !climbing && !intoHole && overshootSafe);   // sprint-jump overshoots a ledge, and a hole
+        mc.options.sprintKey.setPressed(move && !finalStride && !climbing && !intoHole && overshootSafe);   // sprint-jump overshoots a ledge, and a hole
         mc.options.backKey.setPressed(false);
         mc.options.leftKey.setPressed(false);
         mc.options.rightKey.setPressed(false);
@@ -1162,7 +1219,7 @@ public class BlockPathWalker {
         // drop is meant here: a gap whose far side sits a block lower still has to be
         // jumped, so the line is drawn at two blocks, not at any descent at all.
         boolean droppingTo = wp.getY() < player.getBlockPos().getY() - 2;
-        boolean canJump = !returningToSupport && !landingAtRisk && alignedForStep && TungstenConfig.get().followJumpingEnabled
+        boolean canJump = !finalStride && !returningToSupport && !landingAtRisk && alignedForStep && TungstenConfig.get().followJumpingEnabled
                 && onGround && !droppingTo && !intoHole
                 && (needJumpUp || (move && overshootSafe && SafetySystem.isJumpLandingSafe(
                         playerPos, player.getVelocity(), player.getEntityWorld())));

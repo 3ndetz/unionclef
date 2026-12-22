@@ -1371,31 +1371,96 @@ public class BeatMinecraftTask extends Task {
         return adris.altoclef.tasks.container.CraftInTableTask.hasTableMaterials(mod);
     }
 
-    // Baritone ToolSet.java:147-152 reserves the last uses of a tool.
-    // Exploration digs through the navigator, bypassing MineAndCollectTask's
-    // preparation. In stepA one batch of handles made one pick. The next
-    // table then required a long barehanded tunnel despite two spare sticks.
-    // Make both picks together only when all ingredients are here already.
-    private Task tunnelPicks(AltoClef mod) {
+    // ToolSet.java:147-152 reserves the last uses of each tool. Navigation
+    // can dig without a MineAndCollectTask. Include the approach to known
+    // bricks: in gravelA the last picks broke below the nearest source of
+    // sticks, then the bot came all the way back for its second pick.
+    private Task tunnelPicks(AltoClef mod, int rodsNeeded) {
         if (tunnelPicks != null && isTaskRunning(mod, tunnelPicks)) return tunnelPicks;
         tunnelPicks = null;
+        // InventoryBehavior.java:115-125 serializes inventory moves. Do not
+        // take a log out of a running recipe to satisfy a new wood request.
+        // brickB alternated between placing and retrieving it every 20 ticks.
+        if (thisOrChildSatisfies(task -> task.isActive()
+                && (task instanceof CraftInTableTask || task instanceof CraftInInventoryTask))) return null;
         var inv = mod.getItemStorage();
-        if (inv.hasItem(Items.DIAMOND_PICKAXE, Items.NETHERITE_PICKAXE, Items.IRON_PICKAXE)
-                || inv.getItemCountInventoryOnly(Items.COBBLESTONE) < 6
-                || !mod.getPlayer().isOnGround() || mod.getPlayer().isUsingItem()
-                || mod.getPlayer().currentScreenHandler != mod.getPlayer().playerScreenHandler
+        var player = mod.getPlayer();
+        int stone = inv.getItemCountInventoryOnly(Items.COBBLESTONE);
+        if (stone < 2 || !player.isOnGround() || player.isUsingItem()
+                || player.currentScreenHandler != player.playerScreenHandler
                 || !StorageHelper.getItemStackInCursorSlot().isEmpty()
                 || mod.getControllerExtras().isBreakingBlock() || !Nav.isSafeToCancel()) return null;
-        int held = 0;
+
+        int held = 0, uses = 0, swords = 0, fights = 0;
         for (ItemStack stack : inv.getItemStacksPlayerInventory(true)) {
-            if (!stack.isOf(Items.STONE_PICKAXE)) continue;
-            if (++held > 1 || !StorageHelper.shouldSaveStack(mod, Blocks.NETHERRACK, stack)) return null;
+            int left = stack.getMaxDamage() - stack.getDamage();
+            if (stack.isOf(Items.STONE_PICKAXE)) {
+                held++;
+                uses += left;
+            } else {
+                boolean axe = stack.isIn(net.minecraft.registry.tag.ItemTags.AXES);
+                if (!axe && !stack.isIn(net.minecraft.registry.tag.ItemTags.SWORDS)) continue;
+                if (stack.isOf(Items.STONE_SWORD)) swords++;
+                fights += TunnelSupplies.blazes(left, axe, 1 + ItemHelper.meleeDamageOf(stack.getItem()));
+            }
         }
-        if (!CraftInTableTask.canCraftWithSticksHere(mod, 4)
+        boolean armed = fights >= rodsNeeded;
+        boolean better = inv.hasItem(Items.DIAMOND_PICKAXE, Items.NETHERITE_PICKAXE, Items.IRON_PICKAXE);
+        int capacity = Items.STONE_PICKAXE.getDefaultStack().getMaxDamage();
+        if (armed && (better || uses >= capacity)) return null;
+        BlockPos here = player.getBlockPos();
+        Optional<BlockPos> bricks = mod.getBlockScanner().getNearestBlock(Blocks.NETHER_BRICKS);
+        int reserve = StorageHelper.TOOL_RESERVE;
+        int cuts = bricks.map(pos -> tunnelCuts(here, pos)).orElse(0);
+        int picks = 0;
+        if (bricks.isPresent()) {
+            // Let the normal fortress handoff own the last five blocks.
+            if (bricks.get().isWithinDistance(player.getPos(), 5)) return null;
+            if (!better) picks = Math.min(stone / 3, TunnelSupplies.picks(cuts, uses, capacity, reserve));
+        } else if (!better && stone >= 6 && held <= 1 && uses <= reserve) {
+            picks = 2;
+        }
+        boolean sword = bricks.isPresent() && !armed && stone >= 3 * picks + 2;
+        if ((picks == 0 && !sword)
                 || (!inv.hasEmptyInventorySlot() && StorageHelper.getGarbageSlot(mod).isEmpty())) return null;
-        Debug.logMessage("Preparing two tunnel picks with " + held + " worn pick(s)");
-        tunnelPicks = TaskCatalogue.getItemTask(Items.STONE_PICKAXE, held + 2);
+
+        int sticks = 2 * picks + (sword ? 1 : 0);
+        // A spare must be craftable here. With no pick left the normal task
+        // already has to find or place a table, so budget the whole trip there.
+        boolean required = picks > 0 && held == 0;
+        int logs = CraftInTableTask.missingLogsForSticks(mod, sticks);
+        if (logs > 0 || (!required && !CraftInTableTask.canCraftWithSticksHere(mod, sticks))) {
+            if (bricks.isPresent() && picks > 0 && logs > 0) {
+                // GetToBlockProcess.java:94-103 selects a known reachable source.
+                // Reuse the catalogue's mining, pickup and unreachable handling.
+                var stem = mod.getBlockScanner().getNearestBlock(Blocks.WARPED_STEM, Blocks.CRIMSON_STEM);
+                if (stem.isPresent() && TunnelSupplies.fetchWood(
+                        tunnelCuts(here, stem.get()), cuts, uses, capacity, reserve)) {
+                    Debug.logMessage("Collecting tunnel handles before the last pick breaks");
+                    tunnelPicks = TaskCatalogue.getItemTask("log", inv.getItemCountInventoryOnly(ItemHelper.LOG) + logs);
+                    return tunnelPicks;
+                }
+            }
+            // An optional sword must never cost us the picks we can already make.
+            if (!sword || picks == 0 || (required
+                    ? CraftInTableTask.missingLogsForSticks(mod, 2 * picks) > 0
+                    : !CraftInTableTask.canCraftWithSticksHere(mod, 2 * picks))) return null;
+            sword = false;
+        }
+        if (picks == 2) Debug.logMessage("Preparing two tunnel picks with " + held + " worn pick(s)");
+        if (sword) {
+            Debug.logMessage("Preparing a stone sword for the fortress with " + picks + " new pick(s)");
+            tunnelPicks = picks == 0 ? TaskCatalogue.getItemTask(Items.STONE_SWORD, swords + 1)
+                    : TaskCatalogue.getSquashedItemTask(new ItemTarget(Items.STONE_PICKAXE, held + picks),
+                            new ItemTarget(Items.STONE_SWORD, swords + 1));
+        } else {
+            tunnelPicks = TaskCatalogue.getItemTask(Items.STONE_PICKAXE, held + picks);
+        }
         return tunnelPicks;
+    }
+
+    private static int tunnelCuts(BlockPos here, BlockPos there) {
+        return TunnelSupplies.cuts(there.getX() - here.getX(), there.getY() - here.getY(), there.getZ() - here.getZ());
     }
 
     /** G78: a cell the sky does not reach -- a cave, by the only test that survives a valley at
@@ -2719,11 +2784,10 @@ public class BeatMinecraftTask extends Task {
                 }
 
 
-                if (!needsEnderPearls && !gotToFortress && !hasRods
-                        && !mod.getBlockScanner().anyFound(Blocks.NETHER_BRICKS)) {
-                    Task batch = tunnelPicks(mod);
+                if (!needsEnderPearls && !gotToFortress && !hasRods && needsBlazeRods) {
+                    Task batch = tunnelPicks(mod, blazeRodTarget - blazeRodCount);
                     if (batch != null) {
-                        setDebugState("Packing a spare pick for the fortress search");
+                        setDebugState("Preparing tools for the fortress approach");
                         return batch;
                     }
                 }

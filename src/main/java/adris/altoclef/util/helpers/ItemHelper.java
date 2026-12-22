@@ -707,7 +707,7 @@ public class ItemHelper {
     }
 
     /**
-     * Damage per second, which is what "best weapon" actually means.
+     * Estimate sustained damage against one target from fully charged melee hits.
      *
      * <p>Ranking by raw damage picks a netherite AXE (10) over a netherite SWORD (8), and the axe
      * swings at 1.0/s against the sword's 1.6 -- 10 dps against 12.8. The old code dodged this by
@@ -724,7 +724,11 @@ public class ItemHelper {
         if (speed <= 0) {
             return 0;
         }
-        return damage * speed;
+        // Rank effective throughput as ToolSet.java:153-159 does for mining. Baritone
+        // has no melee score. LivingEntity.damage resets timeUntilRegen to 20 and
+        // rejects equal hits while it exceeds 10. A fist can swing four times a
+        // second but only two can count, so it must not beat a stone pick (3 * 1.2).
+        return damage * Math.min(speed, 20.0f / 10.0f);
     }
 
     /**

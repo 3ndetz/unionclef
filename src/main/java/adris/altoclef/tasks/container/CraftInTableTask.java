@@ -53,18 +53,26 @@ public class CraftInTableTask extends ResourceTask {
 
     /** Whether the pack covers a table and the requested handles at this site. */
     public static boolean canCraftWithSticksHere(AltoClef mod, int sticks) {
-        var inv = mod.getItemStorage();
-        int missing = Math.max(0, sticks - inv.getItemCountInventoryOnly(Items.STICK));
-        int wood = 2 * ((missing + 3) / 4);
-        boolean placed = mod.getBlockScanner().anyFound(
+        return (hasAccessibleTable(mod) || DoCraftInTableTask.hasTableSite(mod))
+                && missingLogsForSticks(mod, sticks) == 0;
+    }
+
+    private static boolean hasAccessibleTable(AltoClef mod) {
+        return mod.getBlockScanner().anyFound(
                 p -> p.isWithinDistance(mod.getPlayer().getPos(), mod.getPlayer().getBlockInteractionRange())
                         && WorldHelper.canReach(p), Blocks.CRAFTING_TABLE);
-        if (!placed) {
-            if (!DoCraftInTableTask.hasTableSite(mod)) return false;
-            if (!inv.hasItem(Items.CRAFTING_TABLE)) wood += 4;
-        }
-        return wood <= inv.getItemCountInventoryOnly(ItemHelper.PLANKS)
-                + 4 * inv.getItemCountInventoryOnly(ItemHelper.LOG);
+    }
+
+    /** Extra logs needed for the sticks and a table, independent of placement space. */
+    public static int missingLogsForSticks(AltoClef mod, int sticks) {
+        var inv = mod.getItemStorage();
+        // Count input slots as well as the pack. Putting a stem in the grid
+        // has not yet consumed it, and its planks are still unclaimed.
+        int missing = Math.max(0, sticks - inv.getItemCount(Items.STICK));
+        int wood = 2 * ((missing + 3) / 4);
+        if (!inv.hasItem(Items.CRAFTING_TABLE) && !hasAccessibleTable(mod)) wood += 4;
+        int planks = inv.getItemCount(ItemHelper.PLANKS) + 4 * inv.getItemCount(ItemHelper.LOG);
+        return (Math.max(0, wood - planks) + 3) / 4;
     }
 
     static boolean isTableMaterial(Item item) {

@@ -121,6 +121,11 @@ public class PathFinder {
 	 *  Default: MIN_DIST_PATH (1.8). Set near 0 for snap/dash mode (accept any path immediately). */
 	public double minDistPath = MIN_DIST_PATH;
 
+	/** Arrival radius used before opening the physics search in normal mode. */
+	public static boolean withinStartTolerance(double distance) {
+		return distance < 1.0;
+	}
+
 	/** If set, physics A* starts from this position instead of player's current position.
 	 *  Used by BlockPathWalker: BFS covers immediate blocks, A* starts from BFS endpoint.
 	 *  Consumed (set to null) after use. */
@@ -555,7 +560,7 @@ public class PathFinder {
 	    int timeCheckInterval = 1 << 3;
 	    double minVelocity = BlockStateChecker.isAnyWater(world.getBlockState(new BlockPos((int) targetIn.getX(), (int) targetIn.getY(), (int) targetIn.getZ()))) ? 0.2 :  0.07;
 	
-	    if (player.getEntityPos().distanceTo(targetIn) < 1.0 && minDistPath >= MIN_DIST_PATH) {
+	    if (withinStartTolerance(player.getEntityPos().distanceTo(targetIn)) && minDistPath >= MIN_DIST_PATH) {
 	        Debug.logMessage("Already at target location!");
 	        return;
 	    }

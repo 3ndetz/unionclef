@@ -522,6 +522,13 @@ public class TriggerBot {
         if (kaptainwutax.tungsten.combat.AttackTiming.isCrit(player)) { critHits++; lifetimeCrits++; }
         lifetimeHits++;
         mc.interactionManager.attackEntity(player, target);
+        // The mob controller bypasses PlayerExtraController.pressAttack.
+        // Keep the guard armed through the last hit and the handoff to
+        // navigation, even if the target dies before the next player tick.
+        if (target instanceof net.minecraft.entity.mob.MobEntity
+                && kaptainwutax.tungsten.TungstenConfig.get().combatSaverEnabled) {
+            VoidGuard.meleeAtMs = System.currentTimeMillis();
+        }
         player.swingHand(Hand.MAIN_HAND);
         clickedThisCycle = true;
         totalHits++;

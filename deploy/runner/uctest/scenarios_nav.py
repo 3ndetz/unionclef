@@ -160,6 +160,365 @@ class NavExploreBend(NavExploreChunks):
         yield Criterion("stayed unhurt", low is not None and low >= 19.5, f"min_hp={low}")
 
 
+class NavBridgeGoal(Scenario):
+    """roomA. The first cell of the next chunk needs its own floor."""
+    id = "nav_bridge_goal"
+    tier = "gate"
+    needs_victim = False
+    duration = 40
+    arena_half = 24
+    # Keep the lava bed below the six-block search for a lower floor.
+    # Otherwise @goto replaces the target before the first traverse.
+    y = STAND_Y + 8
+    target = (16, y, 0)
+    bot_kit = ["give {name} netherrack 64"]
+
+    def build(self, arena, ctx):
+        arena._fill(-4, FLOOR_Y, -8, 24, FLOOR_Y, 8, "stone")
+        arena._fill(-4, STAND_Y, -8, 24, STAND_Y, 8, "lava")
+        arena._fill(2, STAND_Y, 0, 2, self.y - 1, 0, "netherrack")
+        ctx.geo["bot_spawn"] = f"2.5 {self.y} 0.5 -90 0"
+
+    def support(self, ctx, kind):
+        x, y, z = self.target
+        reply = ctx.rcon.cmd(f"execute if block {x} {y-1} {z} minecraft:{kind}", allow_reject=True)
+        return "Test passed" in str(reply)
+
+    def drive_start(self, ctx):
+        pos = ctx.bot.pos()
+        ctx.geo["ready"] = (pos and abs(pos[0] - 2.5) < 0.25 and abs(pos[1] - self.y) < 0.1
+                            and abs(pos[2] - 0.5) < 0.25 and self.support(ctx, "air"))
+        ctx.geo["entries0"] = ctx.bot.py.call("lavaEntryStats").get("entries")
+        movement_trace.start(ctx, "bridge-goal")
+        ctx.bot.cmd(f"@goto {self.target[0]} {self.y} {self.target[2]}")
+
+    def observe(self, ctx):
+        g = ctx.geo
+        for row in movement_trace.drain(ctx):
+            if row["event"] != "end-client-tick":
+                continue
+            if row["navigator"]:
+                goal = row.get("navigatorGoal")
+                expected = f"({self.target[0]+0.5}, {float(self.y)}, {self.target[2]+0.5})"
+                if goal != expected:
+                    g.setdefault("foreign", (row["seq"], goal))
+                else:
+                    g["seen_goal"] = True
+            if (row["queue"] and not row["queueSafeToCancel"]
+                    and row.get("queueMovement") == "MovementTraverse"
+                    and tuple(map(int, row.get("queueTo", "").split(","))) == self.target):
+                g["committed"] = g.get("committed", 0) + 1
+            if row["lava"] or row["hp"] < 19.5:
+                g.setdefault("hurt", row["seq"])
+            x, y, z = row["pos"]
+            if (16 <= x < 17 and abs(y - self.y) < 0.1 and 0 <= z < 1 and row["ground"]
+                    and not row["queue"] and not row["navigator"] and row["keys"] == "......."):
+                g["rest"] = g.get("rest", 0) + 1
+            else:
+                g["rest"] = 0
+
+    def drive_tick(self, ctx, elapsed):
+        self.observe(ctx)
+
+    def early_stop(self, ctx):
+        return ctx.geo.get("rest", 0) >= 20 or ctx.deaths() > 0
+
+    def drive_stop(self, ctx):
+        try:
+            self.observe(ctx)
+            ctx.geo["floor"] = self.support(ctx, "netherrack")
+            ctx.geo["end"] = ctx.bot.pos()
+            ctx.geo["entries1"] = ctx.bot.py.call("lavaEntryStats").get("entries")
+        finally:
+            super().drive_stop(ctx)
+
+    def cleanup(self, ctx):
+        try:
+            movement_trace.stop(ctx)
+        finally:
+            ctx.rcon.cmd(f"fill -5 {STAND_Y} -9 25 {self.y + 2} 9 air", allow_reject=True)
+
+    def judge(self, ctx):
+        g = ctx.geo
+        yield Criterion("started on the pillar with an unsupported goal",
+                        g.get("ready") is True and g.get("committed", 0) > 0,
+                        f"start={g.get('ready')} final step ticks={g.get('committed')}")
+        yield Criterion("only the requested point drove this bridge",
+                        g.get("seen_goal") is True and "foreign" not in g,
+                        f"seen={g.get('seen_goal')} foreign={g.get('foreign')}")
+        yield Criterion("placed the final floor and released the keys on it",
+                        g.get("floor") is True and g.get("rest", 0) >= 20,
+                        f"floor={g.get('floor')} rest={g.get('rest')} end={g.get('end')}")
+        a, b = g.get("entries0"), g.get("entries1")
+        yield Criterion("no damage or lava entry", a is not None and a == b and "hurt" not in g
+                        and ctx.deaths() == 0, f"entries={a}->{b} hurt={g.get('hurt')} deaths={ctx.deaths()}")
+
+
+class NavNearCell(Scenario):
+    """A reachable exact block whose centre is already inside the physics radius."""
+
+    id = "nav_near_cell"
+    tier = "gate"
+    needs_victim = False
+    duration = 12
+
+    def build(self, arena, ctx):
+        arena.floor(-4, -4, 4, 4, "stone")
+        ctx.geo["bot_spawn"] = f"-0.08 {STAND_Y} 0.5 -90 0"
+
+    def drive_start(self, ctx):
+        pos = ctx.bot.pos()
+        if (not pos or abs(pos[0] + 0.08) > 0.02 or abs(pos[1] - STAND_Y) > 0.01
+                or abs(pos[2] - 0.5) > 0.02):
+            raise RuntimeError(f"expected a start just outside the target, got {pos}")
+        movement_trace.start(ctx, "near-cell")
+        ctx.bot.cmd(f"@goto 0 {STAND_Y} 0")
+
+    @staticmethod
+    def observe(ctx):
+        g = ctx.geo
+        for row in movement_trace.drain(ctx):
+            if row["event"] != "end-client-tick":
+                continue
+            x, y, z = row["pos"]
+            if "GetToBlockTask" in row["tasks"]:
+                g.setdefault("first", row["age"])
+                if row["keys"][:4] != "....":
+                    g.setdefault("pressed", row["age"])
+            if "first" not in g:
+                continue
+            if (0 <= x < 1 and abs(y - STAND_Y) < 0.01 and 0 <= z < 1 and row["ground"]
+                    and not row["tasks"] and row["keys"] == "......." and not row["navigator"]
+                    and not row["walker"] and not row["queue"] and not row["executor"]):
+                g["rest"] = g.get("rest", 0) + 1
+            else:
+                g["rest"] = 0
+
+    def drive_tick(self, ctx, elapsed):
+        self.observe(ctx)
+
+    def early_stop(self, ctx):
+        return ctx.geo.get("rest", 0) >= 20 or ctx.deaths() > 0
+
+    def drive_stop(self, ctx):
+        try:
+            self.observe(ctx)
+        finally:
+            super().drive_stop(ctx)
+
+    def judge(self, ctx):
+        g = ctx.geo
+        delay = g["pressed"] - g["first"] if "pressed" in g else None
+        yield Criterion("movement by the next client tick", delay is not None and 0 <= delay <= 1,
+                        f"first={g.get('first')} pressed={g.get('pressed')} delayTicks={delay}")
+        yield Criterion("released controls and stayed inside the exact cell",
+                        g.get("rest", 0) >= 20 and ctx.deaths() == 0, f"rest={g.get('rest')}")
+
+    def cleanup(self, ctx):
+        movement_trace.stop(ctx)
+
+
+class NavFollowLoaded(Scenario):
+    """One client follows a server marker along a measured sprint lane."""
+    id = "nav_follow_loaded"
+    tier = "gate"
+    needs_victim = False
+    duration = 32
+    arena_half = 68
+    selector = "@e[type=minecraft:armor_stand,tag=uc_follow_lane,limit=1]"
+    motor = f"1 {STAND_Y} 5"
+    ridges = ()
+
+    def build(self, arena, ctx):
+        arena.floor(-3, -4, 66, 6, "stone")
+        for left, right in self.ridges:
+            arena._fill(left, STAND_Y, -4, right, STAND_Y, 4, "andesite")
+        ctx.geo["bot_spawn"] = f"0.5 {STAND_Y} 0.5 -90 0"
+        arena.marker(0, 0, "lime")
+        arena.marker(62, 0, "red")
+
+    def drive_start(self, ctx):
+        import time
+
+        g = ctx.geo
+        ctx.rcon.cmd(f"kill {self.selector}", allow_reject=True)
+        ctx.rcon.cmd(f"summon minecraft:armor_stand 6.5 {STAND_Y} 0.5 "
+                     '{NoGravity:1b,Invulnerable:1b,Tags:["uc_follow_lane"]}')
+        deadline = time.monotonic() + 10
+        while True:
+            targets = [int(e["id"]) for e in ctx.bot.py.call("getEntitiesInfo", 64)
+                       if e["type"] == "armor_stand" and abs(float(e["x"]) - 6.5) < 0.05
+                       and abs(float(e["y"]) - STAND_Y) < 0.05 and abs(float(e["z"]) - 0.5) < 0.05]
+            if len(targets) == 1:
+                break
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"expected one loaded stand, found {targets}")
+            time.sleep(0.1)
+        g["target"] = targets[0]
+        # The server advances the stand 0.28 blocks per game tick as soon as the
+        # bot crosses X=1. RCON timing has no effect on the relative launch.
+        motor = (f"execute if entity @a[name={ctx.bot.name},x=1,y={STAND_Y-1},z=-4,dx=64,dy=5,dz=8] "
+                 f"as {self.selector} at @s if entity @s[x=0,y={STAND_Y-1},z=-1,dx=61,dy=3,dz=2] "
+                 "positioned ~0.28 ~ ~ positioned over motion_blocking run tp @s ~ ~ ~")
+        ctx.rcon.cmd(f"setblock {self.motor} repeating_command_block"
+                     f'{{auto:1b,TrackOutput:0b,Command:"{motor}"}}')
+        g["initial"] = ctx.bot.pos()
+        g["before"] = ctx.bot.py.call("chaseStats")
+        movement_trace.start(ctx, "follow")
+        g["request"] = ctx.bot.py.call("followEntity", g["target"], 2.0)
+
+    @staticmethod
+    def measure(g, row):
+        if row["event"] == "follow-loaded-start":
+            g.setdefault("start", row["epochMs"])
+            return
+        if row["event"] != "end-client-tick":
+            return
+        if "start" in g and row["keys"][:4] != "....":
+            g.setdefault("first_key_ms", row["epochMs"] - g["start"])
+        if g.get("removed") and not row["follow"] and row["keys"] == "......." and not row["navigator"]:
+            g["quiet"] = g.get("quiet", 0) + 1
+        else:
+            g["quiet"] = 0
+        if not row.get("follow"):
+            return
+        if row.get("followId") != g["target"]:
+            if not g.get("removed"):
+                g["wrong_id"] = True
+            return
+        x, y, z = row["pos"]
+        tx, ty, tz = row["followPos"]
+        gap = ((tx-x)**2 + (ty-y)**2 + (tz-z)**2)**0.5
+        if tx >= 62 and gap <= 3:
+            g["caught"] = g.get("caught", 0) + 1
+        else:
+            g["caught"] = 0
+        if 9 <= tx <= 60:
+            g.setdefault("running", []).append((row["age"], tx, x, gap))
+            g.setdefault("heights", []).append((x, y, row["ground"], tx, ty))
+            # These counters belong to FollowEntityTask. FastNavigator
+            # retargets stay at zero even when the chase starts a new route.
+            fields = ("followBlockSearches", "followPhysicsSearches", "followSteer")
+            if all(field in row for field in fields):
+                g.setdefault("plans", []).append(tuple(row[field] for field in fields))
+
+    def drive_tick(self, ctx, elapsed):
+        g = ctx.geo
+        for row in movement_trace.drain(ctx):
+            self.measure(g, row)
+        if "active" not in g:
+            g["active"] = ctx.bot.py.call("followStatus")
+        if not g.get("removed") and g.get("caught", 0) >= 10:
+            g["finish"] = ctx.rcon.entity_pos(self.selector)
+            ctx.rcon.cmd(f"kill {self.selector}")
+            g["removed"] = True
+
+    def early_stop(self, ctx):
+        return ctx.geo.get("quiet", 0) >= 20 or ctx.deaths() > 0
+
+    def drive_stop(self, ctx):
+        try:
+            self.drive_tick(ctx, self.duration)
+            ctx.geo["after"] = ctx.bot.py.call("chaseStats")
+            ctx.geo["status"] = ctx.bot.py.call("followStatus")
+        finally:
+            super().drive_stop(ctx)
+
+    def cleanup(self, ctx):
+        try:
+            movement_trace.stop(ctx)
+        finally:
+            try:
+                ctx.rcon.cmd(f"setblock {self.motor} air", allow_reject=True)
+            finally:
+                ctx.rcon.cmd(f"kill {self.selector}", allow_reject=True)
+
+    def judge(self, ctx):
+        g = ctx.geo
+        req, active = g.get("request", {}), g.get("active", {})
+        start = g.get("initial")
+        yield Criterion("accepted and followed the same loaded entity",
+                        bool(start and abs(start[0]-0.5) < 0.2 and abs(start[1]-STAND_Y) < 0.2
+                             and abs(start[2]-0.5) < 0.2 and req.get("ok") and active.get("active")
+                             and active.get("seen") and active.get("id") == g.get("target") == req.get("id")
+                             and not g.get("wrong_id")), f"start={start} req={req} active={active}")
+        samples = g.get("running", [])
+        span = (samples[-1][0] - samples[0][0]) if samples else 0
+        distance = (samples[-1][1] - samples[0][1]) if samples else 0
+        speed = distance / span if span > 0 else 0
+        yield Criterion("observed at least 45 blocks of moving target at sprint speed",
+                        distance >= 45 and len(samples) >= 130 and 0.25 <= speed <= 0.31,
+                        f"n={len(samples)} travel={distance:.2f} speed={speed:.3f} blocks/tick")
+        first = [gap for _, tx, _, gap in samples if tx < 18]
+        last = [gap for _, tx, _, gap in samples if tx >= 50]
+        def mean(gaps):
+            return sum(gaps) / len(gaps) if gaps else float("inf")
+
+        worst = max((gap for _, _, _, gap in samples), default=float("inf"))
+        yield Criterion("closed the gap while the target was moving",
+                        len(first) >= 15 and len(last) >= 15 and mean(last) < mean(first)
+                        and mean(last) <= 4 and worst <= 8,
+                        f"first={mean(first):.2f} last={mean(last):.2f} worst={worst:.2f}")
+        plans = g.get("plans", [])
+        complete = len(plans) == len(samples) and len(plans) >= 130
+        delta = tuple(b - a for a, b in zip(plans[0], plans[-1])) if complete else ()
+        yield Criterion("no fresh block or physics search during the measured pursuit",
+                        bool(complete and delta[:2] == (0, 0) and delta[2] > 0
+                             and all(p[:2] == plans[0][:2] for p in plans)),
+                        f"n={len(plans)} block, physics, direct ticks={delta}")
+        for left, right in self.ridges:
+            heights = g.get("heights", [])
+            stand = sum(left+1 <= tx < right and abs(ty-STAND_Y-1) < 0.1
+                        for _, _, _, tx, ty in heights)
+            bot = sum(left <= x < right+1 and ground and abs(y-STAND_Y-1) < 0.1
+                      for x, y, ground, _, _ in heights)
+            yield Criterion(f"both crossed the raised lane at X {left} to {right}",
+                            stand >= 12 and bot >= 5, f"stand={stand} bot={bot}")
+        end = g.get("finish")
+        yield Criterion("caught the stand and released movement after removal",
+                        bool(end and 62 <= end[0] <= 63 and g.get("removed") and g.get("quiet", 0) >= 20
+                             and g.get("status", {}).get("active") is False
+                             and "reason" not in g["status"] and ctx.deaths() == 0),
+                        f"end={end} quiet={g.get('quiet')} status={g.get('status')}")
+        yield Criterion("movement key sampled within the first nine milliseconds",
+                        0 <= g.get("first_key_ms", -1) < 10,
+                        f"ms={g.get('first_key_ms')} stats={g.get('before')} -> {g.get('after')}")
+
+
+class NavFollowRidges(NavFollowLoaded):
+    """Same sprint speed and launch, two full-width steps and drops."""
+    id = "nav_follow_ridges"
+    ridges = ((18, 26), (37, 45))
+
+
+class NavFollowLava(NavFollowLoaded):
+    """The first descent now ends over a lava trench with two dry bypasses."""
+    id = "nav_follow_lava"
+    ridges = ((18, 26),)
+
+    def build(self, arena, ctx):
+        super().build(arena, ctx)
+        arena._fill(27, FLOOR_Y, -1, 31, FLOOR_Y, 1, "lava")
+
+    @staticmethod
+    def measure(g, row):
+        NavFollowLoaded.measure(g, row)
+        if row["event"] != "end-client-tick":
+            return
+        g["lava"] = g.get("lava", 0) + int(row["lava"])
+        g["min_hp"] = min(g.get("min_hp", row["hp"]), row["hp"])
+        x, y, z = row["pos"]
+        if 27 <= x < 32 and abs(z - 0.5) >= 1.8 and row["ground"] and y >= STAND_Y:
+            g.setdefault("bypass", set()).add(int(x))
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        g = ctx.geo
+        yield Criterion("passed the lava trench on dry ground at full health",
+                        len(g.get("bypass", ())) >= 2 and g.get("min_hp") == 20 and g.get("lava") == 0,
+                        f"bypass={sorted(g.get('bypass', ()))} HP={g.get('min_hp')} lava={g.get('lava')}")
+
+
 class NavFlat(NavCourse):
     """Plain 30-block walk. Sanity + the time/FPS baseline everything else is
     compared against; if this is red, nothing below is meaningful."""
@@ -1303,6 +1662,6 @@ class NavTunnel(NavCourse):
         yield Criterion("dig timing (recorded, not gated)", True, str(ds) if ok else "unread")
 
 
-SCENARIOS = [NavFlat, NavExploreChunks, NavExploreBend, NavStaircase, NavSteep, NavGaps, NavVineGap, NavDescend, NavCliff,
+SCENARIOS = [NavFlat, NavExploreChunks, NavExploreBend, NavBridgeGoal, NavNearCell, NavFollowLoaded, NavFollowRidges, NavFollowLava, NavStaircase, NavSteep, NavGaps, NavVineGap, NavDescend, NavCliff,
              NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavBridge, NavHazard,
              NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBridge, NavLavaRestock, NavLavaAscent, NavLavaDescent, NavLavaTurn, NavLavaLip, NavLavaRejoin, NavPowder, NavPowderPit, NavGravelFloor, NavGravelSupported, NavTunnel]

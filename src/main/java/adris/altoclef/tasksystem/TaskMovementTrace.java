@@ -104,6 +104,9 @@ public final class TaskMovementTrace {
             row.put("maxAir", player.getMaxAir());
             row.put("lava", player.isInLava());
             row.put("hp", player.getHealth());
+            row.put("hurtTime", player.hurtTime);
+            row.put("meleeGuard", kaptainwutax.tungsten.combat.VoidGuard.meleeEngaged());
+            row.put("sneaking", player.isSneaking());
             row.put("yaw", player.getYaw());
             row.put("pitch", player.getPitch());
             row.put("sprinting", player.isSprinting());
@@ -156,6 +159,15 @@ public final class TaskMovementTrace {
             row.put("slime", kaptainwutax.tungsten.task.SlimeBounceTask.isActive());
             row.put("follow", kaptainwutax.tungsten.task.FollowEntityTask.isActive()
                     || kaptainwutax.tungsten.task.FollowPlayerTask.isActive());
+            var followed = kaptainwutax.tungsten.task.FollowEntityTask.getTarget();
+            if (kaptainwutax.tungsten.task.FollowEntityTask.isActive()
+                    && followed != null && !followed.isRemoved()) {
+                row.put("followId", followed.getId());
+                row.put("followPos", List.of(followed.getX(), followed.getY(), followed.getZ()));
+                row.put("followBlockSearches", kaptainwutax.tungsten.task.FollowEntityTask.blockSearches);
+                row.put("followPhysicsSearches", kaptainwutax.tungsten.task.FollowEntityTask.physicsSearches);
+                row.put("followSteer", kaptainwutax.tungsten.task.FollowEntityTask.steerTicks);
+            }
             row.put("flee", kaptainwutax.tungsten.task.RunAwayTask.isActive());
             row.put("punk", kaptainwutax.tungsten.task.PunkPlayerTask.isActive());
             row.put("route", BlockPathWalker.describeAgainstRoute(player.getBlockPos()));

@@ -59,6 +59,7 @@ public class TungstenMod implements ClientModInitializer {
 
 	/** Record that a real destination was requested. Called wherever TARGET is written. */
 	public static void markGotoTarget() {
+		kaptainwutax.tungsten.commands.GotoCommand.cancelArrival();
 		targetIsReal = true;
 	}
 
@@ -72,6 +73,7 @@ public class TungstenMod implements ClientModInitializer {
 	 * when it walks BACK to a place it already reached.
 	 */
 	public static void clearGotoTarget() {
+		kaptainwutax.tungsten.commands.GotoCommand.cancelArrival();
 		targetIsReal = false;
 	}
 
@@ -124,7 +126,7 @@ public class TungstenMod implements ClientModInitializer {
 	 */
 	public static void stopNavigation() {
 		// A goto that has been stopped is not a goto to resume.
-		targetIsReal = false;
+		clearGotoTarget();
 		kaptainwutax.tungsten.task.FastNavigator.stop();
 		kaptainwutax.tungsten.task.BlockPathWalker.stop();
 		// baritone/src/main/java/baritone/behavior/PathingBehavior.java:353-366

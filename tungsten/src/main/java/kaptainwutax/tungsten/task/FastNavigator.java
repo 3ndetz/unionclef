@@ -592,6 +592,12 @@ public final class FastNavigator {
     private static void startWithGoal(Vec3d target, BlockPos reach, BlockPos exactGoal,
                                       java.util.function.Predicate<BlockPos> reached,
                                       boolean fromDrive, Object owner) {
+        // A task taking the route also takes over from a previous manual
+        // goto. Keep retries only for that very request (including the
+        // executor resuming the same target after mining).
+        if (TungstenMod.hasRealGotoTarget() && (target != TungstenMod.TARGET || reached != null)) {
+            TungstenMod.clearGotoTarget();
+        }
         stop();
         lastOutcome = null;
         pendingGiveUpReason = null;

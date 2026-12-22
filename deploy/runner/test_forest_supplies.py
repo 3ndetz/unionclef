@@ -45,11 +45,14 @@ class PostEdgeTests(unittest.TestCase):
         self.observe(ctx, dict(edge, seq=3, tasks=["EndermanShelterTask", "PlaceBlockTask"]))
         self.assertNotIn("centres", ctx.geo)
         ctx.geo["correction"] = 3
-        self.observe(ctx, dict(edge, seq=4), dict(hold, seq=5, ground=False))
-        self.assertEqual([True, False], [c.ok for c in test.judge(ctx)])
-        self.observe(ctx, dict(hold, seq=6))
+        self.observe(ctx, dict(edge, seq=4, age=201, keys="......."),
+                     dict(hold, seq=5, age=202, keys="F...S..", ground=False))
+        self.assertEqual([True, False, False], [c.ok for c in test.judge(ctx)])
+        self.observe(ctx, dict(hold, seq=6, age=203, keys="......."))
+        self.assertEqual([True, True, False], [c.ok for c in test.judge(ctx)])
+        self.observe(ctx, *(dict(hold, seq=i, age=i+197, keys=".......") for i in range(7, 26)))
         self.assertTrue(all(c.ok for c in test.judge(ctx)))
-        self.observe(ctx, dict(hold, seq=7, tasks=["KillEntitiesTask"]))
+        self.observe(ctx, dict(hold, seq=26, age=223, keys=".......", tasks=["KillEntitiesTask"]))
         self.assertFalse(all(c.ok for c in test.judge(ctx)))
 
     def test_spawn_is_not_the_verified_neighbour(self):

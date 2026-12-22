@@ -1331,6 +1331,10 @@ public class Py4jEntryPoint {
      * py4j auto-converts List<Map> to a Python list of dicts. limit<=0 = no cap.
      */
     public List<Map<String, String>> getEntitiesInfo(int limit) {
+        return onClientThread(() -> describeLoadedEntities(limit), List.of());
+    }
+
+    private List<Map<String, String>> describeLoadedEntities(int limit) {
         List<Map<String, String>> list = new ArrayList<>();
         PlayerEntity self = _mod.getPlayer();
         if (self == null) return list;
@@ -1354,6 +1358,7 @@ public class Py4jEntryPoint {
             Vec3d pos = e.getPos();
             if (pos == null) continue;
             Map<String, String> m = new HashMap<>();
+            m.put("id", String.valueOf(e.getId()));
             try {
                 m.put("type", net.minecraft.registry.Registries.ENTITY_TYPE.getId(e.getType()).getPath());
             } catch (Exception ex) {
@@ -5464,11 +5469,46 @@ public class Py4jEntryPoint {
         }, Map.of("ok", false, "reason", "client thread timeout"));
     }
 
-    /** The follow engine: {active, target, radius, seen (the player is in the loaded world),
-     *  distance (blocks, -1 when not seen)}. */
+    /**
+     * Track a loaded non-player entity by the id returned by getEntitiesInfo.
+     * Stops on unloading, removal or a world change. Poll followStatus or use
+     * followStop. A non-positive radius selects two blocks. Returns ok and the
+     * accepted id and radius, or a reason when the target cannot be followed.
+     */
+    public Map<String, Object> followEntity(int id, double radius) {
+        return onClientThread(() -> {
+            var mc = MinecraftClient.getInstance();
+            if (mc.world == null || mc.player == null) return Map.of("ok", false, "reason", "not in game");
+            if (!Double.isFinite(radius)) return Map.of("ok", false, "reason", "invalid radius");
+            var target = mc.world.getEntityById(id);
+            if (target == null || !target.isAlive() || target.isRemoved())
+                return Map.of("ok", false, "reason", "entity unavailable");
+            if (target instanceof PlayerEntity)
+                return Map.of("ok", false, "reason", "use followPlayer for players");
+            double r = radius > 0 ? radius : 2.0;
+            _mod.runUserTask(new adris.altoclef.tasks.movement.FollowLoadedEntityTask(target, r));
+            return Map.<String, Object>of("ok", true, "id", id, "radius", r);
+        }, Map.of("ok", false, "reason", "client thread timeout"));
+    }
+
+    /** Report active, target, radius, seen and distance in blocks (-1 if unseen).
+     * Direct entity tracking also reports the loaded target id. */
     public Map<String, Object> followStatus() {
         return onClientThread(() -> {
             Map<String, Object> out = new HashMap<>();
+            if (_mod.getUserTaskChain() != null && _mod.getUserTaskChain().getCurrentTask()
+                    instanceof adris.altoclef.tasks.movement.FollowLoadedEntityTask task) {
+                var entity = task.getTarget();
+                var player = MinecraftClient.getInstance().player;
+                boolean seen = player != null && !task.isFinished();
+                out.put("active", task.ownsFollow());
+                out.put("id", entity.getId());
+                out.put("target", entity.getName().getString());
+                out.put("radius", task.getRadius());
+                out.put("seen", seen);
+                out.put("distance", seen ? player.distanceTo(entity) : -1.0);
+                return out;
+            }
             boolean on = kaptainwutax.tungsten.task.FollowPlayerTask.isActive();
             String target = kaptainwutax.tungsten.task.FollowPlayerTask.getTargetName();
             out.put("active", on);
@@ -5493,10 +5533,13 @@ public class Py4jEntryPoint {
     /** Stop following (the user task and the tungsten follow engine). */
     public Map<String, Object> followStop() {
         return onClientThread(() -> {
-            kaptainwutax.tungsten.task.FollowPlayerTask.stop();
-            if (_mod.getUserTaskChain() != null
-                    && _mod.getUserTaskChain().getCurrentTask() instanceof adris.altoclef.tasks.movement.FollowPlayerTask) {
-                _mod.getUserTaskChain().cancel(_mod);
+            var chain = _mod.getUserTaskChain();
+            if (chain != null && (chain.getCurrentTask() instanceof adris.altoclef.tasks.movement.FollowPlayerTask
+                    || chain.getCurrentTask() instanceof adris.altoclef.tasks.movement.FollowLoadedEntityTask)) {
+                chain.cancel(_mod);
+            }
+            if (kaptainwutax.tungsten.task.FollowPlayerTask.isActive()) {
+                kaptainwutax.tungsten.task.FollowPlayerTask.stop();
             }
             Map<String, Object> out = new HashMap<>();
             out.put("ok", true);

@@ -79,6 +79,7 @@ public class GotoCommand extends Command {
 
 	private static void startWithRetry(Vec3d target, int attempt) {
 		if (attempt >= MAX_RETRIES) {
+			TungstenMod.clearGotoTarget();
 			Debug.logWarning("Gave up after " + MAX_RETRIES + " attempts.");
 			return;
 		}
@@ -129,35 +130,75 @@ public class GotoCommand extends Command {
 		armArrival(target, attempt);
 	}
 
-	/** The executor's end-of-path callback for this goto: stop on arrival, else retry. */
+	// PathingBehavior.java:331-365 cancels the process and discards both
+	// legs when its owner stops. The executor can finish a different job
+	// after stop is reset. In roomHigh, end_walk's callback replaced an
+	// active bridge with the previous world's destination on its third retry.
+	private static volatile Arrival pending;
+
+	public static void cancelArrival() {
+		Arrival previous = pending;
+		pending = null;
+		if (previous != null && TungstenModDataContainer.EXECUTOR.cb == previous) {
+			TungstenModDataContainer.EXECUTOR.cb = null;
+		}
+	}
+
 	private static void armArrival(Vec3d target, int attempt) {
-		TungstenModDataContainer.EXECUTOR.cb = () -> {
-			if (TungstenModDataContainer.PATHFINDER.stop.get()) return;
-			if (TungstenMod.mc.player == null) return;
-			double distSq = TungstenMod.mc.player.getEntityPos().squaredDistanceTo(target);
-			if (distSq <= ARRIVAL_DIST_SQ) {
-				// Arrived. Stop any lingering search thread so it doesn't keep
-				// re-rooting near the goal and report "busy" long after we got there.
-				kaptainwutax.tungsten.path.PathFinder.noteStop("GotoCommand@123");
+		Arrival next = new Arrival(target, attempt);
+		pending = next;
+		TungstenModDataContainer.EXECUTOR.cb = next;
+	}
+
+	private static final class Arrival implements Runnable {
+		private final Vec3d target;
+		private final int attempt;
+		private final java.lang.ref.WeakReference<Object> world =
+				new java.lang.ref.WeakReference<>(TungstenMod.mc.world);
+
+		private Arrival(Vec3d target, int attempt) {
+			this.target = target;
+			this.attempt = attempt;
+		}
+
+		// Compare request identity too. A new command to the same point
+		// still supersedes any retry waiting for the old search to exit.
+		private boolean current() {
+			return pending == this && TungstenMod.hasRealGotoTarget()
+					&& target == TungstenMod.TARGET && TungstenMod.mc.world != null
+					&& world.get() == TungstenMod.mc.world && TungstenMod.mc.player != null
+					&& !TungstenModDataContainer.PATHFINDER.stop.get();
+		}
+
+		@Override
+		public void run() {
+			if (!current()) return;
+			if (TungstenMod.mc.player.getEntityPos().squaredDistanceTo(target) <= ARRIVAL_DIST_SQ) {
+				TungstenMod.clearGotoTarget();
+				kaptainwutax.tungsten.path.PathFinder.noteStop("GotoCommand.arrived");
 				TungstenModDataContainer.PATHFINDER.stop.set(true);
 				return;
 			}
-			if (distSq > ARRIVAL_DIST_SQ) {
-				Debug.logMessage("Retrying (" + (attempt + 1) + "/" + MAX_RETRIES + ")...");
-				// Small delay to let player land
-				new Thread(() -> {
-					try { Thread.sleep(500); } catch (InterruptedException ignored) {}
-					// find() silently no-ops while the previous search thread is
-					// alive — wait for it to die (matters after mined-wall
-					// segments, where the retry drives the next leg)
-					for (int i = 0; i < 40 && TungstenModDataContainer.PATHFINDER.thread != null; i++) {
-						try { Thread.sleep(500); } catch (InterruptedException ignored) {}
+			Debug.logMessage("Retrying (" + (attempt + 1) + "/" + MAX_RETRIES + ")...");
+			Thread retry = new Thread(() -> {
+				try {
+					// Keep the landing delay. find() cannot start until the previous
+					// search exits. Only the client thread can replace the active route.
+					Thread.sleep(500);
+					for (int i = 0; i < 40 && pending == this
+							&& TungstenModDataContainer.PATHFINDER.thread != null; i++) {
+						Thread.sleep(500);
 					}
-					if (!TungstenModDataContainer.PATHFINDER.stop.get()) {
-						startWithRetry(target, attempt + 1);
-					}
-				}).start();
-			}
-		};
+				} catch (InterruptedException stopped) {
+					Thread.currentThread().interrupt();
+					return;
+				}
+				if (pending == this) TungstenMod.mc.execute(() -> {
+					if (current()) startWithRetry(target, attempt + 1);
+				});
+			}, "Tungsten goto retry");
+			retry.setDaemon(true);
+			retry.start();
+		}
 	}
 }

@@ -400,6 +400,13 @@ public final class MovementQueue {
         return !running || index >= movements.size() || movements.get(index).safeToCancel();
     }
 
+    /** MovementTraverse.java:365-369. The missing block owns the player's
+     * aim and hand until the supporting surface is there. A fall or a
+     * parkour move can also veto cancellation without placing a block. */
+    public static boolean isBackplacing() {
+        return !safeToCancel() && movements.get(index) instanceof MovementTraverse;
+    }
+
     /** Which step of the chain is being executed, and how long it is. Diagnostics only. */
     public static int getIndex() {
         return index;

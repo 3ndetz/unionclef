@@ -229,6 +229,137 @@ class MobMelee(Scenario):
 
 
 
+class MobMeleeLip(Scenario):
+    """A recent melee swing, partial foot support and outward input over shallow lava."""
+    id = "mob_melee_lip"
+    tier = "gate"
+    needs_victim = False
+    duration = 24
+    bot_kit = KIT_SWORD
+    stop_on_kill = True
+
+    def build(self, arena, ctx):
+        arena.flat_field(half=14, grass=False)
+        ctx.geo["bot_spawn"] = f"0.5 {STAND_Y} 0.5 -90 0"
+        # A dry block ends at X 6. The centre of a 0.6-wide grounded player
+        # can already be in the next column. Keep a floor under the lava.
+        arena._fill(5, STAND_Y - 3, -4, 11, STAND_Y - 2, 4, "stone")
+        arena._fill(6, STAND_Y - 1, -3, 10, STAND_Y - 1, 3, "air")
+        arena._fill(6, STAND_Y - 2, -3, 10, STAND_Y - 2, 3, "lava")
+
+    def drive_start(self, ctx):
+        movement_trace.start(ctx, self.id)
+        ctx.rcon.cmd("time set midnight")
+        ctx.rcon.cmd("difficulty normal")
+        ctx.rcon.cmd("kill @e[type=zombie]")
+        ctx.rcon.cmd("scoreboard objectives add ucLipKills minecraft.killed:minecraft.zombie",
+                     allow_reject=True)
+        ctx.rcon.cmd(f"scoreboard players set {ctx.bot.name} ucLipKills 0")
+        ctx.bot.py.call("resetRunCounters")
+        # Put a single swing through the real mob controller.
+        ctx.rcon.cmd(f"execute positioned 2.5 {STAND_Y} 0.5 summon zombie "
+                     "run data merge entity @s {NoAI:1b,Health:1.0f,PersistenceRequired:1b}")
+        ctx.geo["spawned"] = _zombie_count(ctx)
+        # @test kill chooses an already tracked entity when the command runs.
+        time.sleep(2)
+        ctx.bot.cmd("@test kill")
+        # Sampling once per Scenario loop left several seconds for the
+        # old task to chase a dead zombie. Catch the actual kill instead.
+        deadline = time.monotonic() + 10
+        while ctx.rcon.score(ctx.bot.name, "ucLipKills") != 1:
+            if time.monotonic() >= deadline:
+                return
+            time.sleep(0.10)
+        killed = time.monotonic()
+        if self.stop_on_kill:
+            ctx.bot.cmd("@stop")
+        while time.monotonic() - killed < 1:
+            if str(ctx.bot.py.call("getRunnerStatus")).startswith("active=false"):
+                ctx.geo["released"] = True
+                break
+            time.sleep(0.05)
+        self.observe(ctx)
+        ctx.geo["issued"] = ctx.geo["sequence"]
+        # sillA landed 0.115 past the last full block. Reproduce the
+        # footprint, then use an outward step instead of a second hit.
+        ctx.rcon.cmd(f"tp {ctx.bot.name} 6.115 {STAND_Y} 0.5 -90 0")
+        deadline = time.monotonic() + 1
+        # A final look at the dead zombie can still rotate the player after
+        # the correction. In brickGuard the first step pointed back inland.
+        # Let the view settle before challenging the same unsupported edge.
+        while ctx.geo.get("aligned", 0) < 2 and time.monotonic() < deadline:
+            time.sleep(0.06)
+            self.observe(ctx)
+        ctx.geo["pressed"] = ctx.bot.py.call("holdKey", "forward", 550)
+        ctx.geo["delay"] = round(time.monotonic() - killed, 3)
+
+    def drive_tick(self, ctx, t):
+        self.observe(ctx)
+
+    @staticmethod
+    def observe(ctx):
+        g = ctx.geo
+        for r in movement_trace.drain(ctx):
+            if r["event"] != "end-client-tick" or "issued" not in g or r["seq"] <= g["issued"]:
+                continue
+            x, y, z = r["pos"]
+            if "contact" not in g:
+                if not (6.1 <= x < 6.3 and abs(z - 0.5) < 0.05 and r["ground"]
+                        and abs(y - STAND_Y) < 0.01):
+                    continue
+                g["contact"] = (r["seq"], round(x, 3), r["age"])
+            g["elapsed"] = r["age"] - g["contact"][2]
+            if not r["ground"] or r["lava"] or y < STAND_Y - 0.01 or r["hp"] <= 0 or x >= 6.3:
+                g.setdefault("lost", (r["seq"], round(x, 3), round(y, 3), r["lava"]))
+            error = abs((r["yaw"] + 90 + 180) % 360 - 180)
+            g["aligned"] = g.get("aligned", 0) + 1 if r["ground"] and error < 5 else 0
+            if r["keys"][0] == "F" and error < 20:
+                g["outward"] = g.get("outward", 0) + 1
+                if r["keys"].endswith("C"):
+                    g["braced"] = g.get("braced", 0) + 1
+            g["rest"] = (g.get("rest", 0) + 1 if r["keys"] == "......." and r["ground"] else 0)
+
+    def early_stop(self, ctx):
+        return "lost" in ctx.geo or (ctx.geo.get("elapsed", 0) >= 70 and ctx.geo.get("rest", 0) >= 10)
+
+    def drive_stop(self, ctx):
+        try:
+            self.observe(ctx)
+        finally:
+            super().drive_stop(ctx)
+
+    def cleanup(self, ctx):
+        try:
+            movement_trace.stop(ctx)
+        finally:
+            super().cleanup(ctx)
+
+    def judge(self, ctx):
+        g = ctx.geo
+        kills = ctx.rcon.score(ctx.bot.name, "ucLipKills")
+        yield Criterion("one kill credited before the correction",
+                        g.get("spawned") == 1 and kills == 1 and "issued" in g, f"kills={kills}")
+        yield Criterion("target released before the test step",
+                        bool(g.get("released") and 0 <= g.get("delay", 10) < 2),
+                        f"stopCommand={self.stop_on_kill} released={g.get('released')} delay={g.get('delay')}")
+        yield Criterion("grounded across the rim with outward input",
+                        bool(g.get("contact") and g.get("pressed") and g.get("outward")),
+                        f"contact={g.get('contact')} outward={g.get('outward')}")
+        yield Criterion("sneak protected the outward step without losing support",
+                        bool(g.get("braced") and g["braced"] == g.get("outward")
+                             and "lost" not in g and ctx.deaths() == 0),
+                        f"braced={g.get('braced')} lost={g.get('lost')}")
+        yield Criterion("all movement keys released after melee",
+                        g.get("elapsed", 0) >= 70 and g.get("rest", 0) >= 10,
+                        f"elapsed={g.get('elapsed')} rest={g.get('rest')}")
+
+
+class MobMeleeRelease(MobMeleeLip):
+    """Same step after a kill, without a bench stop between the two."""
+    id = "mob_melee_release"
+    stop_on_kill = False
+
+
 class MobTrioNoDamage(MobMelee):
     """THREE zombies at once, and the bot must not lose a single point of health.
 
@@ -273,14 +404,39 @@ class MobTrioNoDamage(MobMelee):
         ctx.rcon.cmd(f"effect give {ctx.bot.name} minecraft:instant_health 1 10 true")
         time.sleep(0.5)
         ctx.bot.py.try_call("resetRunCounters")
-        # Spread them out: three in a line would be a queue, three around the bot is a fight.
+        movement_trace.start(ctx, self.id)
+        # Keep the original three directions and two seconds of live exposure.
         for x, z in ((5.5, 0.5), (-4.5, 3.5), (0.5, -5.5)):
             ctx.rcon.cmd(f"summon zombie {x} {STAND_Y} {z}")
         ctx.geo["spawned"] = _zombie_count(ctx)
         time.sleep(2)
+        ctx.geo["issued_ms"] = time.time_ns() // 1_000_000
         ctx.bot.cmd("@test kill")
 
+    def drive_tick(self, ctx, t):
+        g = ctx.geo
+        for row in movement_trace.drain(ctx):
+            if row["event"] != "end-client-tick":
+                continue
+            if row["epochMs"] < g["issued_ms"]:
+                g["hp_before_command"] = row["hp"]
+            if row["hp"] < 20:
+                g.setdefault("first_damage_ms", row["epochMs"] - g["issued_ms"])
+            if "KillEntityTask" in row["tasks"]:
+                g.setdefault("first_task_ms", row["epochMs"] - g["issued_ms"])
+            if row.get("meleeGuard"):
+                g.setdefault("first_swing_ms", row["epochMs"] - g["issued_ms"])
+
+    def cleanup(self, ctx):
+        movement_trace.stop(ctx)
+        super().cleanup(ctx)
+
     def judge(self, ctx):
+        g = ctx.geo
+        yield Criterion("damage and engagement relative to the command", True,
+                        f"pre_hp={g.get('hp_before_command')} first_damage_ms={g.get('first_damage_ms')} "
+                        f"task_ms={g.get('first_task_ms')} melee_guard_ms={g.get('first_swing_ms')}",
+                        gate=False)
         killed = _zombie_count(ctx) == 0
         ticks = _tung_ticks(ctx)
         hps = [s["bot_hp"] for s in ctx.samples if s.get("bot_hp") is not None]
@@ -1039,6 +1195,98 @@ class SkeletonDodge(MobMelee):
                         gate=False)
 
 
+class MobLastTool(MobMelee):
+    """brickA after its axe broke. One stone pick in the pack, no sword."""
+    id = "mob_last_tool"
+    bot_kit = ["item replace entity {name} weapon.mainhand with air",
+               "item replace entity {name} inventory.0 with stone_pickaxe"]
+
+    def drive_start(self, ctx):
+        # The regular melee arena cannot spend the pick mining on the way.
+        r, player = ctx.rcon, ctx.bot.name
+        r.cmd(f"clear {player}", allow_reject=True)
+        for command in self.bot_kit:
+            r.cmd(command.format(name=player))
+        for key, stat in (("ucToolUse", "used:minecraft.stone_pickaxe"),
+                          ("ucToolKills", "killed:minecraft.zombie")):
+            r.cmd(f"scoreboard objectives add {key} minecraft.{stat}", allow_reject=True)
+            r.cmd(f"scoreboard players set {player} {key} 0")
+        ctx.geo["held_at_start"] = r.held_item(player)
+        ctx.geo["pick_at_start"] = r.cmd(f"clear {player} stone_pickaxe 0")
+        if ctx.geo["held_at_start"] or not re.search(r"\b1 matching item", ctx.geo["pick_at_start"]):
+            raise RuntimeError(f"expected a single stowed pick, got {ctx.geo['pick_at_start']}")
+        super().drive_start(ctx)
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        uses = ctx.rcon.score(ctx.bot.name, "ucToolUse")
+        kills = ctx.rcon.score(ctx.bot.name, "ucToolKills")
+        yield Criterion("one kill credited to the player", kills == 1, f"kills={kills}")
+        yield Criterion("used the stowed pick in combat", uses is not None and uses > 0,
+                        f"stone_pickaxe uses={uses}")
+
+
+class MobWitherInterception(MobMelee):
+    """Pursue one stationary target with a live wither skeleton in the way."""
+    id = "mob_wither_intercept"
+    duration = 40
+    bot_kit = ["item replace entity {name} weapon.mainhand with stone_sword",
+               "item replace entity {name} weapon.offhand with shield",
+               "item replace entity {name} armor.head with golden_helmet"]
+
+    def _start_prepared_zombie(self, ctx):
+        # Playground.java:323-330 picks the zombie. The skeleton is a
+        # separate threat to be dealt with by defence, never the command.
+        r, player = ctx.rcon, ctx.bot.name
+        if not str(ctx.bot.py.call("getRunnerStatus")).startswith("active=false"):
+            raise RuntimeError("withers require an inactive runner during setup")
+        r.cmd("kill @e[type=wither_skeleton]", allow_reject=True)
+        for key, stat in (("ucBlocker", "killed:minecraft.wither_skeleton"),
+                          ("ucPursued", "killed:minecraft.zombie"),
+                          ("ucHit", "custom:minecraft.damage_taken")):
+            r.cmd(f"scoreboard objectives add {key} minecraft.{stat}", allow_reject=True)
+            r.cmd(f"scoreboard players set {player} {key} 0")
+        ctx.geo["entered_mob_fixture"] = True
+        for kind, x in (("zombie", 10.5), ("wither_skeleton", 4.5)):
+            r.cmd(f"execute positioned {x} {STAND_Y} 0.5 summon {kind} "
+                  "run data merge entity @s {NoAI:1b,PersistenceRequired:1b}")
+        time.sleep(2)
+        for kind in ("zombie", "wither_skeleton"):
+            if _count(ctx, kind) != 1 or r.entity_float(f"@e[type={kind},limit=1]", "NoAI") != 1:
+                raise RuntimeError(f"expected a single paused {kind}")
+        if ctx.bot.health() != 20:
+            raise RuntimeError("damaged during setup")
+        reply = r.cmd("data merge entity @e[type=wither_skeleton,limit=1] {NoAI:0b}")
+        if "Modified entity data" not in reply:
+            raise RuntimeError(f"could not activate the skeleton: {reply}")
+        ctx.bot.cmd("@test kill")
+        ctx.geo["active"] = False
+
+    def drive_tick(self, ctx, t):
+        if not ctx.geo["active"]:
+            ctx.geo["active"] = str(ctx.bot.py.call("getRunnerStatus")).startswith("active=true")
+        blocker = ctx.rcon.score(ctx.bot.name, "ucBlocker")
+        pursued = ctx.rcon.score(ctx.bot.name, "ucPursued")
+        if blocker or pursued:
+            ctx.geo.setdefault("first", (blocker, pursued))
+        ctx.geo["done"] = blocker == pursued == 1
+
+    def early_stop(self, ctx):
+        return ctx.geo.get("done") or ctx.deaths() > 0
+
+    def judge(self, ctx):
+        blocker = ctx.rcon.score(ctx.bot.name, "ucBlocker")
+        pursued = ctx.rcon.score(ctx.bot.name, "ucPursued")
+        damage = ctx.rcon.score(ctx.bot.name, "ucHit")
+        first = ctx.geo.get("first")
+        yield Criterion("pursuit activated", bool(ctx.geo.get("active")))
+        yield Criterion("killed the skeleton before the target", first == (1, 0), f"first={first}")
+        yield Criterion("both kills credited", blocker == pursued == 1,
+                        f"wither_skeleton={blocker} zombie={pursued}")
+        yield Criterion("no hit during the interception", damage == 0 and ctx.deaths() == 0,
+                        f"damage_taken={damage} tenths of HP")
+
+
 class MobWeaponFromPack(MobMelee):
     """The sword is in the PACK and the hand is EMPTY. Does the bot arm itself?
 
@@ -1688,6 +1936,26 @@ class _RoofTrace(MobEndermenLowRoof):
             if ("correction" in ctx.geo and row["seq"] > ctx.geo["correction"]
                     and abs(x + 0.08) < 0.001 and abs(y - STAND_Y) < 0.001 and abs(z - 0.5) < 0.001):
                 ctx.geo.setdefault("at_edge", sample)
+                if "age" in row:
+                    ctx.geo.setdefault("edge_age", row["age"])
+            if "edge_age" in ctx.geo and "age" in row:
+                # Trace sequence also counts events within a client tick.
+                # A return can immediately overshoot the centre (stowReturn).
+                g = ctx.geo
+                age = row["age"]
+                delta = age - g["edge_age"]
+                moving = row["keys"][:4] != "...."
+                if moving:
+                    g.setdefault("first_key_ticks", delta)
+                if age != g.get("previous_age", age - 1) + 1:
+                    g["quiet_centre"] = 0
+                g["previous_age"] = age
+                if grounded and not moving and 0 <= x < 1 and 0 <= z < 1:
+                    g["quiet_centre"] = g.get("quiet_centre", 0) + 1
+                    if g["quiet_centre"] == 20:
+                        g.setdefault("settled_ticks", delta - 19)
+                else:
+                    g["quiet_centre"] = 0
             if "EndermanShelterTask" in tasks:
                 ctx.geo["last_shelter"] = sample
                 if "GetToBlockTask" in tasks:
@@ -1746,6 +2014,11 @@ class MobEndermenReturn(_RoofTrace):
         yield Criterion("regained the centre without a chase or retreat",
                         bool(edge and back and back[0] > edge[0] and not ctx.geo.get("handoffs")),
                         f"returned={back} handoffs={ctx.geo.get('handoffs')}")
+        key = ctx.geo.get("first_key_ticks")
+        settled = ctx.geo.get("settled_ticks")
+        yield Criterion("moved back and stayed in the centre for 20 consecutive quiet ticks",
+                        key is not None and settled is not None and 0 <= key < settled,
+                        f"first movement={key} start of quiet hold={settled} client ticks after correction")
 
 
 class MobEndermenPostEdge(_RoofTrace):
@@ -2348,7 +2621,7 @@ class ArrowDodgeLedge(ArrowDodge):
         yield from super().judge(ctx)
 
 
-SCENARIOS = [MobMelee, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
+SCENARIOS = [MobMelee, MobMeleeLip, MobMeleeRelease, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobLastTool, MobWitherInterception, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
              MobEndermenShelter, MobEndermenPillar, MobEndermenPacked, MobEndermenNeighbour, MobEndermenCanopy, MobEndermenAwning, MobEndermenPost, MobEndermenPostEdge, MobEndermenLowRoof,
              MobEndermenReturn, MobEndermenAlcove, MobEndermenSideView, MobEndermenSeparateFloor, MobEndermenDistantWall,
              MobEndermenForestShelf,

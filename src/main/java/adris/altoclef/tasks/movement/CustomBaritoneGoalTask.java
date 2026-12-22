@@ -411,6 +411,11 @@ public abstract class CustomBaritoneGoalTask extends Task implements ITaskRequir
         // position reads the cell below the one the body stands in).
         net.minecraft.util.math.BlockPos at =
                 kaptainwutax.tungsten.path.movements.RotationHelper.playerFeet(AltoClef.getInstance().getPlayer());
+        // Baritone PathingBehavior.java:153-157 only evaluates arrival
+        // after the current movement finishes. The player's body can
+        // overlap the goal before its floor exists. In roomA this ended
+        // a chunk search on Z 160 with the last support still at Z 159.
+        if (!kaptainwutax.tungsten.path.movements.MovementQueue.safeToCancel()) return false;
         boolean done = reachedAt(AltoClef.getInstance(), g, at, true);
         // ⛔ PASSING THROUGH THE GOAL IN MID-AIR IS NOT ARRIVING. baritone reports AT_GOAL only when
         // the current path has finished (PathingBehavior.java:154-157), and its movements finish
@@ -548,6 +553,10 @@ public abstract class CustomBaritoneGoalTask extends Task implements ITaskRequir
     public static void stopOrphanRoute() {
         if (!kaptainwutax.tungsten.TungstenConfig.get().routeDiesWithItsDrive) return;
         if (System.currentTimeMillis() - lastDriveTickMs < ORPHAN_ROUTE_MS) return;
+        // PathExecutor.java:287-289. Losing the drive does not finish a
+        // movement. In archBridgeTrace row 49 this stop released sneak
+        // with 0.005 blocks still touching the last support.
+        if (!kaptainwutax.tungsten.path.movements.MovementQueue.safeToCancel()) return;
         if (PlannedEscape.armedFrom() != null || kaptainwutax.tungsten.task.FastNavigator.hasExactCell()) return;
         boolean nav = kaptainwutax.tungsten.task.FastNavigator.isActive();
         boolean queue = kaptainwutax.tungsten.path.movements.MovementQueue.isRunning();
@@ -778,7 +787,11 @@ public abstract class CustomBaritoneGoalTask extends Task implements ITaskRequir
         // MovementTraverse.java:365-369. A replan can start a walker or
         // queue that releases sneak over an unfinished bridge (shelterK).
         var placer = kaptainwutax.tungsten.TungstenModDataContainer.EXECUTOR;
-        if (placer != null && placer.ownsPlaceInputs()) {
+        // driveReach also tests the ray and can stop the navigator before
+        // the task finishes. In spanTools row 43 the queue still vetoed
+        // cancellation at X=3.192. Row 44 had no queue at X=3.305.
+        if ((placer != null && placer.ownsPlaceInputs())
+                || kaptainwutax.tungsten.path.movements.MovementQueue.isBackplacing()) {
             checker.reset();
             setDebugState("Placing bridge support");
             return true;
@@ -1464,11 +1477,25 @@ public abstract class CustomBaritoneGoalTask extends Task implements ITaskRequir
             // when the leg needs one, so it is the engine for a near goal the physics approach
             // is not closing: at once when the goal cell cannot be stood in (it must be dug to),
             // and after 2.5 s of the body not moving otherwise.
-            if (kaptainwutax.tungsten.TungstenConfig.get().nearGoalEscalatesToBuild
+            // GoalBlock.java:58-59 requires the right cell. The normal
+            // physics search returns immediately inside its arrival radius.
+            // In latchReturn it said "Already at target" five times while
+            // the player was 0.08 blocks outside. Give the open last step
+            // straight to the block planner, with the original goal test.
+            // A previous follow or flee can leave a smaller minDistPath.
+            // Even when physics did run, sillNear took four ticks twice
+            // for the same adjacent step. Use the same cell test in both modes.
+            boolean exactStep = kaptainwutax.tungsten.path.PathFinder.withinStartTolerance(distToGoal)
+                    && goal instanceof AltoGoal.Block block && snappedGoalCell == null
+                    && !block.reached(mod.getPlayer().getBlockPos())
+                    && block.pos().getY() == mod.getPlayer().getBlockPos().getY()
+                    && mod.getPlayer().isOnGround() && !inWater && !mod.getPlayer().isInLava()
+                    && standable(mod.getWorld(), block.pos().getX(), block.pos().getY(), block.pos().getZ());
+            if ((exactStep || (kaptainwutax.tungsten.TungstenConfig.get().nearGoalEscalatesToBuild
+                    && kaptainwutax.tungsten.TungstenConfig.get().allowBreak))
                     && distToGoal <= 4.0
                     && !kaptainwutax.tungsten.task.FastNavigator.isActive()
-                    && nowMs >= twFnCooldownUntilMs
-                    && kaptainwutax.tungsten.TungstenConfig.get().allowBreak) {
+                    && nowMs >= twFnCooldownUntilMs) {
                 net.minecraft.util.math.BlockPos gCell = net.minecraft.util.math.BlockPos.ofFloored(gp);
                 boolean goalUnwalkable = !standable(mod.getWorld(), gCell.getX(), gCell.getY(), gCell.getZ());
                 if (twNearStillPos == null || plNow.distanceTo(twNearStillPos) > 0.3) {
@@ -1481,12 +1508,12 @@ public abstract class CustomBaritoneGoalTask extends Task implements ITaskRequir
                 // blocks from the shore. The block planner answers in milliseconds and, while the
                 // escape swims (RouteHazards.lavaSwim), plans across the lava surface.
                 boolean burning = kaptainwutax.tungsten.path.RouteHazards.lavaSwim && mod.getPlayer().isInLava();
-                if (goalUnwalkable || stillTooLong || burning) {
+                if (exactStep || goalUnwalkable || stillTooLong || burning) {
                     kaptainwutax.tungsten.task.BlockPathWalker.stop();
                     kaptainwutax.tungsten.path.movements.MovementQueue.stop();
                     if (ex != null) ex.stop = false;
                     // G69: the goal decides arrival -- the navigator gets this task's own verdict
-            kaptainwutax.tungsten.task.FastNavigator.start(gp, at -> reachedAt(mod, goal, at, false));
+                    kaptainwutax.tungsten.task.FastNavigator.start(gp, at -> reachedAt(mod, goal, at, false));
                     twFnGoal = gCell;
                     twFnCooldownUntilMs = nowMs + 12000;
                     twNearStillPos = null;

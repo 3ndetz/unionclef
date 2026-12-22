@@ -57,6 +57,7 @@ public class TungstenModDataContainer {
     /** Active placement primitives own the hand, aim and movement until their step finishes. */
     public static boolean builderOwnsInputs() {
         return (EXECUTOR != null && EXECUTOR.isPlacingNow())
+                || kaptainwutax.tungsten.path.movements.MovementQueue.isBackplacing()
                 || kaptainwutax.tungsten.task.PillarTask.isActive()
                 || kaptainwutax.tungsten.task.BridgeTask.isActive();
     }

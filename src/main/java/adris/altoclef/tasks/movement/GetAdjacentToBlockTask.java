@@ -44,7 +44,8 @@ public class GetAdjacentToBlockTask extends CustomBaritoneGoalTask implements IT
 
     @Override
     public boolean isFinished() {
-        return super.isFinished() || LookHelper.getReach(block).isPresent();
+        return adris.altoclef.control.Nav.isSafeToCancel()
+                && (super.isFinished() || LookHelper.getReach(block).isPresent());
     }
 
     @Override

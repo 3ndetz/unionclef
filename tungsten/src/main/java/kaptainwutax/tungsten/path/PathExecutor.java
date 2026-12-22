@@ -625,10 +625,10 @@ public class PathExecutor {
 		    stop = false;
 		    TungstenModRenderContainer.RUNNING_PATH_RENDERER.clear();
 		    TungstenModRenderContainer.BLOCK_PATH_RENDERER.clear();
-		    if (cb != null) {
-		    	cb.run();
-		    	cb = null;
-		    }
+		    // A completion can arm the next leg. Consume only this one.
+		    Runnable completion = cb;
+		    cb = null;
+		    if (completion != null) completion.run();
 	    } else {
 		    // ⛔ BARITONE'S costVerificationLookahead, FOR A REPLAY (G108 nether, 2026-09-23). The
 		    // physics search prunes lava states (Node.java), so the PLAN is lava-free -- but this

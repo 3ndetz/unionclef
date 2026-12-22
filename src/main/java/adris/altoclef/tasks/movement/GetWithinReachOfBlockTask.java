@@ -68,7 +68,7 @@ public class GetWithinReachOfBlockTask extends GetWithinRangeOfBlockTask {
 
     @Override
     public boolean isFinished() {
-        return LookHelper.getReach(blockPos).isPresent();
+        return adris.altoclef.control.Nav.isSafeToCancel() && LookHelper.getReach(blockPos).isPresent();
     }
 
     @Override

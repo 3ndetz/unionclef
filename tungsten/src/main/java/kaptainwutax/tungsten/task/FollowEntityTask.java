@@ -45,6 +45,10 @@ public class FollowEntityTask {
      *  fewer than two cells and the plan was dropped with no alternative; `physicsFallbacks` =
      *  times the physics search was asked instead. Read over py4j as chaseStats. */
     public static volatile int planCalls, planUsable, planTooShort, physicsFallbacks;
+    // Both calls to FastPlanner below start from the player, including the
+    // one inside startFind that bypasses planCalls. Keep them distinct from
+    // a physics refinement started at the end of an existing block route.
+    public static volatile long blockSearches, physicsSearches;
     /** Of the cells a chase route contains, how many the PORTED movements could actually take —
      *  they cover flat cardinal steps only. The ratio says whether unit 2 as ported can drive a
      *  chase over terrain at all. */
@@ -80,6 +84,7 @@ public class FollowEntityTask {
 
     // ── TRAILING ────────────────────────────────────────────────────────────────
     private static final TrailTracker trail = new TrailTracker("FollowEntity");
+    private static final PursuitLane lane = new PursuitLane();
 
     // ─────────────────────────────────────────────────────────────────────────────
 
@@ -107,6 +112,7 @@ public class FollowEntityTask {
     }
 
     private static void resetState() {
+        lane.clear();
         targetEntity       = null;
         lastKnownPos       = null;
         lastTargetPos      = null;
@@ -121,6 +127,7 @@ public class FollowEntityTask {
     }
 
     public static void stop() {
+        lane.clear();
         // A chase that started the queue must also be able to end it — see StopCommand.
         kaptainwutax.tungsten.path.movements.MovementQueue.stop();
         active             = false;
@@ -143,6 +150,7 @@ public class FollowEntityTask {
     /** Update target entity without resetting pathfinding state. */
     public static void updateTarget(Entity entity) {
         if (entity != targetEntity) {
+            lane.clear();
             targetEntity = entity;
         }
     }
@@ -173,10 +181,12 @@ public class FollowEntityTask {
         boolean hasEntity;
 
         if (targetEntity != null && !targetEntity.isRemoved()) {
+            lane.observe(targetEntity.getEntityPos());
             targetPos    = snapToGround(world, targetEntity);
             lastKnownPos = targetPos;
             hasEntity    = true;
         } else if (lastKnownPos != null) {
+            lane.clear();
             // The entity object is gone — but on a long chase that usually means the
             // prey simply ran out of the client's tracking range, not that it
             // vanished. Stopping there is why a 150-block chase died silently with
@@ -234,6 +244,16 @@ public class FollowEntityTask {
                 effectiveTarget = wp;
             }
         }
+        boolean bypass = false;
+        boolean queueRunning = kaptainwutax.tungsten.path.movements.MovementQueue.isRunning();
+        if (hasEntity && !leapActive && !queueRunning && steerCooldownTicks == 0
+                && effectiveTarget == targetPos && hasLineOfSight(player, targetPos.add(0, 1, 0))) {
+            Vec3d next = lane.next(world, player.getEntityPos(), targetEntity.getEntityPos());
+            if (next != null) {
+                effectiveTarget = next;
+                bypass = true;
+            }
+        }
         double effectiveDist = player.getEntityPos().distanceTo(effectiveTarget);
 
         // ── LIVE DIRECT-STEER (moving target with a clear line) ───────────────
@@ -263,9 +283,8 @@ public class FollowEntityTask {
         // THE QUEUE OWNS THE BODY WHILE IT RUNS, SO DO NOT STEER OVER IT. steerLive() would set
         // the walker active with a fresh direct target that the mixin never ticks — a zombie
         // owner that resumes a stale steer the moment the chain ends.
-        boolean queueRunning = kaptainwutax.tungsten.path.movements.MovementQueue.isRunning();
         if (hasEntity && !leapActive && !queueRunning && steerCooldownTicks == 0
-                && effectiveDist > Math.max(closeEnough, 1.5)
+                && (bypass || effectiveDist > Math.max(closeEnough, 1.5))
                 && hasLineOfSight(player, effectiveTarget.add(0, 1.0, 0))) {  // body-centre, not feet (terrain lips)
             steerTicks++;
             // keep the drift-prone physics path OFF so it can't seize the executor
@@ -282,7 +301,7 @@ public class FollowEntityTask {
             if (TungstenModDataContainer.EXECUTOR != null
                     && TungstenModDataContainer.EXECUTOR.isRunning())
                 TungstenModDataContainer.EXECUTOR.stop = true;
-            BlockPathWalker.steerLive(effectiveTarget);
+            BlockPathWalker.steerLive(effectiveTarget, bypass);
             steerRequestedLastTick = true;
             lastTargetPos = effectiveTarget;
             tickCounter = 0;
@@ -347,6 +366,7 @@ public class FollowEntityTask {
             // the navigator's leg planning from scratch on every re-aim, which is the opposite of
             // AC-1.2. Extending a plan towards a moving target is the thing that has to be built;
             // pointing a static-goal navigator at a runner is not it.
+            blockSearches++;
             var res = kaptainwutax.tungsten.path.fast.FastPlanner.plan(
                     world, planStart(world, player),
                     net.minecraft.util.math.BlockPos.ofFloored(effectiveTarget),
@@ -512,6 +532,7 @@ public class FollowEntityTask {
         // cap, and expands 202 nodes in 1.7 ms. Per TODOS.md AC-2.1 the block route comes FIRST
         // and physics stays the last resort — which is what the physics search below now is.
         if (kaptainwutax.tungsten.TungstenConfig.get().followBlockPathFinderEnabled && dist > 6) {
+            blockSearches++;
             var fastRes = kaptainwutax.tungsten.path.fast.FastPlanner.plan(
                     world, planStart(world, player),
                     net.minecraft.util.math.BlockPos.ofFloored(target),
@@ -614,6 +635,7 @@ public class FollowEntityTask {
             var cell = bfsGuide.get(leg);
             physicsGoal = new Vec3d(cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5);
         }
+        physicsSearches++;
         TungstenModDataContainer.PATHFINDER.find(world, physicsGoal, player);
     }
 

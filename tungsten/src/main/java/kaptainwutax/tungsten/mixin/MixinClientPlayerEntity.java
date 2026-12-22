@@ -40,6 +40,9 @@ public abstract class MixinClientPlayerEntity extends AbstractClientPlayerEntity
 	@org.spongepowered.asm.mixin.Unique
 	private static boolean tungsten$wasDriving = false;
 
+	@org.spongepowered.asm.mixin.Unique
+	private boolean tungsten$wasGuardSneaking;
+
     /** Suppress flight double-taps without changing the server-owned abilities.
      * The executor used to restore a cached allowFlying value after mining,
      * including jobs that never captured it. Its pre-login default was true,
@@ -261,6 +264,7 @@ public abstract class MixinClientPlayerEntity extends AbstractClientPlayerEntity
 		// fights a mob, so the guard slept through every such fight. A nether run on 0.95.41 went 21
 		// minutes and 10 of 14 pearls, then "was doomed to fall by Enderman": knocked off a rim 22
 		// blocks up with no movement driver at all. VoidGuard.meleeEngaged() is 3 s after the last swing.
+		boolean tungsten$guardSneaking = false;
 		if ((kaptainwutax.tungsten.task.RunAwayTask.isActive()
 				|| kaptainwutax.tungsten.task.PunkPlayerTask.isActive()
 				|| kaptainwutax.tungsten.task.BowShooter.isActive()
@@ -284,6 +288,7 @@ public abstract class MixinClientPlayerEntity extends AbstractClientPlayerEntity
 				kaptainwutax.tungsten.task.BlockPathWalker.guardYieldedToRoute++;
 			} else {
 				kaptainwutax.tungsten.combat.VoidGuard.protect((ClientPlayerEntity)(Object)this, this.getEntityWorld());
+				tungsten$guardSneaking = MinecraftClient.getInstance().options.sneakKey.isPressed();
 			}
 		}
 
@@ -315,19 +320,25 @@ public abstract class MixinClientPlayerEntity extends AbstractClientPlayerEntity
 				|| kaptainwutax.tungsten.task.PillarTask.isActive()
 				|| kaptainwutax.tungsten.task.SlimeBounceTask.isActive()
 				|| (TungstenModDataContainer.PATHFINDER != null && TungstenModDataContainer.PATHFINDER.active.get());
-		if (tungsten$wasDriving && !tungsten$driving) {
+		// Never undo the guard on the exact tick the driver goes idle.
+		// A swing can outlive that driver. Release its sneak once on expiry
+		// unless a planned route has taken over the movement keys.
+		if (!tungsten$driving && (tungsten$wasDriving || tungsten$wasGuardSneaking)) {
 			var opts = MinecraftClient.getInstance().options;
 			if (opts != null) {
 				// Release ONLY the keys a task forces that the human player won't be holding
 				// (sneak/attack/use). Leaving WASD/sprint/jump alone avoids clobbering the
 				// user's own held movement on this single transition tick — while still
 				// clearing the reported stuck SHIFT.
-				opts.sneakKey.setPressed(false);
-				opts.attackKey.setPressed(false);
-				opts.useKey.setPressed(false);
+				if (!tungsten$guardSneaking) opts.sneakKey.setPressed(false);
+				if (tungsten$wasDriving) {
+					opts.attackKey.setPressed(false);
+					opts.useKey.setPressed(false);
+				}
 			}
 		}
 		tungsten$wasDriving = tungsten$driving;
+		tungsten$wasGuardSneaking = tungsten$guardSneaking;
 
 		if(!this.getAbilities().flying) {
 			Agent.INSTANCE = Agent.of((ClientPlayerEntity)(Object)this, MinecraftClient.getInstance().options);
