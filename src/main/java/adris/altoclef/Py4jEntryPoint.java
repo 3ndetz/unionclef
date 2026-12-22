@@ -5828,8 +5828,12 @@ public class Py4jEntryPoint {
                 // in it and slow for a tick at a step landing, and reported arrived mid-route (bench
                 // carpet_to_platform: "arrived" at 0.9 s, then the body walked on into the next cell).
                 // The navigator's own exact arrival also checks the coast, and then it stops.
+                // ...and the navigator's own verdict is "arrived": a route it GAVE UP on also leaves it
+                // inactive, and a body sliding through the goal cell at that moment read arrived=true
+                // and was gone a second later (bench deck_to_ladder_mid, 2026-12-22).
                 if (_gotoExact) out.put("arrived", inCell && settled
-                        && !kaptainwutax.tungsten.task.FastNavigator.isActive());
+                        && !kaptainwutax.tungsten.task.FastNavigator.isActive()
+                        && "arrived".equals(kaptainwutax.tungsten.task.FastNavigator.lastOutcome));
             }
             out.put("navActive", kaptainwutax.tungsten.task.FastNavigator.isActive());
             // How the last route ended: running / arrived / "unreachable: <why> at <cell>" / stopped /

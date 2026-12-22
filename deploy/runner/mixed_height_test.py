@@ -149,7 +149,12 @@ for name, (start, goal, goal_y) in list(SHIPS.items()) + list(LADDERS.items()):
             break
     time.sleep(1.0)
     pose = bot.py.call("getSelfPose")
-    in_goal = int(pose["x"] // 1) == goal[0] and int(pose["z"] // 1) == goal[2] and abs(pose["y"] - goal_y) < 0.6
+    # In the goal CELL a second after arrival, by the navigator's slab-aware feet cell. The old
+    # |y - goal| < 0.6 assumed a floor: a body held on a ladder hangs anywhere in its cell (held at
+    # y -57.22 in cell -58 read as a miss).
+    st_after = bot.py.call("pathStatus")
+    in_goal = (int(pose["x"] // 1) == goal[0] and int(pose["z"] // 1) == goal[2]
+               and st_after.get("feetCell") == g.get("goal"))
     ok = arrived_s is not None and st.get("inCell") is True and in_goal
     fails += 0 if ok else 1
     print(json.dumps({

@@ -799,7 +799,10 @@ public class BlockPathWalker {
         // The last waypoint on a ladder is done only once the body is HELD there (sneaking, not
         // sliding: vertical speed above -0.12); finishing it while sliding stopped the walker and its
         // sneak with it, and the body slid out of the goal cell (bench deck_to_ladder_mid).
+        // Only at the ROUTE's goal: a walker leg can end mid-ladder too, and holding there parked the
+        // body one cell above the goal for six seconds until the navigator gave up (bench mid probe).
         boolean ladderGoalNotHeld = onLadderNow && waypointIdx == path.size() - 1
+                && FastNavigator.isActive() && wp.equals(FastNavigator.lastPlanGoal)
                 && TungstenConfig.get().exactArrivalHoldsLadder && !player.isOnGround()
                 && player.getVelocity().y <= -0.12;
         if (!returningToSupport && !landingAtRisk && !holdCorner && dist < 1.5 && (!onLadderNow || Math.abs(playerPos.y - wpPos.y) < 0.4)
@@ -868,6 +871,7 @@ public class BlockPathWalker {
                     // (MovementPillar.java:282-286). Only for the route's last waypoint, the cell the
                     // body is in: on the way down it still lets go and slides.
                     boolean holdHere = wp.equals(cell) && waypointIdx == path.size() - 1
+                            && FastNavigator.isActive() && wp.equals(FastNavigator.lastPlanGoal)
                             && kaptainwutax.tungsten.TungstenConfig.get().exactArrivalHoldsLadder;
                     lmc.options.forwardKey.setPressed(!centred);
                     lmc.options.sprintKey.setPressed(false);
