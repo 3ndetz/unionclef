@@ -5,6 +5,7 @@ import adris.altoclef.Debug;
 import adris.altoclef.multiversion.blockpos.BlockPosVer;
 import adris.altoclef.tasks.ResourceTask;
 import adris.altoclef.tasks.construction.PutOutFireTask;
+import adris.altoclef.tasks.movement.CombatShelterTask;
 import adris.altoclef.tasks.entity.KillEntitiesTask;
 import adris.altoclef.tasks.movement.DefaultGoToDimensionTask;
 import adris.altoclef.tasks.movement.GetToBlockTask;
@@ -30,6 +31,15 @@ public class CollectBlazeRodsTask extends ResourceTask {
     private static final double SPAWNER_BLAZE_RADIUS = 32;
     private static final double TOO_LITTLE_HEALTH_BLAZE = 10;
     private static final int TOO_MANY_BLAZES = 5;
+    /**
+     * Below this the hunt waits behind walls. One volley and the fire it leaves cost about 9, a
+     * wither skeleton's hit and its wither about 13. Fortress replay of 2026-12-22: the bot had
+     * recovered from 3.5 to 9.5 health, went straight back after a blaze and burned.
+     */
+    private static final float HUNT_HEALTH = 16;
+    private static final long RECOVER_RETRY_MS = 15_000L;
+    private CombatShelterTask _recover;
+    private long _recoverRetryMs;
     private final int _count;
     private final Task _searcher = new SearchChunkForBlockTask(Blocks.NETHER_BRICKS);
 
@@ -62,6 +72,12 @@ public class CollectBlazeRodsTask extends ResourceTask {
         if (WorldHelper.getCurrentDimension() != Dimension.NETHER) {
             setDebugState("Going to nether");
             return new DefaultGoToDimensionTask(Dimension.NETHER);
+        }
+
+        Task recover = recoverFirst(mod);
+        if (recover != null) {
+            setDebugState("Healing before the next blaze");
+            return recover;
         }
 
         Optional<Entity> toKill = Optional.empty();
@@ -131,6 +147,26 @@ public class CollectBlazeRodsTask extends ResourceTask {
         // We need to find our fortress.
         setDebugState("Searching for fortress/Traveling around fortress");
         return _searcher;
+    }
+
+    /** The walls to heal behind, or null when fit to hunt or when healing is not on offer. */
+    private Task recoverFirst(AltoClef mod) {
+        var player = mod.getPlayer();
+        long now = System.currentTimeMillis();
+        if (_recover != null) {
+            if (!_recover.isFinished()) return _recover;
+            if (player.getHealth() < HUNT_HEALTH) _recoverRetryMs = now + RECOVER_RETRY_MS;
+            _recover = null;
+            return null;
+        }
+        boolean canHeal = mod.getFoodChain().hasFood() || player.getHungerManager().getFoodLevel() >= 18;
+        if (player.getHealth() >= HUNT_HEALTH || !canHeal || now < _recoverRetryMs
+                || !player.isOnGround() || player.isTouchingWater() || player.isInLava()
+                || kaptainwutax.tungsten.helpers.BlockPlaceHelper.scaffoldCount(player) < CombatShelterTask.BLOCKS_NEEDED) {
+            return null;
+        }
+        _recover = new CombatShelterTask(null);
+        return _recover;
     }
 
     private boolean isValidBlazeSpawner(AltoClef mod, BlockPos pos) {

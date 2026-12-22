@@ -634,6 +634,50 @@ public class MobDefenseChain extends SingleTaskChain {
                 || e.getMainHandStack().getItem() instanceof net.minecraft.item.RangedWeaponItem;
     }
 
+    private long holdEdgeSinceMs, holdEdgeRetryMs;
+    private static final long HOLD_EDGE_MS = 20_000L, HOLD_EDGE_RETRY_MS = 40_000L;
+
+    /**
+     * A tall melee mob on the far side of a drop: let it come, do not build a bridge to it.
+     *
+     * <p>The kill task closes in on whatever it is given, and out of a tunnel into a fortress that
+     * meant a plank over a 13-block drop with the crowd at the other end: knocked off it, 19 to 6
+     * health (fortress replay of 2026-12-22). What gets across is struck at the edge like any mob
+     * in reach. For a limited time only, or one that never comes would keep us here for good.
+     */
+    private boolean holdTheEdge(AltoClef mod, Entity target) {
+        long now = System.currentTimeMillis();
+        if (!isAvoidedMob(target) || shootsFromAfar((LivingEntity) target) || now < holdEdgeRetryMs
+                || target.distanceTo(mod.getPlayer()) <= FINISH_CONTACT_RANGE || !dropBetween(mod, target)) {
+            return false;
+        }
+        if (holdEdgeSinceMs == 0 || now - holdEdgeSinceMs > HOLD_EDGE_MS + HOLD_EDGE_RETRY_MS) holdEdgeSinceMs = now;
+        if (now - holdEdgeSinceMs > HOLD_EDGE_MS) {
+            holdEdgeSinceMs = 0;
+            holdEdgeRetryMs = now + HOLD_EDGE_RETRY_MS;
+            return false;
+        }
+        return true;
+    }
+
+    /** Is there a cell on the straight way to it with no floor for four blocks down? */
+    private static boolean dropBetween(AltoClef mod, Entity target) {
+        net.minecraft.util.math.Vec3d from = mod.getPlayer().getPos();
+        net.minecraft.util.math.Vec3d way = target.getPos().subtract(from);
+        int steps = (int) Math.ceil(way.horizontalLength() * 2);
+        for (int i = 1; i < steps; i++) {
+            net.minecraft.util.math.Vec3d at = from.add(way.multiply(i / (double) steps));
+            net.minecraft.util.math.BlockPos cell = net.minecraft.util.math.BlockPos.ofFloored(at.x, at.y + 0.1, at.z);
+            boolean floor = false;
+            for (int down = 0; down <= 4 && !floor; down++) {
+                net.minecraft.util.math.BlockPos below = cell.down(down);
+                floor = !mod.getWorld().getBlockState(below).getCollisionShape(mod.getWorld(), below).isEmpty();
+            }
+            if (!floor) return true;
+        }
+        return false;
+    }
+
     private TunnelStandTask standTask;
     private ClientPlayerEntity standPlayer;
     private long standRetryMs, standSearchMs;
@@ -1406,6 +1450,14 @@ public class MobDefenseChain extends SingleTaskChain {
                     runAwayTask = null;
                     Entity toKill = toDealWithList.get(0);
                     lockedOnEntity = toKill;
+
+                    if (holdTheEdge(mod, toKill)) {
+                        lockedOnEntity = null;
+                        needsChangeOnAttack = false;
+                        kaptainwutax.tungsten.combat.WeaponSelector.equipBestMelee(mod.getPlayer());
+                        setTask(null);
+                        return 65;
+                    }
 
                     // THE COMMITTED FIGHT RUNS ON TUNGSTEN.
                     // Measured, and not what anyone assumed: mobs were never killed by a kill task

@@ -19,9 +19,12 @@ import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Wall the body in where it stands, eat and heal behind the walls, then come out.
@@ -41,6 +44,13 @@ public class CombatShelterTask extends Task {
     /** Two layers of four. The caller checks the pack for this many before starting. */
     public static final int BLOCKS_NEEDED = 8;
     private static final int BUILD_TIMEOUT_TICKS = 200;
+    /**
+     * A cell over a drop or over lava may have no face to place against that can be seen from
+     * inside. Two gaps or fewer and no block placed for this long: stop building, eat and heal
+     * behind the walls there are. Fortress replay of 2026-12-22: ten seconds at 3.5 health with one
+     * cell to go, then the walls were given up.
+     */
+    private static final int STALL_TICKS = 50, GAPS_TOLERATED = 2;
     /** Regeneration at 18+ food is a point every 4 s; three missed ones mean it is not coming. */
     private static final int NO_HEAL_TIMEOUT_TICKS = 300;
     private static final int MAX_HOLD_TICKS = 2400;
@@ -52,8 +62,11 @@ public class CombatShelterTask extends Task {
 
     private final Vec3d threat;
     private BlockPos feet;
-    private int buildTicks, holdTicks, noHealTicks;
-    private float bestHealth;
+    private int buildTicks, holdTicks, noHealTicks, stallTicks, lastOpen;
+    private float bestHealth, gapHealth;
+    private boolean settledForGaps;
+    private BlockPos site;
+    private int walkTicks;
     private boolean everSealed, done, mobInTheWay;
 
     /** @param threat where the worst of it comes from; that side is walled first. May be null. */
@@ -90,8 +103,12 @@ public class CombatShelterTask extends Task {
         holding = true;
         sealed = false;
         feet = null;
-        buildTicks = holdTicks = noHealTicks = 0;
+        buildTicks = holdTicks = noHealTicks = stallTicks = 0;
+        lastOpen = Integer.MAX_VALUE;
+        settledForGaps = false;
         bestHealth = 0;
+        site = null;
+        walkTicks = 0;
         // The flight this replaces still owns the legs, the aim and maybe a queued dig.
         Nav.cancel();
         FastNavigator.stop();
@@ -110,10 +127,18 @@ public class CombatShelterTask extends Task {
         World world = mod.getWorld();
         holding = true;
         BlockPos here = player.getBlockPos();
+        if (feet == null && walkTicks == 0) site = betterCell(world, here, nearestThreat(mod, player));
+        if (feet == null && site != null && !here.equals(site) && ++walkTicks <= MAX_WALK_TICKS) {
+            setDebugState("Stepping back to a cell with a roof");
+            return new GetToBlockTask(site);
+        }
         if (feet == null || (!here.equals(feet) && player.isOnGround())) {
             // Knocked out of the cell: the walls belong around the body, not around the plan.
             feet = here.toImmutable();
             BlockPlaceHelper.clearQueue();
+            settledForGaps = false;
+            stallTicks = 0;
+            lastOpen = Integer.MAX_VALUE;
         }
 
         List<BlockPos> open = openCells(world);
@@ -122,6 +147,28 @@ public class CombatShelterTask extends Task {
         free.removeIf(cell -> !world.getEntitiesByClass(LivingEntity.class, new Box(cell),
                 e -> e != player && e.isAlive()).isEmpty());
         mobInTheWay = !open.isEmpty() && free.isEmpty();
+        if (settledForGaps) {
+            // A gap is only as good as absent while nothing uses it.
+            if (mobInTheWay || player.getHealth() < gapHealth - 0.5f) {
+                gaveUp++;
+                done = true;
+                setDebugState("Hurt through a gap in the walls");
+                return null;
+            }
+            gapHealth = player.getHealth();
+            sealed = here.equals(feet);
+        } else if (!sealed && !mobInTheWay && open.size() <= GAPS_TOLERATED) {
+            stallTicks = open.size() < lastOpen ? 0 : stallTicks + 1;
+            lastOpen = open.size();
+            if (stallTicks > STALL_TICKS) {
+                settledForGaps = true;
+                gapHealth = player.getHealth();
+                BlockPlaceHelper.clearQueue();
+                Debug.logMessage("No way to close " + open.get(0).toShortString() + ", healing with "
+                        + open.size() + " gap(s)");
+                sealed = here.equals(feet);
+            }
+        }
         if (!sealed) {
             if (++buildTicks > BUILD_TIMEOUT_TICKS) {
                 gaveUp++;
@@ -174,6 +221,74 @@ public class CombatShelterTask extends Task {
         }
         setDebugState("Healing behind the walls");
         return null;
+    }
+
+    private static final int SITE_STEPS = 6, MAX_WALK_TICKS = 60;
+
+    private static double nearestThreat(AltoClef mod, ClientPlayerEntity player) {
+        double best = Double.MAX_VALUE;
+        for (LivingEntity e : mod.getEntityTracker().getHostiles()) {
+            if (e.isAlive()) best = Math.min(best, e.distanceTo(player));
+        }
+        return best;
+    }
+
+    /**
+     * The cell nearby that is quickest to close, or null when that is this one.
+     *
+     * <p>Two deaths of the fortress replay of 2026-12-22 come from walling in wherever the body
+     * happened to stand. On the lip of a drop the cells over it have nothing to be placed against,
+     * and it stood there in view for over a minute at 2.7 health with its own tunnel behind it. On
+     * open ground the walls closed, and a wither skeleton on higher ground reached in from above.
+     * A tunnel has the roof and two of the four sides already.
+     */
+    private static BlockPos betterCell(World world, BlockPos start, double threatDistance) {
+        // With an arm at our back every step costs a hit.
+        int maxSteps = threatDistance < 4 ? 2 : SITE_STEPS;
+        Map<BlockPos, Integer> seen = new HashMap<>();
+        ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+        seen.put(start, 0);
+        queue.add(start);
+        BlockPos best = start;
+        int bestCost = closingCost(world, start);
+        while (!queue.isEmpty()) {
+            BlockPos at = queue.poll();
+            int steps = seen.get(at);
+            int cost = closingCost(world, at) + steps * 5;
+            if (cost < bestCost) {
+                bestCost = cost;
+                best = at;
+            }
+            if (steps >= maxSteps) continue;
+            for (Direction d : Direction.Type.HORIZONTAL) {
+                for (int dy : new int[]{0, 1, -1}) {
+                    BlockPos next = at.offset(d).up(dy);
+                    if (seen.containsKey(next) || !passable(world, next) || !passable(world, next.up())
+                            || passable(world, next.down()) || !world.getFluidState(next).isEmpty()
+                            || (dy == 1 && !passable(world, at.up(2)))
+                            || (dy == -1 && !passable(world, next.up(2)))) continue;
+                    seen.put(next, steps + 1);
+                    queue.add(next);
+                    break;
+                }
+            }
+        }
+        return best.equals(start) ? null : best;
+    }
+
+    /** Ticks to close this cell, roughly. An open top and a side over a drop count as what they cost us. */
+    private static int closingCost(World world, BlockPos cell) {
+        int cost = passable(world, cell.up(2)) ? 30 : 0;
+        for (Direction d : Direction.Type.HORIZONTAL) {
+            BlockPos low = cell.offset(d);
+            if (passable(world, low)) cost += passable(world, low.down()) ? 60 : 7;
+            if (passable(world, low.up())) cost += 7;
+        }
+        return cost;
+    }
+
+    private static boolean passable(World world, BlockPos pos) {
+        return world.getBlockState(pos).getCollisionShape(world, pos).isEmpty();
     }
 
     private static String heldBlock(ClientPlayerEntity player) {
