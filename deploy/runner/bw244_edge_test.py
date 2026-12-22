@@ -13,7 +13,7 @@ Build policy off (no place, no break), inventory cleared, as the live client.
 import json
 import math
 import os
-import subprocess
+from uctest import process as subprocess  # the quiet process adapter (test_process)
 import sys
 import time
 

@@ -8,7 +8,7 @@ which calls each tool over py4j and over MCP and compares the results. Exit 1 on
 """
 import json
 import os
-import subprocess
+from uctest import process as subprocess  # the quiet process adapter (test_process)
 import sys
 import time
 

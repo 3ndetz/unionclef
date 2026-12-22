@@ -18,7 +18,7 @@ persistent so they do not decay mid-run.
 import json
 import math
 import os
-import subprocess
+from uctest import process as subprocess  # the quiet process adapter (test_process)
 import sys
 import time
 
