@@ -686,6 +686,109 @@ public class MobDefenseChain extends SingleTaskChain {
         return false;
     }
 
+    private adris.altoclef.tasks.movement.GetToBlockTask rimTask;
+    private net.minecraft.util.math.BlockPos rimCell;
+    private long rimUntilMs, rimRetryMs;
+    /** Ticks spent walking away from an edge before a fight. */
+    public static volatile int mdRimSteps;
+    private static final long RIM_WALK_MS = 4_000L, RIM_RETRY_MS = 15_000L;
+    /** Cells a blow may carry the body over the edge from (VoidGuard measures about a block and a half). */
+    private static final int RIM_CLEARANCE = 2;
+    private static final int RIM_SEARCH = 7;
+    /** Closer than this and turning away costs more than the edge does. */
+    private static final double RIM_MELEE_RANGE = 4.5;
+    /** Blocks of fall that take most of the health a fight leaves. */
+    private static final int FATAL_DROP = 10;
+
+    /**
+     * A fight is coming and we stand where one blow ends it: walk in from the edge first.
+     *
+     * <p>The edge guard (VoidGuard) works by sneaking, and sneaking holds only a body that is on the
+     * ground. In the fortress replay of 2026-12-22 (play16) the bot fought at a tunnel mouth 40
+     * blocks above a lava lake, at full health, and went over it already in the air.
+     */
+    private boolean leaveTheRim(AltoClef mod) {
+        long now = System.currentTimeMillis();
+        ClientPlayerEntity player = mod.getPlayer();
+        var here = player.getBlockPos();
+        if (rimTask != null) {
+            if (now < rimUntilMs && player.isAlive() && !here.equals(rimCell)) return true;
+            rimTask = null;
+            rimRetryMs = now + RIM_RETRY_MS;
+            return false;
+        }
+        if (now < rimRetryMs || !player.isOnGround() || player.isTouchingWater() || player.isInLava()) return false;
+        boolean threat = false;
+        synchronized (BaritoneHelper.MINECRAFT_LOCK) {
+            for (LivingEntity e : mod.getEntityTracker().getHostiles()) {
+                if (!e.isAlive() || !e.isInRange(player, SHOOTER_RANGE)
+                        || mod.getBehaviour().shouldExcludeFromForcefield(e)
+                        || !EntityHelper.isAngryAtPlayer(mod, e)) continue;
+                if (!shootsFromAfar(e) && e.isInRange(player, RIM_MELEE_RANGE)) return false;
+                threat = true;
+            }
+        }
+        if (!threat || !fatalDropNear(mod, here)) return false;
+        rimCell = cellOffTheRim(mod, here);
+        if (rimCell == null) {
+            rimRetryMs = now + 1_000L;
+            return false;
+        }
+        rimUntilMs = now + RIM_WALK_MS;
+        rimTask = new adris.altoclef.tasks.movement.GetToBlockTask(rimCell);
+        return true;
+    }
+
+    /** The nearest cell on foot with no fatal drop within a throw, or null. */
+    private static net.minecraft.util.math.BlockPos cellOffTheRim(AltoClef mod, net.minecraft.util.math.BlockPos from) {
+        var world = mod.getWorld();
+        var scratch = new net.minecraft.util.math.BlockPos.Mutable();
+        java.util.ArrayDeque<net.minecraft.util.math.BlockPos> open = new java.util.ArrayDeque<>();
+        java.util.Set<net.minecraft.util.math.BlockPos> seen = new java.util.HashSet<>();
+        open.add(from);
+        seen.add(from);
+        while (!open.isEmpty()) {
+            var cell = open.poll();
+            if (!cell.equals(from) && !fatalDropNear(mod, cell)) return cell;
+            for (var d : net.minecraft.util.math.Direction.Type.HORIZONTAL) {
+                for (int dy : new int[]{0, 1, -1}) {
+                    var next = cell.offset(d).up(dy);
+                    if (next.getManhattanDistance(from) > RIM_SEARCH || seen.contains(next)
+                            || !kaptainwutax.tungsten.helpers.PlayerFit.standable(world, next)
+                            || kaptainwutax.tungsten.path.RouteHazards.lethalColumn(world, next.getX(), next.getY(), next.getZ(), scratch)) continue;
+                    seen.add(next);
+                    open.add(next);
+                    break;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Is there, within a throw of this cell and with nothing in between, a column that kills? */
+    private static boolean fatalDropNear(AltoClef mod, net.minecraft.util.math.BlockPos cell) {
+        var world = mod.getWorld();
+        var scratch = new net.minecraft.util.math.BlockPos.Mutable();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                for (int i = 1; i <= RIM_CLEARANCE; i++) {
+                    var at = cell.add(dx * i, 0, dz * i);
+                    // A block at chest height stops the body; one at the feet does not stop a thrown one.
+                    if (!world.getBlockState(at.up()).getCollisionShape(world, at.up()).isEmpty()) break;
+                    if (kaptainwutax.tungsten.path.RouteHazards.lethalColumn(world, at.getX(), at.getY() + 1, at.getZ(), scratch)) return true;
+                    boolean floor = false;
+                    for (int down = 0; down <= FATAL_DROP && !floor; down++) {
+                        var below = at.down(down);
+                        floor = !world.getBlockState(below).getCollisionShape(world, below).isEmpty();
+                    }
+                    if (!floor) return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private TunnelStandTask standTask;
     private ClientPlayerEntity standPlayer;
     private long standRetryMs, standSearchMs;
@@ -1152,6 +1255,15 @@ public class MobDefenseChain extends SingleTaskChain {
             lockedOnEntity = null;
             needsChangeOnAttack = false;
             setTask(standTask);
+            return 70;
+        }
+
+        if (leaveTheRim(mod)) {
+            mdRimSteps++;
+            runAwayTask = null;
+            lockedOnEntity = null;
+            needsChangeOnAttack = false;
+            setTask(rimTask);
             return 70;
         }
 

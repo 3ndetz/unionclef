@@ -1441,6 +1441,7 @@ class MobFortressCrowd(MobCrossfireShelter):
     id = "mob_fortress_crowd"
     duration = 150
     bot_kit = MobCrossfireShelter.bot_kit + ["item replace entity {name} hotbar.1 with stone_pickaxe"]
+    MOB_Y = STAND_Y
     MOBS = (("skeleton", 12.5, 5.5), ("skeleton", 12.5, -5.5), ("wither_skeleton", 11.5, 0.5),
             ("wither_skeleton", 12.5, 2.5), ("wither_skeleton", 12.5, -2.5))
 
@@ -1460,11 +1461,13 @@ class MobFortressCrowd(MobCrossfireShelter):
         r.cmd("gamerule natural_health_regeneration true")
         ctx.geo["entered_mob_fixture"] = True
         for kind, x, z in self.MOBS:
-            r.cmd(f"execute positioned {x} {STAND_Y} {z} summon {kind} "
+            r.cmd(f"execute positioned {x} {self.MOB_Y} {z} summon {kind} "
                   "run data merge entity @s {NoAI:1b,PersistenceRequired:1b}")
         time.sleep(2)
-        if _count(ctx, "skeleton") != 2 or _count(ctx, "wither_skeleton") != 3:
-            raise RuntimeError("expected two skeletons and three wither skeletons")
+        for kind in ("skeleton", "wither_skeleton"):
+            expected = sum(mob[0] == kind for mob in self.MOBS)
+            if _count(ctx, kind) != expected:
+                raise RuntimeError(f"expected {expected} of {kind}, got {_count(ctx, kind)}")
         ctx.geo["hp"] = []
         ctx.bot.cmd("@idle")
         for kind in ("skeleton", "wither_skeleton"):
@@ -1480,7 +1483,7 @@ class MobFortressCrowd(MobCrossfireShelter):
         # for good, and an idle bot has no reason to go after it.
         kills = ctx.rcon.score(ctx.bot.name, "ucBlocker")
         yield Criterion("survived the crowd", bool(hp) and ctx.deaths() == 0,
-                        f"deaths={ctx.deaths()} killed={kills} of 3 hp=[{trace}]")
+                        f"deaths={ctx.deaths()} killed={kills} hp=[{trace}]")
         yield Criterion("fit to go on", bool(hp) and hp[-1] >= 14,
                         f"last hp={hp[-1] if hp else None}")
 
@@ -1551,6 +1554,37 @@ class MobWeaponFromPack(MobMelee):
 
 
 # The registry instantiates each entry itself (run_suite: `scn = cls()`), so export the CLASS.
+class MobRimFight(MobFortressCrowd):
+    """Full health, a step from a long drop, two archers and a wither skeleton in front.
+
+    Fortress replay of 2026-12-22 (play16): the bot fought at a tunnel mouth above a lava lake and
+    went over it. A fall is told from any other death by the height of the body.
+    """
+    id = "mob_rim_fight"
+    duration = 60
+    RIM_Y = STAND_Y + 16          # the arena is cleared up to y=-40
+    MOB_Y = RIM_Y
+    MOBS = (("skeleton", 11.5, 3.5), ("skeleton", 11.5, -2.5), ("wither_skeleton", 11.5, 0.5))
+
+    def build(self, arena, ctx):
+        MobCrossfireShelter.build(self, arena, ctx)
+        y = self.RIM_Y - 1
+        arena._fill(0, y, -7, 16, y, 7, "stone")
+        ctx.geo["bot_spawn"] = f"0.5 {self.RIM_Y} 0.5 -90 0"
+        ctx.geo["fell"] = 0
+
+    def drive_tick(self, ctx, t):
+        super().drive_tick(ctx, t)
+        pos = ctx.rcon.entity_pos(ctx.bot.name)
+        if pos and pos[1] < self.RIM_Y - 2:
+            ctx.geo["fell"] += 1
+
+    def judge(self, ctx):
+        yield Criterion("stayed on the plateau", ctx.geo.get("fell") == 0,
+                        f"polls below it={ctx.geo.get('fell')} deaths={ctx.deaths()}")
+        yield from super().judge(ctx)
+
+
 class MobUnarmedCrowd(Scenario):
     """THE RESPAWN: empty-handed, full health, three zombies around, at night (2026-09-24).
 
@@ -2819,7 +2853,7 @@ class ArrowDodgeLedge(ArrowDodge):
         yield from super().judge(ctx)
 
 
-SCENARIOS = [MobMelee, MobMeleeLip, MobMeleeRelease, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobLastTool, MobWitherInterception, MobWitherContact, MobPiglinBystanders, MobCrossfireShelter, MobFortressCrowd, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
+SCENARIOS = [MobMelee, MobMeleeLip, MobMeleeRelease, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobLastTool, MobWitherInterception, MobWitherContact, MobPiglinBystanders, MobCrossfireShelter, MobFortressCrowd, MobRimFight, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
              MobEndermenShelter, MobEndermenPillar, MobEndermenPacked, MobEndermenNeighbour, MobEndermenCanopy, MobEndermenAwning, MobEndermenPost, MobEndermenPostEdge, MobEndermenLowRoof,
              MobEndermenReturn, MobEndermenAlcove, MobEndermenSideView, MobEndermenSeparateFloor, MobEndermenDistantWall,
              MobEndermenForestShelf,
