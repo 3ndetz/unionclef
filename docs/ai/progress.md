@@ -1,5 +1,23 @@
 # Progress
 
+## 2026-12-22 - Mid-ladder arrival and partial routes
+
+### Investigate
+
+The first ladder hold (`e5434b6a`) passed 1/3 dedicated probes. Runs 1 and 3 briefly reported `arrived` while the body slid through Y = −58, then returned `unreachable`. The player settled at Y = −60. Commit `61f2adde` required the navigator's arrival verdict, restricted the hold to the route goal and changed the mixed-height check to the slab-aware feet cell. It passed 4/6 across the probes and course runs. Commit `d767db60` made the hold use the same feet cell, `floor(y + 0.1251)`, avoiding a stop one cell high.
+
+### Plan
+
+**Capture bw-345 next.** Capture [`getLastPlan()`](../../src/main/java/adris/altoclef/Py4jEntryPoint.java#L5510) before another route starts. Keep the goal, end, completion flag, waypoint flags and outcome alongside the start pose, actual descent cells, build policy and block states for X 572–580, Z −115 to −98, Y 3–19. The live plan and descent geometry are missing. Replay the same route before changing path selection. Survival stays paused at `dec15-step-brickC`.
+
+### Implement
+
+The final ladder hold uses SNEAK at the exact goal. A climbing player must have vertical velocity above −0.12 blocks per tick. The hold ends on leaving the cell, starting another route or calling `stopPathing`. Both `ladderArrivalNeedsHold` and `exactArrivalHoldsLadder` default to true.
+
+Verified the existing `d767db60` JAR (SHA-256 `8d20e54f72dd14da033a2b441f76cc392a7ffb0dd07d43cce9c1a047f8f419c0`) and `deploy/runner/artifacts/ladderhold-20261222/tests3/`. Mid-ladder passed 10/10 with no observed false arrival. Six probes checked the cell again after 3 s. The standalone case and three mixed-height runs checked it after 1 s. Mixed height passed 9/9 three times, navigation 6/6 including the bridge on its first attempt, bw-298 4/4 (two expected refusals and two slab arrivals), and input receipts 6/6.
+
+**MIN_DIST_PATH review complete.** [FastNavigator G49/G98](../../tungsten/src/main/java/kaptainwutax/tungsten/task/FastNavigator.java#L1915) already accepts partial legs of at least five blocks and shorter legs with a flagged build or dig. [Baritone](../../baritone/src/main/java/baritone/pathing/calc/AbstractNodeCostSearch.java#L201) uses a strict greater-than test. For other short partials the dead-end check requires less than four blocks of progress. A goal more than two blocks below can trigger a budget retry before refusal. Otherwise the navigator can hand the goal to physics. Keep this policy pending a replay. No planner change or new release.
+
 ## 2026-12-21 - Navigation and UberPersona merge
 
 ### Investigate
