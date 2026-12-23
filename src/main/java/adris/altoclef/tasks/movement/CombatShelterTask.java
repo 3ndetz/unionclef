@@ -179,7 +179,11 @@ public class CombatShelterTask extends Task {
         World world = mod.getWorld();
         holding = true;
         BlockPos here = player.getBlockPos();
-        if (feet == null && walkTicks == 0) site = betterCell(world, here, nearestThreat(mod, player));
+        // For one that is already coming the walls go up on the spot: post7, 2026-12-23, spent three of
+        // its five seconds on a step to a cheaper cell, and the skeleton stood in the last gap.
+        if (feet == null && walkTicks == 0 && (!post || overDrop(world, here))) {
+            site = betterCell(world, here, nearestThreat(mod, player));
+        }
         if (feet == null && site != null && !here.equals(site) && ++walkTicks <= MAX_WALK_TICKS) {
             setDebugState("Stepping back to a cell with a roof");
             return new GetToBlockTask(site);
@@ -536,6 +540,15 @@ public class CombatShelterTask extends Task {
             }
         }
         return best.equals(start) ? null : best;
+    }
+
+    /** A side cell with nothing under it: there is no face to set that wall against. */
+    private static boolean overDrop(World world, BlockPos cell) {
+        for (Direction d : Direction.Type.HORIZONTAL) {
+            BlockPos low = cell.offset(d);
+            if (passable(world, low) && passable(world, low.down())) return true;
+        }
+        return false;
     }
 
     /** Ticks to close this cell, roughly. An open top and a side over a drop count as what they cost us. */

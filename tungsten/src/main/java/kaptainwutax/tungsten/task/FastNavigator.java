@@ -38,6 +38,17 @@ public final class FastNavigator {
      *  any goto FastNavigator had already completed and stopped between 1.5 and 2.0 blocks out —
      *  reproduced live 2026-09-01, see TODOS.md). */
     public static final double ARRIVE_DIST = 2.0;
+
+    /** Plans searched for the exact cell because the start was a block off a goal arrival refused. */
+    public static volatile int navExactNextToGoal;
+
+    /** The start is in the goal's column, one block off, and the arrival test does not accept it. */
+    private static boolean nextToGoalButNotThere(BlockPos start, BlockPos goalCell,
+                                                 java.util.function.Predicate<BlockPos> test) {
+        if (start.getX() != goalCell.getX() || start.getZ() != goalCell.getZ()
+                || Math.abs(start.getY() - goalCell.getY()) != 1) return false;
+        return test != null ? !test.test(start) : start.getY() < goalCell.getY();
+    }
     /** Bail if the bot stops making progress for this many ticks. */
     private static final int STALL_TICKS = 60;
     /**
@@ -1738,7 +1749,17 @@ public final class FastNavigator {
         final BlockPos reach = reachBlock;
         // G55: an exact-cell route completes IN the cell, never one above it (the planner's
         // one-block height tolerance is for "go over there" goals only).
-        final boolean exact = exactCell != null;
+        // ONE BLOCK UNDER THE GOAL IS NOT THE GOAL WHEN ARRIVAL SAYS SO (2026-12-23). The planner
+        // accepts a cell one block above or below the goal; arrival asks the goal's own test (or
+        // "less than a block below"). Standing in the goal's column one block low, the search
+        // completed on its start, handed back a one-cell path, and the navigator reported "no
+        // progress ... goal unreachable" twice in a row -- two minutes at y=56 under a goal at
+        // y=57 inside a fortress pier. When the start itself is in that band and arrival refuses
+        // it, search for the exact cell: the plan is then the one-block tower it needs.
+        final boolean refusedNextToGoal = exactCell == null && reach == null && !searchForArrival
+                && nextToGoalButNotThere(start, BlockPos.ofFloored(target), arrivalTest);
+        if (refusedNextToGoal) navExactNextToGoal++;
+        final boolean exact = exactCell != null || refusedNextToGoal;
         final var condition = searchForArrival ? arrivalTest : null;
         final var heuristic = searchForArrival ? nearestHeuristic : null;
         // G58: one search per route may run with four times the budget (see the dead-end branch).

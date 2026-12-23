@@ -202,6 +202,34 @@ public class BeatMinecraftTask extends Task {
     }
     private static final int NETHER_MIN_FOOD_UNITS = 16;
     private static final int NETHER_FOOD_UNITS = 40;
+    /** Pieces of raw meat worth stopping for, how far a hostile must be, and how often to ask again. */
+    private static final int RAW_BATCH = 4;
+    private static final double QUIET_RADIUS = 20;
+    private static final long COOK_RETRY_MS = 60_000;
+    private long cookAskedMs;
+
+    /**
+     * Raw meat is cooked before it is needed. Healing behind walls eats whatever is there, and raw mutton
+     * gives a third of the hunger and an eighth of the saturation of cooked. post7 replay 2 (2026-12-23)
+     * went into the fortress with fourteen raw pieces, ate all of them raw in ten minutes and left for the
+     * Overworld with one blaze rod. The rule below 16 units comes too late: by then it is eaten.
+     */
+    private Task cookRawMeatWhileQuiet(AltoClef mod) {
+        long now = System.currentTimeMillis();
+        if (now - cookAskedMs < COOK_RETRY_MS) return null;
+        var player = mod.getPlayer();
+        if (mod.getItemStorage().getItemCountInventoryOnly(Items.BEEF, Items.PORKCHOP, Items.MUTTON,
+                Items.CHICKEN, Items.RABBIT) < RAW_BATCH
+                || player.getHealth() < 14 || !player.isOnGround() || player.isInLava() || player.isOnFire()
+                || adris.altoclef.tasks.movement.ClimbFortressPierTask.inShaft(mod)
+                || mod.getEntityTracker().getHostiles().stream().anyMatch(h -> h.isInRange(player, QUIET_RADIUS))) {
+            return null;
+        }
+        cookAskedMs = now;
+        Task task = CollectFoodTask.cookFromSupplies(mod);
+        if (task != null) Debug.logMessage("Nether: quiet here, cooking the raw meat");
+        return task;
+    }
     private final TimerGame changedTaskTimer = new TimerGame(3);
     private final TimerGame forcedTaskTimer = new TimerGame(10);
     private final List<BlockPos> blacklistedChests = new LinkedList<>();
@@ -2900,7 +2928,12 @@ public class BeatMinecraftTask extends Task {
                     setDebugState("Restocking food in the Nether");
                     return netherFoodTask;
                 }
-
+                Task cooking = cookRawMeatWhileQuiet(mod);
+                if (cooking != null) {
+                    netherFoodTask = cooking;
+                    setDebugState("Cooking the raw meat while it is quiet");
+                    return netherFoodTask;
+                }
 
                 if (!needsEnderPearls && !gotToFortress && !hasRods && needsBlazeRods) {
                     Task batch = tunnelPicks(mod, blazeRodTarget - blazeRodCount);
