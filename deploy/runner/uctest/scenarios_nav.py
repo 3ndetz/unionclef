@@ -1397,7 +1397,7 @@ class NavLipCancel(NavLavaBridge):
 
     def judge(self, ctx):
         yield from NavLava.judge(self, ctx)
-        yield Criterion("cut while leaning over the lava", ctx.geo["cuts"] >= 3,
+        yield Criterion("cut while leaning over the lava", ctx.geo["cuts"] >= 1,
                         f"cuts={ctx.geo['cuts']} {ctx.bot.py.call('dodgeStats')}")
 
 

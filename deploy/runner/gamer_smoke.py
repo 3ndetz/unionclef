@@ -14,6 +14,7 @@ import atexit, functools, json, os, pathlib, re, sys, time
 from datetime import datetime, timezone
 from uctest import process as subprocess
 from uctest.recording import finish_recording
+from uctest import bench_lock
 from uctest.survival import (GATEWAY_SOURCE, INVENTORY_SOURCE, NetherEntry, DeathCounters,
                              watchdog_crashed, save_nether_entry, rejoined_during_run, objective_delta,
                              ObjectiveSnapshots, PositionSamples, save_in_series,
@@ -92,7 +93,9 @@ def client_memory():
     except Exception: portals={}
     try: exploration=json.loads(mc.getExplorationHistory())
     except Exception: exploration=None
-    return dict(portals=portals,exploration=exploration)
+    try: fortress=str(mc.getFortress() or "")
+    except Exception: fortress=""
+    return dict(portals=portals,exploration=exploration,fortress=fortress)
 def inventory_summary():
     f=mc.getInventoryFull(); n=0; items=0; ids=[]; food={}; slots=[]; objectives=None
     try:
@@ -149,6 +152,7 @@ elif op=="stats": out={"s": str(mc.placeStats() or "")}
 elif op=="client-memory": out=client_memory()
 elif op=="setexplored":
     out={"ok": bool(mc.rememberExploredChunks(req["dim"], req["pairs"]))}
+elif op=="setfortress": out={"ok": bool(mc.rememberFortress(int(req["x"]), int(req["y"]), int(req["z"])))}
 elif op=="setportal": out={"ok": bool(mc.setLastNetherPortal(req["dim"], int(req["x"]), int(req["y"]), int(req["z"])))}
 elif op=="lava":
     d=dict(mc.lavaEntryStats())
@@ -201,13 +205,14 @@ def restore_checkpoint(name):
     return _cp.restore(name)
 
 
-def cp_save(name, note="", *, portals=None, exploration=None, expected_deaths=None):
+def cp_save(name, note="", *, portals=None, exploration=None, fortress="", expected_deaths=None):
     """Keep the last portals and completed search history with this world snapshot."""
     if portals is None:
         try:
             memory = py4j("client-memory", t=15)
             portals = memory["portals"]
             exploration = memory.get("exploration")
+            fortress = memory.get("fortress") or ""
         except Exception:
             portals = {}
     # Record the observation flags without copying arbitrary server
@@ -217,6 +222,8 @@ def cp_save(name, note="", *, portals=None, exploration=None, expected_deaths=No
                    "daylock": DAYLOCK, "forced_weather": bool(WEATHER),
                    "extra_commands": len(GRCON)}
     extra = {"portals": portals, "observation": observation}
+    if fortress:
+        extra["fortress"] = fortress
     if isinstance(exploration, dict):
         extra["exploration"] = exploration
     else:
@@ -232,6 +239,13 @@ def _restore_client_memory(meta):
             print(f"  last {dim} portal restored: {x},{y},{z} ok={r.get('ok')}")
         except Exception as e:
             print(f"  last {dim} portal not restored: {str(e)[:80]}")
+    if meta.get("fortress"):
+        try:
+            x, y, z = (int(v) for v in str(meta["fortress"]).split(","))
+            r = py4j("setfortress", x=x, y=y, z=z, t=15)
+            print(f"  fortress restored: {x},{y},{z} ok={r.get('ok')}")
+        except Exception as e:
+            print(f"  fortress not restored: {str(e)[:80]}")
     history = meta.get("exploration") or {}
     if not isinstance(history, dict):
         print("  invalid search history, skipping")
@@ -1639,6 +1653,11 @@ def _run():
                 print(f"  thread dump requested: docker logs --since 1m {CLIENT}")
         # Finish this poll, including the death evidence and save pins.
         # The normal logout, end snapshot and failed verdict still run.
+        # The verdict is already FAIL at three offline polls, and a reconnect takes seconds. The
+        # post16 run watched a title screen for an hour (2026-12-23).
+        if offline_run >= OFFLINE_POLLS_END:
+            print(f"  window ended: the client has been out of the game for {offline_run} polls")
+            break
         if STOP_ON_DEATH and _lava_died[0]:
             print("  window ended after a confirmed death (--stop-on-death)")
             break
@@ -1719,7 +1738,8 @@ def _run():
         try:
             _saved_end = cp_save(SAVE_END, note=f"end of run {RUN_SEQ[0]} ({MINUTES:g} min), ladder: "
                      + (", ".join(f"{k}@{v}s" for k, v in reached.items()) if reached else "nothing"),
-                    portals=_ending["portals"], exploration=_ending.get("exploration"))
+                    portals=_ending["portals"], exploration=_ending.get("exploration"),
+                    fortress=_ending.get("fortress") or "")
         except Exception as _ce:                      # noqa: BLE001
             print(f"  end checkpoint failed: {str(_ce)[:120]}")
         else:
@@ -1847,6 +1867,9 @@ def main():
 # spawns -- not the setup. Over a session's runs from an empty inventory the tally was four in
 # seven. So a fix "confirmed" or "refuted" by a single run is being judged at random, which
 # cost real passes. The verdict is a repeated one, the way run_suite --repeat already works.
+OFFLINE_POLLS_END = 6    # about two and a half minutes
+
+
 class StandDown(Exception):
     """The stand, not the bot, is what failed."""
 
@@ -1898,6 +1921,10 @@ def sweep(runs, need):
     return passed >= need
 
 if __name__ == "__main__":
+    _holder = bench_lock.take("gamer_smoke " + " ".join(sys.argv[1:]))
+    if _holder:
+        print(f"  GAMER_SMOKE: INVALID — the bench is taken by {_holder}")
+        sys.exit(2)
     rep = 1
     if "--repeat" in sys.argv:
         rep = int(sys.argv[sys.argv.index("--repeat") + 1])

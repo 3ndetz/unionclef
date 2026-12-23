@@ -30,7 +30,6 @@ import functools
 import os
 import re
 from uctest import process as subprocess
-import tempfile
 import shutil
 
 # The fps below which a failure says nothing about the bot. Module level ON PURPOSE: it was a
@@ -190,6 +189,7 @@ VIZ_OFF = {k: "false" for k in VIZ_SETTINGS}
 
 from uctest.recording import finish_recording
 from uctest.survival import disconnect_and_stop
+from uctest import bench_lock
 
 
 def _rec_start(scn_id, dur, persp=0, bot=None):
@@ -669,9 +669,7 @@ def run_scenario(cls, rcons, bot, victim, art_root, record=False):
 # to be thrown away. A guard outside the program cannot know the program is running; a lock the
 # program takes itself can.
 #
-# Stale locks are handled by age rather than by trusting a pid: a suite that has not touched its
-# lock in twenty minutes is gone, whatever the process table says.
-_LOCK = os.path.join(tempfile.gettempdir(), "uctest_suite.lock")
+# The lock is shared with gamer_smoke and held by the operating system: see uctest/bench_lock.py.
 
 
 ALT_BASELINES = {}
@@ -701,26 +699,11 @@ def _alt_baseline(name, value):
 
 
 def _take_lock():
-    try:
-        if os.path.exists(_LOCK) and (time.time() - os.path.getmtime(_LOCK)) < 1200:
-            with open(_LOCK, encoding="utf-8") as fh:
-                who = fh.read().strip()
-            print(f"REFUSING TO START: another suite holds the bench ({who}).")
-            print("Two suites on one pair of containers produce numbers that cannot be trusted.")
-            return False
-        with open(_LOCK, "w", encoding="utf-8") as fh:
-            fh.write(" ".join(sys.argv[1:]) or "suite")
-        return True
-    except OSError as exc:                     # a lock we cannot take is not a reason to corrupt data
-        print(f"REFUSING TO START: cannot manage the bench lock ({exc}).")
-        return False
-
-
-def _release_lock():
-    try:
-        os.remove(_LOCK)
-    except OSError:
-        pass
+    holder = bench_lock.take("run_suite " + " ".join(sys.argv[1:]))
+    if holder:
+        print(f"REFUSING TO START: the bench is taken by {holder}.")
+        print("Two runners on one pair of containers produce numbers that cannot be trusted.")
+    return holder is None
 
 
 def main():
@@ -737,7 +720,7 @@ def main():
         with reuse_bridges("--reuse-bridge" in sys.argv):
             return _main()
     finally:
-        _release_lock()
+        bench_lock.release()
 
 
 def _main():
