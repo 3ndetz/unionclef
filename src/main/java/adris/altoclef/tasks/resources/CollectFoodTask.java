@@ -97,7 +97,41 @@ public class CollectFoodTask extends Task {
                 Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE);
         boolean chest = StorageHelper.isArmorEquipped(Items.IRON_CHESTPLATE, Items.DIAMOND_CHESTPLATE,
                 Items.NETHERITE_CHESTPLATE);
-        return weapon && chest;
+        return weapon && chest && mod.getPlayer().getHealth() >= HOGLIN_HEALTH;
+    }
+
+    /**
+     * Below this the Nether hunt stops to eat and heal first. neth1 (2026-12-23) chased hoglins in full
+     * iron at 5 to 10 health with five porkchops in the pack, and one threw it off its own bridge.
+     */
+    private static final float HOGLIN_HEALTH = 12;
+    /** Hoglins farther up or down than this mean shafts and bridges over drops (neth1: 40 to 53). */
+    private static final int HOGLIN_DY = 16;
+    private static final long RECOVER_RETRY_MS = 20_000;
+    private adris.altoclef.tasks.movement.CombatShelterTask recover;
+    private long recoverRetryMs;
+
+    /** The walls to eat and heal behind, or null. Same rules as CollectBlazeRodsTask.recoverFirst. */
+    private Task recoverFirst(AltoClef mod) {
+        if (WorldHelper.getCurrentDimension() != Dimension.NETHER) {
+            recover = null;
+            return null;
+        }
+        var player = mod.getPlayer();
+        long now = System.currentTimeMillis();
+        if (recover != null) {
+            if (!recover.isFinished()) return recover;
+            if (player.getHealth() < HOGLIN_HEALTH) recoverRetryMs = now + RECOVER_RETRY_MS;
+            recover = null;
+            return null;
+        }
+        boolean canHeal = mod.getFoodChain().hasFood() || player.getHungerManager().getFoodLevel() >= 18;
+        if (player.getHealth() >= HOGLIN_HEALTH || !canHeal || now < recoverRetryMs
+                || !player.isOnGround() || player.isTouchingWater() || player.isInLava()
+                || kaptainwutax.tungsten.helpers.BlockPlaceHelper.scaffoldCount(player)
+                        < adris.altoclef.tasks.movement.CombatShelterTask.BLOCKS_NEEDED) return null;
+        recover = new adris.altoclef.tasks.movement.CombatShelterTask(null);
+        return recover;
     }
 
     private static final long SURFACE_PATIENCE_MS = 60_000;
@@ -209,6 +243,13 @@ public class CollectFoodTask extends Task {
             return smeltTask;
         } else {
             smeltTask = null;
+        }
+
+        Task heal = recoverFirst(mod);
+        if (heal != null) {
+            setDebugState("Healing before the next hoglin");
+            currentResourceTask = null;
+            return heal;
         }
 
         if (checkNewOptionsTimer.elapsed()) {
@@ -323,7 +364,8 @@ public class CollectFoodTask extends Task {
             double bestScore = 0;
             Entity bestEntity = null;
             Item bestRawFood = null;
-            Predicate<Entity> notBaby = entity -> entity instanceof LivingEntity livingEntity && !livingEntity.isBaby();
+            Predicate<Entity> notBaby = entity -> entity instanceof LivingEntity livingEntity && !livingEntity.isBaby()
+                    && !(entity instanceof HoglinEntity && Math.abs(entity.getY() - mod.getPlayer().getY()) > HOGLIN_DY);
 
             for (CookableFoodTarget cookable : COOKABLE_FOODS) {
                 if (!mod.getEntityTracker().entityFound(cookable.mobToKill)) continue;

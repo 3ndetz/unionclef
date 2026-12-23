@@ -99,6 +99,10 @@ public class EndermanShelterTask extends Task {
     private final ArrayDeque<BlockPos> observedGround = new ArrayDeque<>();
     private static volatile boolean watchingGround;
     private static final long IDLE_MS = 30_000, IDLE_WANDER_MS = 60_000;
+    private static final long PROVOKE_MS = 8_000, IGNORE_MS = 60_000;
+    private final HashMap<Integer, Long> ignoredUntil = new HashMap<>();
+    private int provokedId = -1;
+    private long provokedSinceMs, provokedTickMs;
     private Task idleWander;
     private long idleSinceMs, idleTickMs;
 
@@ -665,11 +669,21 @@ public class EndermanShelterTask extends Task {
         return new GetToBlockTask(roof);
     }
 
+    /** A pearl in walking distance on this floor. It is fetched before the next enderman is provoked. */
+    private static boolean pearlNearby(AltoClef mod) {
+        return mod.getEntityTracker().itemDropped(Items.ENDER_PEARL)
+                && mod.getEntityTracker().getClosestItemDrop(Items.ENDER_PEARL)
+                .filter(p -> p.squaredDistanceTo(mod.getPlayer()) < 12 * 12
+                        && Math.abs(p.getY() - mod.getPlayer().getY()) < 3).isPresent();
+    }
+
     private Task fight(AltoClef mod) {
         if (System.currentTimeMillis() - lastInRangeMs > EMPTY_PILLAR_MS) {
             relocate = true;
             return null;
         }
+        long tick = System.currentTimeMillis();
+        boolean pearl = pearlNearby(mod);
         EndermanEntity angry = null;
         EndermanEntity calm = null;
         double angryD = Double.MAX_VALUE, calmD = Double.MAX_VALUE;
@@ -683,7 +697,7 @@ public class EndermanShelterTask extends Task {
                 if (roof != null && Math.abs(e.getY() - roof.getY()) > 1
                         && !visibleFromRoof(mod, mod.getPlayer().getEyePos(), e)) continue;
                 if (d < angryD) { angryD = d; angry = e; }
-            } else if (d < calmD && d < PROVOKE_RANGE * PROVOKE_RANGE && mod.getPlayer().canSee(e)
+            } else if (!pearl && tick >= ignoredUntil.getOrDefault(e.getId(), 0L) && d < calmD && d < PROVOKE_RANGE * PROVOKE_RANGE && mod.getPlayer().canSee(e)
                     && (roof != null || canApproachPillar(mod.getWorld(), base, e))) {
                 // Vanilla angers an enderman only when the player sees it and looks within about
                 // 0.025/distance of its eyes; one behind a fungus cannot be provoked (n44 spent most
@@ -775,6 +789,20 @@ public class EndermanShelterTask extends Task {
             return null;
         }
         if (calm != null && healthyEnoughToProvoke(mod)) {
+            // neth2 (2026-12-23) stared at one for six minutes with pearls lying outside. Whatever hid
+            // its eyes from the server, eight seconds are enough to know that this one will not turn.
+            if (provokedId != calm.getId() || tick - provokedTickMs > 1_000) {
+                provokedId = calm.getId();
+                provokedSinceMs = tick;
+            }
+            provokedTickMs = tick;
+            if (tick - provokedSinceMs > PROVOKE_MS) {
+                ignoredUntil.put(calm.getId(), tick + IGNORE_MS);
+                Debug.logMessage("Enderman shelter: " + calm.getBlockPos().toShortString()
+                        + " does not react, leaving it for a while");
+                fighting = false;
+                return null;
+            }
             LookHelper.lookAt(mod, calm.getEyePos());
             setDebugState("Provoking an enderman from cover");
             return null;
