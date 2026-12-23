@@ -229,7 +229,7 @@ public class PillarTask {
         // restarts. A ceiling within the jump's reach makes this column impossible; say so at
         // once and let the navigator re-plan, instead of jumping into it for the stuck window.
         {
-            int fy = net.minecraft.util.math.MathHelper.floor(player.getY());
+            int fy = feetY(player);
             BlockPos col = supportedColumnUnder(player, world);
             if (col == null) col = BlockPos.ofFloored(player.getX(), fy, player.getZ());
             BlockPos over = new BlockPos(col.getX(), fy + 2, col.getZ());
@@ -265,7 +265,7 @@ public class PillarTask {
         // with the column remembered, instead of the hop. A climbable cell is the ladder
         // branch (G66) and is not this.
         if (player.isOnGround() && !player.isClimbing()) {
-            int fy = net.minecraft.util.math.MathHelper.floor(player.getY());
+            int fy = feetY(player);
             BlockPos col = supportedColumnUnder(player, world);
             if (col == null) col = BlockPos.ofFloored(player.getX(), fy, player.getZ());
             var fst = world.getBlockState(col);
@@ -301,7 +301,7 @@ public class PillarTask {
                 && !kaptainwutax.tungsten.task.FastNavigator.isActive()) {  // FastNavigator owns the overlay while it drives
             int cx = net.minecraft.util.math.MathHelper.floor(player.getX());
             int cz = net.minecraft.util.math.MathHelper.floor(player.getZ());
-            int fy = net.minecraft.util.math.MathHelper.floor(player.getY());
+            int fy = feetY(player);
             int top = Math.min(Math.max(targetY, climbGoalY), fy + 30);   // cap so a freak goal cannot draw an endless tower
             kaptainwutax.tungsten.TungstenModRenderContainer.PLACE_PLAN.clear();
             for (int y = fy - 1; y < top; y++) {
@@ -515,6 +515,15 @@ public class PillarTask {
         }
     }
 
+    /**
+     * The cell the feet are in. baritone IPlayerContext.playerFeet adds 0.1251 for soul sand, 7/8 high:
+     * without it a body on soul sand "stands in" the sand and every tower from it was refused
+     * (nav_soul_bridge, 2026-12-23). Only at rest: in the air the height itself is what counts.
+     */
+    private static int feetY(ClientPlayerEntity player) {
+        return net.minecraft.util.math.MathHelper.floor(player.getY() + (player.isOnGround() ? 0.1251 : 0));
+    }
+
     private static boolean isAir(WorldView w, BlockPos p) {
         return w.getBlockState(p).getCollisionShape(w, p).isEmpty();
     }
@@ -529,7 +538,7 @@ public class PillarTask {
      *  nothing (mid-bridge over a void), so the caller does not walk it anywhere. */
     private static BlockPos supportedColumnUnder(ClientPlayerEntity player, WorldView world) {
         net.minecraft.util.math.Box box = player.getBoundingBox();
-        int fy = net.minecraft.util.math.MathHelper.floor(player.getY());
+        int fy = feetY(player);
         double[][] corners = {
             {player.getX(), player.getZ()},
             {box.minX + 0.01, box.minZ + 0.01}, {box.minX + 0.01, box.maxZ - 0.01},

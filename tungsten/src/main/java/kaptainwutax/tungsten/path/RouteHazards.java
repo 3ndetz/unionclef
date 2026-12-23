@@ -159,6 +159,12 @@ public final class RouteHazards {
     public static boolean lethalColumn(WorldView w, int x, int feetY, int z, BlockPos.Mutable s) {
         if (hazardAt(w, x, feetY, z, s)) return true;
         if (hazardAt(w, x, feetY + 1, z, s)) return true;
+        // Soul sand, a slab, a path: the floor is in the feet's own cell. baritone gets there by adding
+        // 0.1251 to the feet (IPlayerContext.playerFeet). Without this the scan began UNDER the floor and
+        // called every soul sand bank over lava lethal: fed_2 (2026-12-23) refused its route 650 times
+        // in 185 s of standing, nav_soul_bridge stopped on the far bank.
+        var own = w.getBlockState(s.set(x, feetY, z)).getCollisionShape(w, s);
+        if (!own.isEmpty() && own.getMax(net.minecraft.util.math.Direction.Axis.Y) < 1) return false;
         int bottom = w.getBottomY();
         for (int y = feetY - 1; y >= Math.max(bottom, feetY - LAVA_COLUMN_DEPTH); y--) {
             if (hazardAt(w, x, y, z, s)) return true;                 // magma floor, or lava below

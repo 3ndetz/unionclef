@@ -671,6 +671,10 @@ public class PathFinder {
 	    // #1.6.1 search-reliability problem, tracked separately.
 	    if (pendingPlaces != null && !pendingPlaces.isEmpty()
 	            && blockPath.get().size() <= 2
+	            // A pillar planned one cell aside is walked to first: the placer waits for a body that
+	            // nobody delivers (nav_soul_bridge, ten seconds of PLACEWAIT before every such pillar).
+	            && (pendingPlaces.get(0).getY() < net.minecraft.util.math.MathHelper.floor(player.getY() + 0.1251)
+	                    || PathExecutor.cellHoldsTheBody(player, pendingPlaces.get(0)))
 	            && player.getEyePos().distanceTo(net.minecraft.util.math.Vec3d.ofCenter(pendingPlaces.get(0))) < 5.0) {
 	        // THE PLANK UNDER MY OWN FEET IS A PILLAR, NOT A BRIDGE (docs/BARITONE-GAPS.md G28).
 	        // A pending place in the cell the body occupies cannot be click-placed from any side;

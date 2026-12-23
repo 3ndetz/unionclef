@@ -114,6 +114,13 @@ public final class RealPlacement {
      * the duplication this project keeps paying for.
      */
     public static boolean canPlaceAgainst(WorldView world, BlockPos pos) {
+        // Soul sand is 7/8 high, so not a "normal cube", but its top and sides take a click. In the
+        // Nether it is often the only ground: a tower on it aimed right and never clicked. The planner
+        // keeps baritone's answer, which is about bridging off its edge from a crouch.
+        if (world.getBlockState(pos).isOf(net.minecraft.block.Blocks.SOUL_SAND)) {
+            return kaptainwutax.tungsten.path.PlaceRules.allowedByPolicy(pos)
+                    && world.getWorldBorder().contains(pos);
+        }
         return kaptainwutax.tungsten.path.movements.MovementHelperB.canPlaceAgainst(
                 world, pos.getX(), pos.getY(), pos.getZ(), world.getBlockState(pos));
     }

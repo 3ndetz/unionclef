@@ -1581,6 +1581,11 @@ public final class FastPlanner {
         BlockPos against = new BlockPos(from.x, from.y - 1, from.z);
         if (world.getBlockState(against).getCollisionShape(world, against).isEmpty()
                 && !branchPlaced(from, from.x, from.y - 1, from.z)) return;
+        if (!branchPlaced(from, from.x, from.y - 1, from.z)
+                && !backplaceable(world.getBlockState(against)) && !sidePlace(world, from, floor)) {
+            planBridgeLowFloor++;
+            return;
+        }
 
         // MAY WE BUILD HERE AT ALL? PlaceRules is this project's single place policy — allowPlace,
         // the deny zones, and altoclef's place-avoiders / protected zones through canPlaceHook — and
@@ -1789,6 +1794,32 @@ public final class FastPlanner {
         return (from == net.minecraft.block.Blocks.LILY_PAD
                     || from instanceof net.minecraft.block.CarpetBlock)
                 && !fromDown.getFluidState().isEmpty();
+    }
+
+    /** Bridges refused because the block under the feet is too low to place against from a crouch. */
+    public static volatile int planBridgeLowFloor;
+
+    /**
+     * baritone MovementTraverse.java:154-156: "can't sneak and backplace against soul sand or half
+     * slabs". MovementTraverse.cost has the clause, this planner did not, and the executor walked a
+     * route it could not build: fed_2 stood 185 s on soul sand at the lava sea, and in fed_1 its
+     * "something is in the way" click dug the soul sand out from under the body, into the lava below.
+     */
+    private static boolean backplaceable(net.minecraft.block.BlockState under) {
+        if (under.getBlock() == net.minecraft.block.Blocks.SOUL_SAND) return false;
+        return !(under.getBlock() instanceof net.minecraft.block.SlabBlock)
+                || under.get(net.minecraft.block.SlabBlock.TYPE) == net.minecraft.block.enums.SlabType.DOUBLE;
+    }
+
+    /** baritone MovementTraverse.java:142-152: another face than the one under our own feet. */
+    private static boolean sidePlace(WorldView world, Node from, BlockPos floor) {
+        for (net.minecraft.util.math.Direction d : net.minecraft.util.math.Direction.values()) {
+            if (d == net.minecraft.util.math.Direction.UP) continue;
+            BlockPos a = floor.offset(d);
+            if (a.getX() == from.x && a.getZ() == from.z) continue;
+            if (kaptainwutax.tungsten.path.movements.MovementHelperB.canPlaceAgainst(world, a)) return true;
+        }
+        return false;
     }
 
     /**
