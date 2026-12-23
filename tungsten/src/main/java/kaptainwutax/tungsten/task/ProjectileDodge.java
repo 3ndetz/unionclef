@@ -67,8 +67,8 @@ public class ProjectileDodge {
 
     // ── the planned dodge ─────────────────────────────────────────────────────
 
-    /** Set by {@link #plan}: the keys to hold, in the player's own frame. */
-    private static boolean planned, pFwd, pBack, pLeft, pRight, pJump, jumpHeld;
+    /** Set by {@link #plan}, with {@link #planX}: the direction to hold, and one jump. */
+    private static boolean planned, pJump, jumpHeld;
     /** Searches run, searches that left the chain's heading for a safer or clearer one, searches
      *  in which even standing still was unsafe, candidates refused as unsafe. Read over py4j. */
     public static volatile int searches, searchDeviated, searchAllUnsafe, searchRejected, searchJumped;
@@ -157,11 +157,9 @@ public class ProjectileDodge {
             if (bestJ) searchJumped++;
         }
         planned = true;
-        pFwd = bestF > 0;
-        pBack = bestF < 0;
-        pRight = bestS > 0;
-        pLeft = bestS < 0;
         pJump = bestJ;
+        planX = bestF * fx + bestS * rx;
+        planZ = bestF * fz + bestS * rz;
         dirX = x;
         dirZ = z;
         holdTicks = Math.max(holdTicks, ticks);
@@ -250,6 +248,24 @@ public class ProjectileDodge {
                 || block == Blocks.BUBBLE_COLUMN;
     }
 
+    /** Where in the world the planned keys lead. The camera turns under them. */
+    private static double planX, planZ;
+    /** Ticks a dodge was dropped because its next steps left safe ground. Read as dodgeUnsafe. */
+    public static volatile int unsafeDropped;
+    private static boolean sneakHeld;
+    private static final Vec3d NOWHERE = new Vec3d(0, 1.0E6, 0);
+
+    /**
+     * Whether these keys, held for the rest of the dodge from where the body is now, stay on safe ground.
+     * The search asks this once, for a camera that then keeps turning with the walker's route. post10,
+     * 2026-12-23: "back" was chosen looking along a fortress corridor and still held a second later
+     * looking across it, over the parapet and thirty blocks down into the lava.
+     */
+    private static boolean safeNow(ClientPlayerEntity player, WorldView world, int f, int s, boolean jump) {
+        return !Double.isNaN(simulate(player, world, f, s, jump, holdTicks + 1, NOWHERE, Vec3d.ZERO, 0,
+                player.isTouchingWater()));
+    }
+
     public static boolean isActive() {
         return holdTicks > 0;
     }
@@ -283,8 +299,12 @@ public class ProjectileDodge {
      * walking a straight line into the shot.
      */
     public static void tick(ClientPlayerEntity player) {
-        if (holdTicks <= 0) return;
         MinecraftClient mc = MinecraftClient.getInstance();
+        if (sneakHeld && mc.options != null) {
+            mc.options.sneakKey.setPressed(false);
+            sneakHeld = false;
+        }
+        if (holdTicks <= 0) return;
         if (player == null || mc.options == null) {
             // ⛔ RELEASE BEFORE ABANDONING THE HOLD. This used to drop holdTicks and return with
             // the keys still PRESSED -- a violation of checklist rule 4l in the very primitive
@@ -309,17 +329,28 @@ public class ProjectileDodge {
         double fx = -Math.sin(yaw), fz = Math.cos(yaw);
         double rx = -fz, rz = fx;
 
-        double fwd = dirX * fx + dirZ * fz;
-        double side = dirX * rx + dirZ * rz;
+        double wantX = planned ? planX : dirX, wantZ = planned ? planZ : dirZ;
+        double fwd = wantX * fx + wantZ * fz;
+        double side = wantX * rx + wantZ * rz;
 
         // A component this small is noise in the heading, and pressing on it would jitter the keys
         // between two opposite presses on consecutive ticks.
-        final double DEADZONE = 0.25;
-        boolean kF = planned ? pFwd : fwd > DEADZONE;
+        final double DEADZONE = planned ? 0.38 : 0.25;
+        boolean kF = fwd > DEADZONE, kB = fwd < -DEADZONE, kR = side > DEADZONE, kL = side < -DEADZONE;
+        if (player.isOnGround() && mc.world != null
+                && !safeNow(player, mc.world, kF ? 1 : kB ? -1 : 0, kR ? 1 : kL ? -1 : 0, planned && pJump)) {
+            // The fireball is the lesser evil. Hold the ledge for a tick; the chain searches again.
+            unsafeDropped++;
+            holdTicks = 0;
+            clearKeys();
+            mc.options.sneakKey.setPressed(true);
+            sneakHeld = true;
+            return;
+        }
         mc.options.forwardKey.setPressed(kF);
-        mc.options.backKey.setPressed(planned ? pBack : fwd < -DEADZONE);
-        mc.options.rightKey.setPressed(planned ? pRight : side > DEADZONE);
-        mc.options.leftKey.setPressed(planned ? pLeft : side < -DEADZONE);
+        mc.options.backKey.setPressed(kB);
+        mc.options.rightKey.setPressed(kR);
+        mc.options.leftKey.setPressed(kL);
         // Sprint only earns its speed going forwards, and a backwards sprint is not a thing.
         mc.options.sprintKey.setPressed(kF);
         // The jump is one tap: pressed on the first tick of the hold, released on the next, so it

@@ -4090,6 +4090,7 @@ public class Py4jEntryPoint {
         kaptainwutax.tungsten.task.ProjectileDodge.searchAllUnsafe = 0;
         kaptainwutax.tungsten.task.ProjectileDodge.searchRejected = 0;
         kaptainwutax.tungsten.task.ProjectileDodge.searchJumped = 0;
+        kaptainwutax.tungsten.task.ProjectileDodge.unsafeDropped = 0;
         adris.altoclef.chains.MobDefenseChain.mdAuraTungstenTicks = 0;
         _mod.getMobDefenseChain().resetDamageCounters();
         kaptainwutax.tungsten.combat.DamageWatch.reset();
@@ -5209,6 +5210,7 @@ public class Py4jEntryPoint {
                 + " allUnsafe=" + kaptainwutax.tungsten.task.ProjectileDodge.searchAllUnsafe
                 + " rejected=" + kaptainwutax.tungsten.task.ProjectileDodge.searchRejected
                 + " jumped=" + kaptainwutax.tungsten.task.ProjectileDodge.searchJumped
+                + " dodgeUnsafe=" + kaptainwutax.tungsten.task.ProjectileDodge.unsafeDropped
                 + " drive=" + kaptainwutax.tungsten.task.ProjectileDodge.driveTicks;
     }
 

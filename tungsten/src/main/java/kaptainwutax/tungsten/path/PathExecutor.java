@@ -262,6 +262,37 @@ public class PathExecutor {
 		return kaptainwutax.tungsten.path.RouteHazards.segmentLethal(w, pos, ahead);
 	}
 
+	/** Ticks spent sneaking on the last block of a path, and the most one path may spend. */
+	public static volatile int execSettleTicks;
+	private static final int SETTLE_LIMIT = 12;
+	private int settled;
+
+	/**
+	 * The keys come up at the end of a path, the speed does not. post8, 2026-12-23: a leg along a lava
+	 * shore ended on (55,36,277), the body slid 0.8 on over the west edge, and the next route was planned
+	 * from the block it had already left; five blocks down was the lava. While the leftover motion points
+	 * into a lethal column the path is not finished: sneak, which vanilla keeps on its ledge (baritone
+	 * holds the same key at the lip of a bridge, MovementTraverse.java), until the body stands still.
+	 */
+	private boolean settleOnTheLastBlock(ClientPlayerEntity player, GameOptions options) {
+		var v = player.getVelocity();
+		if (settled >= SETTLE_LIMIT || !player.isOnGround() || v.x * v.x + v.z * v.z < 0.03 * 0.03
+				|| !motionAheadLethal(player)) {
+			settled = 0;
+			return false;
+		}
+		settled++;
+		execSettleTicks++;
+		options.forwardKey.setPressed(false);
+		options.backKey.setPressed(false);
+		options.leftKey.setPressed(false);
+		options.rightKey.setPressed(false);
+		options.jumpKey.setPressed(false);
+		options.sprintKey.setPressed(false);
+		options.sneakKey.setPressed(true);
+		return true;
+	}
+
 	/** Replay ticks stopped because the body's own motion headed into a lethal column. */
 	public static volatile int execMotionLethal = 0;
 
@@ -585,6 +616,7 @@ public class PathExecutor {
     		if (tickPlacing(player, options)) {
     			return;
     		}
+    		if (settleOnTheLastBlock(player, options)) return;
     		// DID WE ACTUALLY GET THERE? Nothing ever asked.
     		// A path replayed to its end frees the executor (isRunning() is false once
     		// tick > path.size()), the near-goal branch sees "not busy" and orders another

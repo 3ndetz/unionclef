@@ -68,6 +68,15 @@ public class SmeltInFurnaceTask extends ResourceTask {
         _doTask.ignoreMaterials();
     }
 
+    /**
+     * Smelt what is in the pack and stop when that is used up, never go and fetch more. The meat of a
+     * batch gets eaten while it cooks: post10, 2026-12-23, came up three short of "cooked_mutton x 8"
+     * in a Nether fortress and set off across the lava to find a sheep.
+     */
+    public void suppliedOnly() {
+        _doTask.suppliedOnly = true;
+    }
+
     @Override
     protected boolean shouldAvoidPickingUp(AltoClef mod) {
         return false;
@@ -137,6 +146,7 @@ public class SmeltInFurnaceTask extends ResourceTask {
         private final FurnaceCache furnaceCache = new FurnaceCache();
         private final ItemTarget allMaterials;
         private boolean ignoreMaterials;
+        private boolean suppliedOnly, suppliesGone;
         private boolean inspectedFurnace;
         private BlockPos inspectedPosition;
 
@@ -151,9 +161,15 @@ public class SmeltInFurnaceTask extends ResourceTask {
         }
 
         @Override
+        public boolean isFinished() {
+            return suppliesGone || super.isFinished();
+        }
+
+        @Override
         protected boolean isSubTaskEqual(DoStuffInContainerTask other) {
             if (other instanceof DoSmeltInFurnaceTask task) {
-                return task.target.equals(target) && task.ignoreMaterials == ignoreMaterials;
+                return task.target.equals(target) && task.ignoreMaterials == ignoreMaterials
+                        && task.suppliedOnly == suppliedOnly;
             }
             return false;
         }
@@ -201,6 +217,15 @@ public class SmeltInFurnaceTask extends ResourceTask {
                     - (outputTarget.matches(furnaceCache.outputSlot.getItem()) ? furnaceCache.outputSlot.getCount() : 0);
             int loaded = materialTarget.matches(furnaceCache.materialSlot.getItem())
                     ? furnaceCache.materialSlot.getCount() : 0;
+            if (suppliedOnly) {
+                remaining = Math.min(remaining, loaded
+                        + mod.getItemStorage().getItemCountInventoryOnly(materialTarget.getMatches()));
+                if (remaining <= 0 && furnaceCache.outputSlot.isEmpty()) {
+                    suppliesGone = true;
+                    if (isContainerOpen(mod)) StorageHelper.closeScreen();
+                    return null;
+                }
+            }
             int materialsNeeded = remaining - loaded;
             double supplied = ItemHelper.getFuelAmount(furnaceCache.fuelSlot)
                     + furnaceCache.burningFuelCount + furnaceCache.burnPercentage;
@@ -302,8 +327,14 @@ public class SmeltInFurnaceTask extends ResourceTask {
             int neededMaterialsInSlot = materialTarget.getTargetCount()
                     - mod.getItemStorage().getItemCountInventoryOnly(target.getItem().getMatches())
                     - (target.getItem().matches(output.getItem()) ? output.getCount() : 0);
+            if (suppliedOnly) {
+                neededMaterialsInSlot = Math.min(neededMaterialsInSlot,
+                        (materialTarget.matches(material.getItem()) ? material.getCount() : 0)
+                                + mod.getItemStorage().getItemCountInventoryOnly(materialTarget.getMatches()));
+            }
             // We don't have the right material or we need more
-            if (!allMaterials.matches(material.getItem()) || neededMaterialsInSlot > material.getCount()) {
+            if (neededMaterialsInSlot > 0 && !allMaterials.matches(material.getItem())
+                    || neededMaterialsInSlot > material.getCount()) {
                 int materialsAlreadyIn = (materialTarget.matches(material.getItem()) ? material.getCount() : 0);
                 setDebugState("Moving Materials");
                 return new MoveItemToSlotFromInventoryTask(new ItemTarget(materialTarget, neededMaterialsInSlot - materialsAlreadyIn), FurnaceSlot.INPUT_SLOT_MATERIALS);

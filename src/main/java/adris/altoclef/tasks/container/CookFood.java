@@ -65,7 +65,7 @@ public final class CookFood {
         if (inv.hasItem(Items.SMOKER) || scanner.anyFoundWithinDistance(reach, Blocks.SMOKER))
             return create(target, true, true);
         if (inv.hasItem(Items.FURNACE) || scanner.anyFoundWithinDistance(reach, Blocks.FURNACE))
-            return create(target, true, false);
+            return supplied(target);
 
         // TaskCatalogue's furnace recipe asks specifically for cobblestone.
         if (inv.getItemCountInventoryOnly(Items.COBBLESTONE) < FURNACE_STONE) return null;
@@ -75,7 +75,13 @@ public final class CookFood {
             if (StorageHelper.calculateInventoryFuelCount(mod,
                     item -> !CraftInTableTask.isTableMaterial(item)) < remaining) return null;
         }
-        return create(target, true, false);
+        return supplied(target);
+    }
+
+    private static Task supplied(SmeltTarget target) {
+        Task task = create(target, true, false);
+        ((SmeltInFurnaceTask) task).suppliedOnly();
+        return task;
     }
 
     private static Task create(SmeltTarget target, boolean ignoreMaterials, boolean smoker) {

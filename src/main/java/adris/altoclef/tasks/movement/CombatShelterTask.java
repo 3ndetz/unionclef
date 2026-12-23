@@ -152,7 +152,7 @@ public class CombatShelterTask extends Task {
         current = this;
         gaps.clear();
         cutting = null;
-        fightIdle = sinceGap = roofTicks = postIdle = 0;
+        fightIdle = sinceGap = roofTicks = postIdle = overIdle = 0;
         sealed = false;
         feet = null;
         buildTicks = holdTicks = noHealTicks = stallTicks = 0;
@@ -274,8 +274,9 @@ public class CombatShelterTask extends Task {
         holdTicks++;
         boolean crowd = false;
         boolean dig = false;
-        boolean roofing = closeTheTop(mod, player, world);
-        if (!roofing) mod.getInputControls().release(Input.JUMP);
+        boolean over = passable(world, feet.up(2)) && fightOverTheWall(mod, player);
+        boolean roofing = over || closeTheTop(mod, player, world);
+        if (!roofing || over) mod.getInputControls().release(Input.JUMP);
         // The food chain starts a bite once this reads true, and a bite keeps the top open.
         sealed = !roofing;
         if (!settledForGaps && hurts < MAX_GAP_HURTS && holdTicks <= MAX_HOLD_TICKS) {
@@ -303,7 +304,7 @@ public class CombatShelterTask extends Task {
                 || (noHealTicks > NO_HEAL_TIMEOUT_TICKS && !mod.getFoodChain().isTryingToEat()))) {
             done = true;
         }
-        setDebugState(!crowd ? "Healing behind the walls" : roofing ? "Closing the top" : dig ? "Opening a gap at foot height"
+        setDebugState(over ? "Fighting over the walls" : !crowd ? "Healing behind the walls" : roofing ? "Closing the top" : dig ? "Opening a gap at foot height"
                 : "Fighting through the gap");
         return null;
     }
@@ -331,6 +332,35 @@ public class CombatShelterTask extends Task {
         }
         near.sort(Comparator.comparingDouble(e -> e.squaredDistanceTo(player)));
         return near;
+    }
+
+    private static final int OVER_IDLE_TICKS = 40;
+    private static final double[] LEGS = {0.45, 0.3, 0.1, 0.7}, HEAD = {2.2, 2.0, 1.8, 1.6};
+    public static volatile int overHits;
+    private int overIdle;
+
+    /**
+     * Until the top is closed a wither skeleton, 2.4 high, reaches over the walls, and whoever it can
+     * hit can hit it. post10, 2026-12-23: walls up at 17 health, the roof did not close in four seconds,
+     * no gap is cut under an open top, and it stood there with a block in its hand until it was dead.
+     */
+    private boolean fightOverTheWall(AltoClef mod, ClientPlayerEntity player) {
+        if (mod.getFoodChain().isTryingToEat() || overIdle > OVER_IDLE_TICKS) return false;
+        for (LivingEntity e : atTheDoor(mod, player)) {
+            Vec3d aim = visiblePoint(player, e, HEAD);
+            if (aim == null) continue;
+            overIdle++;
+            BlockPlaceHelper.clearQueue();
+            if (AbstractKillEntityTask.equipWeapon(mod)) return true;
+            LookHelper.lookAt(mod, aim);
+            if (player.getAttackCooldownProgress(0) >= 1 && mod.getControllerExtras().attackIfTargeted(e)) {
+                overHits++;
+                gapHits++;
+                overIdle = 0;
+            }
+            return true;
+        }
+        return false;
     }
 
     /** One tick of it. True while a gap is still being made. */
@@ -364,7 +394,7 @@ public class CombatShelterTask extends Task {
         if (!gaps.isEmpty()) {
             mod.getInputControls().hold(Input.SNEAK);
             for (LivingEntity e : near) {
-                Vec3d aim = visiblePoint(player, e);
+                Vec3d aim = visiblePoint(player, e, LEGS);
                 if (aim == null) continue;
                 fightIdle = 0;
                 sinceGap = 0;
@@ -470,12 +500,13 @@ public class CombatShelterTask extends Task {
         return true;
     }
 
-    /** A point of its legs with nothing between it and the eye, within the sword's reach. */
-    private static Vec3d visiblePoint(ClientPlayerEntity player, LivingEntity e) {
+    /** A point at one of these heights with nothing between it and the eye, within the sword's reach. */
+    private static Vec3d visiblePoint(ClientPlayerEntity player, LivingEntity e, double[] heights) {
         Vec3d eye = player.getEyePos();
         double reach = player.getEntityInteractionRange();
         Box box = e.getBoundingBox();
-        for (double y : new double[]{0.45, 0.3, 0.1, 0.7}) {
+        for (double y : heights) {
+            if (y >= e.getHeight()) continue;
             for (double x : new double[]{e.getX(), box.minX + 0.05, box.maxX - 0.05}) {
                 for (double z : new double[]{e.getZ(), box.minZ + 0.05, box.maxZ - 0.05}) {
                     Vec3d point = new Vec3d(x, box.minY + y, z);
