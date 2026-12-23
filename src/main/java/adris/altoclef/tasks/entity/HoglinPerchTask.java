@@ -54,6 +54,7 @@ public class HoglinPerchTask extends Task {
     public static volatile int shieldStands, shieldHits;
     private final Map<Integer, Long> struckAt = new java.util.HashMap<>();
     private boolean shielded;
+    private Vec3d stand;
     private long shieldUpMs;
     private static final long CONTACT_MS = 800;
     private static final long REFUSE_MS = 90_000, APPROACH_MS = 60_000;
@@ -172,6 +173,7 @@ public class HoglinPerchTask extends Task {
             if (hasShield(mod)) {
                 if (!shielded) {
                     shieldStands++;
+                    stand = mod.getPlayer().getPos();
                     adris.altoclef.control.Nav.cancel();
                 }
                 shielded = true;
@@ -260,6 +262,7 @@ public class HoglinPerchTask extends Task {
             mod.getSlotHandler().forceEquipItemToOffhand(Items.SHIELD);
             return null;
         }
+        holdGround(mod);
         if (AbstractKillEntityTask.equipWeapon(mod)) return null;
         LivingEntity due = null;
         double dueD = Double.MAX_VALUE;
@@ -293,6 +296,19 @@ public class HoglinPerchTask extends Task {
         return null;
     }
 
+    /**
+     * Two hoglins cannot hurt a shield, they walk the body backwards: mob_hoglins_defence, 15 s at full
+     * health and then the lava behind. A sneaking body does not slide off an edge
+     * (PlayerEntity.adjustMovementForSneaking), and forward pushes back.
+     */
+    private void holdGround(AltoClef mod) {
+        mod.getInputControls().hold(Input.SNEAK);
+        Vec3d off = stand.subtract(mod.getPlayer().getPos()).multiply(1, 0, 1);
+        double ahead = off.dotProduct(mod.getPlayer().getRotationVector().multiply(1, 0, 1));
+        if (ahead > 0.4) mod.getInputControls().hold(Input.MOVE_FORWARD);
+        else mod.getInputControls().release(Input.MOVE_FORWARD);
+    }
+
     private void lowerShieldKeys(AltoClef mod) {
         if (shieldUpMs == 0) return;
         shieldUpMs = 0;
@@ -301,7 +317,10 @@ public class HoglinPerchTask extends Task {
 
     private void lowerShield(AltoClef mod) {
         lowerShieldKeys(mod);
+        if (!shielded) return;
         shielded = false;
+        mod.getInputControls().release(Input.SNEAK);
+        mod.getInputControls().release(Input.MOVE_FORWARD);
     }
 
     private Task fight(AltoClef mod, LivingEntity target, long now) {
