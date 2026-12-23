@@ -924,6 +924,14 @@ def _run():
         # rejoins the restored world with the position, inventory and armour the checkpoint holds.
         phase("resume"); print(f"[2c] resuming from checkpoint {FROM_CP} (the reset above is discarded with the world)...")
         _cp_meta = restore_checkpoint(FROM_CP)
+        if RAW_RESUME:
+            # THE WORLD WAITS FOR THE ORDERS (2026-12-23). Between the join and @gamer the client warms
+            # up for twenty to sixty seconds with nobody at the controls, and raw means the mobs are
+            # there: the first-rod save lost its bot to a wither skeleton 15 s after the join, and the
+            # run went on for minutes from an empty respawn. Mobs, projectiles and spawners hold still
+            # until the command goes out; nothing about the saved state changes.
+            print(f"  world frozen until the orders: {grcon('tick freeze')}")
+            atexit.register(lambda: grcon("tick unfreeze"))
         joined = False
         for attempt in range(4):
             py4j("connect", ip="gamer-server")
@@ -1263,9 +1271,13 @@ def _run():
         rec_start(None)
         print("GAMER_CAPTURE_START", json.dumps({"epochMs": int(time.time()*1000)}))
     inv0 = py4j("inv"); print("  start inv:", inv0)
+    if FROM_CP and RAW_RESUME and not inv0.get("nonEmpty"):
+        raise StandDown("the bot has nothing on it: it died between the restore and the orders")
     # The initial join can fall inside a rounded look-back window. Start
     # after the inventory read, immediately before dispatching the task.
     log_since = datetime.now(timezone.utc).isoformat()
+    if FROM_CP and RAW_RESUME:
+        grcon("tick unfreeze")
     py4j("cmd", c="@gamer")
 
     # WHAT THE RUN ACHIEVED, NOT JUST HOW MUCH IT CARRIED.

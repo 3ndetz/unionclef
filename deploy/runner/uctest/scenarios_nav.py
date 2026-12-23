@@ -925,6 +925,7 @@ class NavShaft(NavCourse):
                "item replace entity {name} hotbar.1 with iron_pickaxe"]
     settings = {"planPlaceMoves": "true", "verboseDebugLogging": "true"}
     HEIGHT = 14
+    STEP = 3
 
     def course(self, arena, ctx):
         # Around the start: the body begins inside, with a wall on every side.
@@ -937,7 +938,7 @@ class NavShaft(NavCourse):
     # inside rock to the nearest place to stand, which here is the start (GoalSnap, 2026-12-23).
     def drive_start(self, ctx):
         ctx.geo["fps"] = []
-        ctx.geo["step_y"] = STAND_Y + 3
+        ctx.geo["step_y"] = STAND_Y + self.STEP
         ctx.bot.py.call("ExecuteCommand", f"@goto 0 {ctx.geo['step_y']} 0")
 
     def drive_tick(self, ctx, elapsed):
@@ -947,7 +948,7 @@ class NavShaft(NavCourse):
         # planner digs out through the wall and towers up outside (3 of 3, 2026-12-23).
         top = STAND_Y + self.HEIGHT
         if pos and pos[1] >= ctx.geo["step_y"] - 0.1 and ctx.geo["step_y"] < top:
-            ctx.geo["step_y"] = min(top, ctx.geo["step_y"] + 3)
+            ctx.geo["step_y"] = min(top, ctx.geo["step_y"] + self.STEP)
             ctx.bot.py.call("ExecuteCommand", f"@goto 0 {ctx.geo['step_y']} 0")
         if pos and pos[1] < STAND_Y + self.HEIGHT - 1 and (abs(pos[0] - 0.5) > 1 or abs(pos[2] - 0.5) > 1):
             ctx.geo["outside"] += 1
@@ -955,6 +956,17 @@ class NavShaft(NavCourse):
     def judge(self, ctx):
         yield from super().judge(ctx)
         yield Criterion("stayed inside the pier", ctx.geo["outside"] == 0, f"polls outside={ctx.geo['outside']}")
+
+
+class NavShaftOne(NavShaft):
+    """The same shaft one block at a time.
+
+    A goal one block over the head: the planner's height tolerance called it reached, arrival did not,
+    and the bot stood under it for two minutes (post7 replay 3, 2026-12-23).
+    """
+    id = "nav_shaft_one"
+    HEIGHT = 5
+    STEP = 1
 
 
 class NavBridge(NavCourse):
@@ -1786,5 +1798,5 @@ class NavTunnel(NavCourse):
 
 
 SCENARIOS = [NavFlat, NavExploreChunks, NavExploreBend, NavBridgeGoal, NavNearCell, NavFollowLoaded, NavFollowRidges, NavFollowLava, NavStaircase, NavSteep, NavGaps, NavVineGap, NavDescend, NavCliff,
-             NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavShaft, NavBridge, NavHazard,
+             NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavShaft, NavShaftOne, NavBridge, NavHazard,
              NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBridge, NavSoulBridge, NavGhastBridge, NavLavaRestock, NavLavaAscent, NavLavaDescent, NavLavaTurn, NavLavaLip, NavLavaRejoin, NavPowder, NavPowderPit, NavGravelFloor, NavGravelSupported, NavTunnel]
