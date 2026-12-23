@@ -5211,7 +5211,9 @@ public class Py4jEntryPoint {
                 + " rejected=" + kaptainwutax.tungsten.task.ProjectileDodge.searchRejected
                 + " jumped=" + kaptainwutax.tungsten.task.ProjectileDodge.searchJumped
                 + " dodgeUnsafe=" + kaptainwutax.tungsten.task.ProjectileDodge.unsafeDropped
-                + " drive=" + kaptainwutax.tungsten.task.ProjectileDodge.driveTicks;
+                + " drive=" + kaptainwutax.tungsten.task.ProjectileDodge.driveTicks
+                + " lipHolds=" + kaptainwutax.tungsten.combat.LipHold.holds
+                + " lipTicks=" + kaptainwutax.tungsten.combat.LipHold.holdTicks;
     }
 
     /** How many smelts the configured fuels in the pack can supply, including

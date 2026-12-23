@@ -389,6 +389,40 @@ public final class FastNavigator {
     private static volatile BlockPos pendingBreakStand = null;
     private static int centerTicks = 0;
     private static final int CENTER_TICKS_MAX = 80;
+
+    /** Eye to cell centre: short of the 4.5 reach, so the stand may be a little off its centre. */
+    private static final double TUNNEL_REACH = 4.0;
+    /** Extra steps of a tunnel mined from a stand that already had one to mine. */
+    public static volatile int navTunnelAhead;
+
+    /**
+     * What to mine from the cell before {@code first}: that step, and the steps straight behind it on the
+     * same level that are in reach. One step at a time cost 1.5 s a block in the Nether (post12 replay 3,
+     * 2026-12-23: 86 blocks of netherrack in 170 s with an iron pickaxe), and only half of it was mining;
+     * the rest was stopping, planning and starting again. Not past a falling block: that changes the plan.
+     */
+    private static List<BlockPos> tunnelRun(net.minecraft.world.WorldView world,
+            List<kaptainwutax.tungsten.path.fast.FastPlanner.Waypoint> path, int first) {
+        List<BlockPos> cells = new java.util.ArrayList<>(path.get(first).toBreak);
+        BlockPos stand = path.get(first - 1).pos;
+        BlockPos step = path.get(first).pos.subtract(stand);
+        if (step.getY() != 0 || Math.abs(step.getX()) + Math.abs(step.getZ()) != 1) return cells;
+        Vec3d eye = Vec3d.ofBottomCenter(stand).add(0, 1.62, 0);
+        for (int i = first + 1; i < path.size(); i++) {
+            var w = path.get(i);
+            if (w.toBreak == null || w.toBreak.isEmpty() || (w.toPlace != null && !w.toPlace.isEmpty())
+                    || !w.pos.equals(path.get(i - 1).pos.add(step))) break;
+            for (BlockPos c : w.toBreak) {
+                if (eye.distanceTo(Vec3d.ofCenter(c)) > TUNNEL_REACH
+                        || world.getBlockState(c.up()).getBlock() instanceof net.minecraft.block.FallingBlock) {
+                    return cells;
+                }
+            }
+            cells.addAll(w.toBreak);
+            navTunnelAhead++;
+        }
+        return cells;
+    }
     public static volatile int navBreakCentered, navBreakCenterTimeout;
     /** Break runs owned here: started, refused because the walker stopped short, and resumed
      *  after "Mining done". Read as navBreak=started/tooFar/resumed. */
@@ -2127,7 +2161,7 @@ public final class FastNavigator {
             } else if (breakCell && TungstenConfig.get().navOwnsBreakRuns) {
                 // A DIG IS OURS: walk to the cell before it, then mine (see nextBreakCells).
                 nextPhysicsTarget = null;
-                nextBreakCells = new java.util.ArrayList<>(flaggedWp.toBreak);
+                nextBreakCells = tunnelRun(world, res.path, physics);
                 nextBreakStand = cells.get(physics - 1);   // the node the dig was planned from
                 cells = cells.subList(0, physics);
             } else {

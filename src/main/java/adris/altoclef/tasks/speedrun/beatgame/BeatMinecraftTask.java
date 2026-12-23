@@ -205,8 +205,21 @@ public class BeatMinecraftTask extends Task {
     /** Pieces of raw meat worth stopping for, how far a hostile must be, and how often to ask again. */
     private static final int RAW_BATCH = 4;
     private static final double QUIET_RADIUS = 20;
+    /** Cooking takes a minute or more, a blaze spawner makes four in thirty seconds. */
+    private static final double SPAWNER_RADIUS = 28;
     private static final long COOK_RETRY_MS = 60_000;
     private long cookAskedMs;
+
+    /**
+     * Nobody hostile near and not on fire. A furnace is no place to be shot at: post12, 2026-12-23,
+     * went from 19 health to none in its screen, twelve blocks from the spawner, and the open screen
+     * kept the walls from going up.
+     */
+    private static boolean quiet(AltoClef mod) {
+        var player = mod.getPlayer();
+        return !player.isOnFire() && !player.isInLava() && player.hurtTime == 0
+                && mod.getEntityTracker().getHostiles().stream().noneMatch(h -> h.isInRange(player, QUIET_RADIUS));
+    }
 
     /**
      * Raw meat is cooked before it is needed. Healing behind walls eats whatever is there, and raw mutton
@@ -220,9 +233,9 @@ public class BeatMinecraftTask extends Task {
         var player = mod.getPlayer();
         if (mod.getItemStorage().getItemCountInventoryOnly(Items.BEEF, Items.PORKCHOP, Items.MUTTON,
                 Items.CHICKEN, Items.RABBIT) < RAW_BATCH
-                || player.getHealth() < 14 || !player.isOnGround() || player.isInLava() || player.isOnFire()
+                || player.getHealth() < 14 || !player.isOnGround() || !quiet(mod)
                 || adris.altoclef.tasks.movement.ClimbFortressPierTask.inShaft(mod)
-                || mod.getEntityTracker().getHostiles().stream().anyMatch(h -> h.isInRange(player, QUIET_RADIUS))) {
+                || mod.getBlockScanner().anyFoundWithinDistance(SPAWNER_RADIUS, Blocks.SPAWNER)) {
             return null;
         }
         cookAskedMs = now;
@@ -2907,8 +2920,15 @@ public class BeatMinecraftTask extends Task {
                 // the lava sea and died. CollectFoodTask in the Nether hunts hoglins, or goes back to
                 // the Overworld when there is no food in sight. Held until it finishes.
                 if (isTaskRunning(mod, netherFoodTask)) {
-                    setDebugState("Restocking food in the Nether");
-                    return netherFoodTask;
+                    if (adris.altoclef.tasks.container.CookFood.isCooking(netherFoodTask) && !quiet(mod)) {
+                        Debug.logMessage("Nether: company while cooking, leaving the furnace");
+                        StorageHelper.closeScreen();
+                        netherFoodTask = null;
+                        cookAskedMs = System.currentTimeMillis();
+                    } else {
+                        setDebugState("Restocking food in the Nether");
+                        return netherFoodTask;
+                    }
                 }
                 int stock = StorageHelper.calculateInventoryFoodScore();
                 boolean emergency = CollectFoodPriorityCalculator.needsEmergencyFood(mod);
@@ -2918,7 +2938,7 @@ public class BeatMinecraftTask extends Task {
                     // after a local batch before travelling for supplies. In
                     // threeNearA three porkchops would yield 24 units, enough
                     // to keep hunting without a round trip through the portal.
-                    netherFoodTask = CollectFoodTask.cookFromSupplies(mod);
+                    netherFoodTask = quiet(mod) ? CollectFoodTask.cookFromSupplies(mod) : null;
                     if (netherFoodTask == null) netherFoodTask = new CollectFoodTask(NETHER_FOOD_UNITS);
                     Debug.logMessage("Nether restock: units=" + stock + " emergency=" + emergency
                             + " hunger=" + mod.getPlayer().getHungerManager().getFoodLevel()

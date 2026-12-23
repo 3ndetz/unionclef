@@ -58,6 +58,7 @@ public abstract class MixinClientPlayerEntity extends AbstractClientPlayerEntity
 	@Inject(method = "tick", at = @At("HEAD"))
 	public void start(CallbackInfo ci) {
 		if (TungstenMod.runKeyBinding == null) return; // tungsten not initialized yet
+		kaptainwutax.tungsten.combat.LipHold.before();
 		// aim-jitter telemetry: record yaw each tick so a stand test can quantify shake
 		kaptainwutax.tungsten.util.AimSampler.record(((ClientPlayerEntity)(Object)this).getYaw());
 		// TRIED: advancing the aim on the TICK path as well as the render frame. MEASURED WORSE,
@@ -90,7 +91,10 @@ public abstract class MixinClientPlayerEntity extends AbstractClientPlayerEntity
 		//#endif
 
 		// A reflex has the body for a few ticks (a fireball in the air): no driver, no aim, route kept.
-		if (kaptainwutax.tungsten.task.DriverHold.consume()) return;
+		if (kaptainwutax.tungsten.task.DriverHold.consume()) {
+			kaptainwutax.tungsten.combat.LipHold.after((ClientPlayerEntity)(Object)this, true);
+			return;
+		}
 
 		// pipelined navigation: walk this leg while the next one is planned from
 		// its tail (must tick BEFORE the walker so a finished leg is replaced in
@@ -340,6 +344,9 @@ public abstract class MixinClientPlayerEntity extends AbstractClientPlayerEntity
 				}
 			}
 		}
+		// Last of all, after the release above too: nobody lets go of a body leaning over a lethal drop.
+		kaptainwutax.tungsten.combat.LipHold.after((ClientPlayerEntity)(Object)this,
+				tungsten$driving || tungsten$wasDriving);
 		tungsten$wasDriving = tungsten$driving;
 		tungsten$wasGuardSneaking = tungsten$guardSneaking;
 

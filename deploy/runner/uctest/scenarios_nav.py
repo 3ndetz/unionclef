@@ -1349,6 +1349,58 @@ class NavSoulBridge(NavLavaBridge):
         yield from NavLava.judge(self, ctx)
 
 
+class NavLipCancel(NavLavaBridge):
+    """The route is taken away while the body leans over the lava, up to six times on one bridge.
+
+    post12 replay 2, 2026-12-23: a new goal arrived mid-backplace, SNEAK was let go and the bot fell 45
+    blocks into lava at full health. Odd cuts stop the route for a second, even cuts swap the goal.
+    """
+    id = "nav_lip_cancel"
+    duration = 120
+    CUTS = 6
+
+    def course(self, arena, ctx):
+        arena._fill(-4, FLOOR_Y, -5, 26, FLOOR_Y, 5, "lava")
+        arena._fill(0, STAND_Y, 0, 0, self.start_y - 1, 0, "netherrack")
+        arena._fill(19, self.start_y - 1, -2, 26, self.start_y - 1, 2, "netherrack")
+        return (24, self.start_y, 0)
+
+    def drive_start(self, ctx):
+        ctx.geo["cuts"], ctx.geo["next_cut"] = 0, 1.0
+        super().drive_start(ctx)
+
+    def drive_tick(self, ctx, elapsed):
+        import math
+        import time
+        super().drive_tick(ctx, elapsed)
+        if ctx.geo["cuts"] >= self.CUTS or elapsed < ctx.geo["next_cut"]:
+            return
+        gx, gy, gz = ctx.geo["goal"]
+        until = time.time() + 5.0
+        while time.time() < until:
+            pos = ctx.rcon.entity_pos(ctx.bot.name)
+            if not pos or pos[1] < self.start_y - 0.2 or pos[0] > 18:
+                return
+            cell = f"{math.floor(pos[0])} {self.start_y - 1} {math.floor(pos[2])}"
+            if "passed" not in ctx.rcon.cmd(f"execute if block {cell} air").lower():
+                continue
+            ctx.geo["cuts"] += 1
+            if ctx.geo["cuts"] % 2:
+                ctx.bot.cmd("@stop")
+                time.sleep(1.0)
+            else:
+                ctx.bot.cmd(f"@goto 0 {gy} 0")
+                time.sleep(0.4)
+            ctx.bot.cmd(f"@goto {gx} {gy} {gz}")
+            ctx.geo["next_cut"] = elapsed + 2.5
+            return
+
+    def judge(self, ctx):
+        yield from NavLava.judge(self, ctx)
+        yield Criterion("cut while leaning over the lava", ctx.geo["cuts"] >= 3,
+                        f"cuts={ctx.geo['cuts']} {ctx.bot.py.call('dodgeStats')}")
+
+
 class NavGhastBridge(NavLavaBridge):
     """Bridge eighteen blocks over lava with a ghast's fireball arriving every three seconds (fed_2).
 
@@ -1799,4 +1851,4 @@ class NavTunnel(NavCourse):
 
 SCENARIOS = [NavFlat, NavExploreChunks, NavExploreBend, NavBridgeGoal, NavNearCell, NavFollowLoaded, NavFollowRidges, NavFollowLava, NavStaircase, NavSteep, NavGaps, NavVineGap, NavDescend, NavCliff,
              NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavShaft, NavShaftOne, NavBridge, NavHazard,
-             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBridge, NavSoulBridge, NavGhastBridge, NavLavaRestock, NavLavaAscent, NavLavaDescent, NavLavaTurn, NavLavaLip, NavLavaRejoin, NavPowder, NavPowderPit, NavGravelFloor, NavGravelSupported, NavTunnel]
+             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBridge, NavSoulBridge, NavLipCancel, NavGhastBridge, NavLavaRestock, NavLavaAscent, NavLavaDescent, NavLavaTurn, NavLavaLip, NavLavaRejoin, NavPowder, NavPowderPit, NavGravelFloor, NavGravelSupported, NavTunnel]

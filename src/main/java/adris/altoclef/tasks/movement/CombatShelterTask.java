@@ -152,7 +152,7 @@ public class CombatShelterTask extends Task {
         current = this;
         gaps.clear();
         cutting = null;
-        fightIdle = sinceGap = roofTicks = postIdle = overIdle = 0;
+        fightIdle = sinceGap = roofTicks = postIdle = overIdle = guardTicks = 0;
         sealed = false;
         feet = null;
         buildTicks = holdTicks = noHealTicks = stallTicks = 0;
@@ -179,6 +179,10 @@ public class CombatShelterTask extends Task {
         World world = mod.getWorld();
         holding = true;
         BlockPos here = player.getBlockPos();
+        if (!(player.currentScreenHandler instanceof net.minecraft.screen.PlayerScreenHandler)) {
+            StorageHelper.closeScreen();   // nothing can be placed from inside a furnace
+            return null;
+        }
         // For one that is already coming the walls go up on the spot: post7, 2026-12-23, spent three of
         // its five seconds on a step to a cheaper cell, and the skeleton stood in the last gap.
         if (feet == null && walkTicks == 0 && (!post || overDrop(world, here))) {
@@ -345,22 +349,51 @@ public class CombatShelterTask extends Task {
      * no gap is cut under an open top, and it stood there with a block in its hand until it was dead.
      */
     private boolean fightOverTheWall(AltoClef mod, ClientPlayerEntity player) {
-        if (mod.getFoodChain().isTryingToEat() || overIdle > OVER_IDLE_TICKS) return false;
-        for (LivingEntity e : atTheDoor(mod, player)) {
+        var keys = mod.getInputControls();
+        List<LivingEntity> near = mod.getFoodChain().isTryingToEat() || overIdle > OVER_IDLE_TICKS
+                ? List.of() : atTheDoor(mod, player);
+        for (LivingEntity e : near) {
             Vec3d aim = visiblePoint(player, e, HEAD);
             if (aim == null) continue;
             overIdle++;
+            guardTicks = GUARD_TICKS;
             BlockPlaceHelper.clearQueue();
             if (AbstractKillEntityTask.equipWeapon(mod)) return true;
             LookHelper.lookAt(mod, aim);
-            if (player.getAttackCooldownProgress(0) >= 1 && mod.getControllerExtras().attackIfTargeted(e)) {
+            if (player.getAttackCooldownProgress(0) < 1) {
+                guard(mod, player);
+            } else if (player.isUsingItem()) {
+                keys.release(Input.CLICK_RIGHT);   // a raised shield swallows the blow
+            } else if (mod.getControllerExtras().attackIfTargeted(e)) {
                 overHits++;
                 gapHits++;
                 overIdle = 0;
             }
             return true;
         }
+        // Knocked back, it is here again in half a second. A block in the hand then costs the next blow:
+        // post12, 2026-12-23, swapped sword and block all through the fight and won it with 4 health.
+        if (guardTicks > 0 && !near.isEmpty()) {
+            guardTicks--;
+            LookHelper.lookAt(mod, near.get(0).getEyePos());
+            guard(mod, player);
+            return true;
+        }
+        if (guardTicks != 0 || guarding) keys.release(Input.CLICK_RIGHT);
+        guarding = false;
+        guardTicks = 0;
         return false;
+    }
+
+    private static final int GUARD_TICKS = 20;
+    private int guardTicks;
+    private boolean guarding;
+
+    /** The shield stops the whole blow of a wither skeleton in front of us, and the wither with it. */
+    private void guard(AltoClef mod, ClientPlayerEntity player) {
+        if (!player.getOffHandStack().isOf(net.minecraft.item.Items.SHIELD)) return;
+        guarding = true;
+        mod.getInputControls().hold(Input.CLICK_RIGHT);
     }
 
     /** One tick of it. True while a gap is still being made. */
@@ -657,6 +690,8 @@ public class CombatShelterTask extends Task {
         BlockPlaceHelper.setWalkToBuild(true);
         BlockPlaceHelper.setFastAim(false);
         releaseLegs(AltoClef.getInstance());
+        if (guarding) AltoClef.getInstance().getInputControls().release(Input.CLICK_RIGHT);
+        guarding = false;
     }
 
     @Override
