@@ -243,6 +243,11 @@ public class BeatMinecraftTask extends Task {
     private List<TaskChange> taskChanges = new ArrayList<>();
     private PriorityTask prevLastGather = null;
     private BlockPos biomePos = null;
+    /** Farther than this from any forest block, the way there starts again. The hunt itself moves up to 48. */
+    private static final double FOREST_LEFT = 64;
+    private static final long PEARL_WAIT_MS = 30_000, PEARL_WANDER_MS = 60_000;
+    private Task pearlWander = null;
+    private long pearlWaitMs, pearlTickMs;
 
     public BeatMinecraftTask(AltoClef mod) {
         this.mod = mod;
@@ -2355,6 +2360,23 @@ public class BeatMinecraftTask extends Task {
         }
 
         // Search for Ender Pearls within the warped forest biome.
+        // They spawn 24 blocks and more away. Standing still forever is no way to meet one.
+        long now = System.currentTimeMillis();
+        if (pearlWander != null) {
+            if (!(pearlWander.isActive() && pearlWander.isFinished()) && now - pearlWaitMs < PEARL_WANDER_MS) {
+                setDebugState("No enderman here, trying the next part of the forest");
+                return pearlWander;
+            }
+            pearlWander = null;
+            pearlWaitMs = now;
+        }
+        if (now - pearlTickMs > 2_000) pearlWaitMs = now;
+        pearlTickMs = now;
+        if (now - pearlWaitMs > PEARL_WAIT_MS) {
+            pearlWander = new TimeoutWanderTask(24);
+            pearlWaitMs = now;
+            return pearlWander;
+        }
         setDebugState("Waiting for endermen to spawn... ");
         return null;
     }
@@ -2906,7 +2928,9 @@ public class BeatMinecraftTask extends Task {
                 }
 
                 double rodDistance = mod.getBlockScanner().distanceToClosest(Blocks.NETHER_BRICKS);
-                double pearlDistance = mod.getBlockScanner().distanceToClosest(Blocks.TWISTING_VINES, Blocks.TWISTING_VINES_PLANT, Blocks.WARPED_HYPHAE, Blocks.WARPED_NYLIUM);
+                Optional<BlockPos> forest = WarpedForest.nearest(mod);
+                double pearlDistance = forest.map(p -> Math.sqrt(p.getSquaredDistance(mod.getPlayer().getPos())))
+                        .orElse(Double.POSITIVE_INFINITY);
 
                 // ExploreProcess.java:100-105 routes to unexplored chunks.
                 // With enough pearls, finding the same forest cannot finish
@@ -2921,7 +2945,8 @@ public class BeatMinecraftTask extends Task {
                         return searchTask;
                     }
 
-                    searchTask = new SearchChunkForBlockTask(Blocks.TWISTING_VINES, Blocks.TWISTING_VINES_PLANT, Blocks.WARPED_HYPHAE, Blocks.WARPED_NYLIUM, Blocks.NETHER_BRICKS);
+                    searchTask = new SearchChunkForBlockTask(p -> WarpedForest.grows(mod.getWorld(), p),
+                            Blocks.TWISTING_VINES, Blocks.TWISTING_VINES_PLANT, Blocks.WARPED_HYPHAE, Blocks.WARPED_NYLIUM, Blocks.NETHER_BRICKS);
                     return searchTask;
                 }
 
@@ -2984,11 +3009,21 @@ public class BeatMinecraftTask extends Task {
                 }
 
 
-                if (!mod.getBlockScanner().anyFound(Blocks.TWISTING_VINES, Blocks.TWISTING_VINES_PLANT, Blocks.WARPED_HYPHAE, Blocks.WARPED_NYLIUM)) {
+                if (forest.isEmpty()) {
+                    gotToBiome = false;
+                    biomePos = null;
+                    setDebugState("Looking for a warped forest");
                     return new TimeoutWanderTask();
                 }
+                // "Got there" used to hold for good. A hunt or a fall can leave the forest behind.
+                if (gotToBiome && pearlDistance > FOREST_LEFT) {
+                    gotToBiome = false;
+                    biomePos = null;
+                }
 
-                if (!gotToBiome && (biomePos == null || !WorldHelper.inRangeXZ(mod.getPlayer(), biomePos, 30) || !Nav.isSafeToCancel())) {
+                // In three dimensions: iron7 stopped in its own tunnel 11 blocks under the goal.
+                if (!gotToBiome && (biomePos == null
+                        || !biomePos.isWithinDistance(mod.getPlayer().getPos(), 24) || !Nav.isSafeToCancel())) {
                     if (biomePos != null) {
                         setDebugState("Going to biome");
 
@@ -2996,13 +3031,8 @@ public class BeatMinecraftTask extends Task {
                     } else {
                         gettingPearls = true;
                         setDebugState("Getting Ender Pearls");
-                        Optional<BlockPos> closestBlock = mod.getBlockScanner().getNearestBlock(Blocks.TWISTING_VINES, Blocks.TWISTING_VINES_PLANT, Blocks.WARPED_HYPHAE, Blocks.WARPED_NYLIUM);
-
-                        if (closestBlock.isPresent()) {
-                            biomePos = closestBlock.get();
-                        } else {
-                            setDebugState("biome not found, wandering");
-                        }
+                        biomePos = forest.get();
+                        Debug.logMessage("Warped forest at " + biomePos.toShortString());
                         return new TimeoutWanderTask();
                     }
                 } else {

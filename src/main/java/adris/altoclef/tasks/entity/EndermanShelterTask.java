@@ -98,6 +98,9 @@ public class EndermanShelterTask extends Task {
     private boolean searchedWithTarget;
     private final ArrayDeque<BlockPos> observedGround = new ArrayDeque<>();
     private static volatile boolean watchingGround;
+    private static final long IDLE_MS = 30_000, IDLE_WANDER_MS = 60_000;
+    private Task idleWander;
+    private long idleSinceMs, idleTickMs;
 
     public static boolean watchingGround() { return watchingGround; }
     private final Set<BlockPos> rejected = new HashSet<>();
@@ -419,6 +422,26 @@ public class EndermanShelterTask extends Task {
                 // FollowProcess.java:59-65 approaches a region, not melee range.
                 setDebugState("Approaching a visible enderman to look for cover");
                 return new adris.altoclef.tasks.movement.GetToEntityTask(near, 14);
+            }
+            if (near == null) {
+                // The tracker knows one, but it is out of sight or on another floor, and there is no
+                // forest ground in reach to look from. iron7 stood in its tunnel like that for minutes.
+                long now = System.currentTimeMillis();
+                if (idleWander != null) {
+                    if (!(idleWander.isActive() && idleWander.isFinished()) && now - idleSinceMs < IDLE_WANDER_MS) {
+                        setDebugState("Nothing on this floor, looking elsewhere");
+                        return idleWander;
+                    }
+                    idleWander = null;
+                    idleSinceMs = now;
+                }
+                if (now - idleTickMs > 2_000) idleSinceMs = now;
+                idleTickMs = now;
+                if (now - idleSinceMs > IDLE_MS) {
+                    idleWander = new adris.altoclef.tasks.movement.TimeoutWanderTask(24);
+                    idleSinceMs = now;
+                    return idleWander;
+                }
             }
             setDebugState(near == null ? "No exposed enderman on this floor"
                     : "Looking for cover before provoking an enderman");
