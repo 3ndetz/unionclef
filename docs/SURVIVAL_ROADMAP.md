@@ -1,8 +1,8 @@
 # Survival roadmap
 
-**Paused by the owner on 17 December 2026.** Resume only on request. The release line is [0.95.67](releases/0.95.67.md). The latest local experiment is separate. [General backlog](../TODOS.md) · [Measurements](ai/progress.md) · [Bench rules](CHECKLIST.md) · [Navigation](NAVIGATION.md)
+**Resumed on 22 December 2026** on branch `survival-fortress`. Current save: `dec23-rod1` (fortress corridor, 20 HP, 14 pearls, one blaze rod). Goal of the stage: seven rods carried out alive. [Measurements](ai/progress.md) · [General backlog](../TODOS.md) · [Bench rules](CHECKLIST.md) · [Navigation](NAVIGATION.md)
 
-## Where the run stopped
+## Where the run stopped on 17 December
 
 The bot reached a Nether fortress. Two separate attempts each recorded one blaze kill. Neither collected a rod and both ended in death. The live branch still needs rods. An earlier assisted save is in its ancestry, so this run can establish progress and reproduce bugs. A clean completion needs a separate trace from an unaided start.
 
