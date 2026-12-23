@@ -39,6 +39,35 @@ What the deaths and lost minutes came from, one cause each:
 - `run_suite.py` and `gamer_smoke.py` hold the client. One at a time, and stopping the shell does not stop the Python under it.
 - Never stop a running build: the loom cache lock stays behind.
 
+## 2026-12-23 - Fortress: post12 to post15, the food trip
+
+### Investigate
+
+- post12, three replays of 15 minutes from `dec23-rod1`. Run 1 burned in the furnace screen near the
+  spawner. Run 2 fell 45 blocks into lava on the food trip. Run 3 was the first to live through all 15
+  minutes: two blazes, no new rod, seven cooked mutton gone on healing in about four minutes.
+- The run 2 fall: the task switched to a portal it had just seen while the bot leaned over the edge to
+  place a block, and SNEAK was released with the route.
+- The trip to the portal is about 600 blocks and mostly tunnel, at 0.65 blocks a second.
+
+### Implement
+
+- `LipHold`: a body leaning over a lethal drop keeps SNEAK and steps back, whoever took its route.
+- `FastNavigator.tunnelRun`: a straight level tunnel is mined as far as the reach from one stand.
+- Cooking only with nobody hostile within 20 blocks and no spawner within 28. Shield up between blows
+  over the shelter wall.
+
+| Check | post12 | post15 |
+| --- | --- | --- |
+| `nav_lip_cancel`, runs that touched lava | 1 of 3 (13 cuts) | 0 of 8 (12 cuts, 3 holds) |
+| `nav_tunnel`, seconds to the goal | 28.2, 27.8, 24.0 | 23.4, 22.0, 24.5 |
+| `nav_ghast_bridge` passed | 1 of 3 | 0 of 3 (fireball damage, no fall) |
+| `nav_lava_turn` passed | 2 of 3 | 2 of 3 |
+| `mob_fortress_crowd`, `mob_crossfire_shelter` survived | not run | 3 of 3, 3 of 3 |
+
+`nav_lip_cancel` is a weak test: the poll seldom catches a lean, and six of the eight post15 runs failed
+its own gate of three cuts. The two lava courses are flaky on both jars and still open.
+
 ## 2026-12-22 - Mid-ladder arrival and partial routes
 
 ### Investigate
