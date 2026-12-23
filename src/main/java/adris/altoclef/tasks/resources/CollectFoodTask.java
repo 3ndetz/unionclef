@@ -245,6 +245,12 @@ public class CollectFoodTask extends Task {
             smeltTask = null;
         }
 
+        // The meat of the first one lies under the pillar while the second one is still coming.
+        if (adris.altoclef.tasks.entity.HoglinPerchTask.engaged() && currentResourceTask != null
+                && currentResourceTask.isActive() && !currentResourceTask.isFinished()) {
+            return currentResourceTask;
+        }
+
         Task heal = recoverFirst(mod);
         if (heal != null) {
             setDebugState("Healing before the next hoglin");
@@ -365,7 +371,9 @@ public class CollectFoodTask extends Task {
             Entity bestEntity = null;
             Item bestRawFood = null;
             Predicate<Entity> notBaby = entity -> entity instanceof LivingEntity livingEntity && !livingEntity.isBaby()
-                    && !(entity instanceof HoglinEntity && Math.abs(entity.getY() - mod.getPlayer().getY()) > HOGLIN_DY);
+                    && !(entity instanceof HoglinEntity && (Math.abs(entity.getY() - mod.getPlayer().getY()) > HOGLIN_DY
+                            || adris.altoclef.tasks.entity.HoglinPerchTask.refused(entity)
+                            || !adris.altoclef.tasks.entity.HoglinPerchTask.hasBlocks(mod)));
 
             for (CookableFoodTarget cookable : COOKABLE_FOODS) {
                 if (!mod.getEntityTracker().entityFound(cookable.mobToKill)) continue;
@@ -394,7 +402,10 @@ public class CollectFoodTask extends Task {
             }
             if (bestEntity != null) {
                 setDebugState("Killing " + bestEntity.getType().getTranslationKey());
-                currentResourceTask = killTaskOrNull(bestEntity, notBaby, bestRawFood);
+                // neth5 (2026-12-23) bridged across a lava lake to a hoglin and was thrown into it.
+                currentResourceTask = bestEntity instanceof HoglinEntity
+                        ? new adris.altoclef.tasks.entity.HoglinPerchTask(notBaby)
+                        : killTaskOrNull(bestEntity, notBaby, bestRawFood);
                 return currentResourceTask;
             }
 

@@ -1967,6 +1967,79 @@ def _unhurt_under_cover(damage, ledger):
         return False
 
 
+class MobHoglins(MobEndermenShelter):
+    """Two hoglins at the shore of a lava strip: hunted for meat, neither may touch the bot.
+
+    neth1 and neth5 (2026-12-23) both died of the throw, not of the damage. The strip lies three
+    blocks behind the start, where a ground fight ends sooner or later.
+    """
+    id = "mob_hoglins"
+    duration = 120
+    spawn_positions = ((14.5, 0.5), (15.5, 5.5))
+    bot_kit = ["item replace entity {name} weapon.mainhand with iron_sword",
+               "item replace entity {name} weapon.offhand with shield",
+               "item replace entity {name} armor.head with iron_helmet",
+               "item replace entity {name} armor.chest with iron_chestplate",
+               "item replace entity {name} armor.legs with iron_leggings",
+               "item replace entity {name} armor.feet with iron_boots",
+               "give {name} netherrack 32"]
+    ERRAND = "@test hunthoglin"
+
+    def build_cover(self, ctx):
+        ctx.rcon.cmd("kill @e[type=hoglin]", allow_reject=True)
+        ctx.rcon.cmd(f"fill -9 {STAND_Y - 2} -13 -3 {STAND_Y - 2} 13 stone", allow_reject=True)
+        ctx.rcon.cmd(f"fill -8 {STAND_Y - 1} -12 -4 {STAND_Y - 1} 12 lava")
+        ctx.geo["lava"] = True
+
+    def spawn_pair(self, ctx, positions):
+        for x, z in positions:
+            ctx.rcon.cmd(f"execute positioned {x} {STAND_Y} {z} summon hoglin run data merge entity @s "
+                         "{PersistenceRequired:1b,IsImmuneToZombification:1b,Age:0}")
+        ctx.geo["spawned"] = _count(ctx, "hoglin")
+        time.sleep(2)
+
+    def drive_start(self, ctx):
+        # Hoglins reach the bot in two seconds. The errand has to be running before they are there:
+        # the first version gave it afterwards and the fight began in contact, with no chain active.
+        spots, self.spawn_positions = self.spawn_positions, ()
+        try:
+            super().drive_start(ctx)
+        finally:
+            self.spawn_positions = spots
+        if self.ERRAND.startswith("@get"):
+            ctx.bot.cmd(self.ERRAND)
+            time.sleep(1)
+        self.spawn_pair(ctx, spots)
+        if not self.ERRAND.startswith("@get"):
+            ctx.bot.cmd(self.ERRAND)
+
+    def early_stop(self, ctx):
+        return _count(ctx, "hoglin") == 0 or ctx.deaths() > 0
+
+    def judge(self, ctx):
+        left = _count(ctx, "hoglin")
+        hps = [s["bot_hp"] for s in ctx.samples if s.get("bot_hp") is not None]
+        yield Criterion("two hoglins were spawned", ctx.geo.get("spawned") == 2, f"count={ctx.geo.get('spawned')}")
+        yield Criterion("both are dead", left == 0, f"remaining={left}")
+        yield Criterion("the bot did not die", ctx.deaths() == 0,
+                        f"deaths={ctx.deaths()} min_hp={min(hps) if hps else None} dmgTaken={_stat(ctx, 'dmgTaken')}")
+        yield Criterion("never thrown", (_stat(ctx, "dmgTaken") or 0) == 0,
+                        f"dmgTaken={_stat(ctx, 'dmgTaken')}", gate=False)
+
+    def cleanup(self, ctx):
+        ctx.rcon.cmd("kill @e[type=hoglin]", allow_reject=True)
+        if ctx.geo.get("lava"):
+            ctx.rcon.cmd(f"fill -8 {STAND_Y - 1} -12 -4 {STAND_Y - 1} 12 stone", allow_reject=True)
+        super().cleanup(ctx)
+
+
+class MobHoglinsDefence(MobHoglins):
+    """The same two while the bot is on another errand: the defence has to climb by itself."""
+    id = "mob_hoglins_defence"
+    spawn_positions = ((13.5, 0.5), (13.5, 5.5))
+    ERRAND = "@get oak_log 1"
+
+
 class _Canopy:
     def build_cover(self, ctx):
         # The player and both endermen can walk under this curtain. An eye
@@ -2853,7 +2926,7 @@ class ArrowDodgeLedge(ArrowDodge):
         yield from super().judge(ctx)
 
 
-SCENARIOS = [MobMelee, MobMeleeLip, MobMeleeRelease, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobLastTool, MobWitherInterception, MobWitherContact, MobPiglinBystanders, MobCrossfireShelter, MobFortressCrowd, MobRimFight, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
+SCENARIOS = [MobMelee, MobMeleeLip, MobMeleeRelease, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobLastTool, MobWitherInterception, MobWitherContact, MobPiglinBystanders, MobCrossfireShelter, MobFortressCrowd, MobRimFight, MobHoglins, MobHoglinsDefence, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
              MobEndermenShelter, MobEndermenPillar, MobEndermenPacked, MobEndermenNeighbour, MobEndermenCanopy, MobEndermenAwning, MobEndermenPost, MobEndermenPostEdge, MobEndermenLowRoof,
              MobEndermenReturn, MobEndermenAlcove, MobEndermenSideView, MobEndermenSeparateFloor, MobEndermenDistantWall,
              MobEndermenForestShelf,

@@ -815,7 +815,7 @@ public class EndermanShelterTask extends Task {
     // Baritone RotationUtils.java:234-237 checks reach and obstruction
     // from the actual pose. The nearest point on the head can be hidden
     // by the pillar edge even when a farther corner is in plain sight.
-    private static Vec3d pillarAim(AltoClef mod, EndermanEntity target) {
+    static Vec3d pillarAim(AltoClef mod, net.minecraft.entity.LivingEntity target) {
         var player = mod.getPlayer();
         Vec3d eye = player.getEyePos();
         double reach = player.getEntityInteractionRange();
@@ -1195,17 +1195,26 @@ public class EndermanShelterTask extends Task {
      * A wall, a trunk or a canopy is harmless unless something can stand on it at those heights.
      */
     static boolean siteHolds(World world, BlockPos b) {
+        return siteHolds(world, b, HEIGHT, 3);
+    }
+
+    /** The same for a pillar of {@code height} against a mob that needs {@code mobHeight} clear blocks. */
+    static boolean siteHolds(World world, BlockPos b, int height, int mobHeight) {
         BlockPos.Mutable s = new BlockPos.Mutable();
         if (!PlayerFit.standable(world, b)) return false;
         if (RouteHazards.lethalColumn(world, b.getX(), b.getY(), b.getZ(), s)) return false;
         // PillarTask can make the last placement under a two-block ceiling.
-        for (int dy = 1; dy <= HEIGHT + 1; dy++) {
+        for (int dy = 1; dy <= height + 1; dy++) {
             if (solid(world, b.up(dy))) return false;
         }
-        return safeSurroundings(world, b);
+        return safeSurroundings(world, b, height, mobHeight);
     }
 
     private static boolean safeSurroundings(World world, BlockPos b) {
+        return safeSurroundings(world, b, HEIGHT, 3);
+    }
+
+    private static boolean safeSurroundings(World world, BlockPos b, int height, int mobHeight) {
         BlockPos.Mutable s = new BlockPos.Mutable();
         // Ground on every side, at most two blocks down: stepping off the pillar must be a short
         // drop, never a cliff (n48: a pillar by a drop, the body stepped off its top and fell 29
@@ -1224,17 +1233,17 @@ public class EndermanShelterTask extends Task {
         for (int dx = -2; dx <= 2; dx++) {
             for (int dz = -2; dz <= 2; dz++) {
                 if (dx == 0 && dz == 0) continue;
-                for (int h = 1; h <= HEIGHT + 1; h++) {
+                for (int h = 1; h <= height + 1; h++) {
                     BlockPos feet = b.add(dx, h, dz);
-                    if (solid(world, feet.down()) && !solid(world, feet)
-                            && !solid(world, feet.up()) && !solid(world, feet.up(2))) return false;
+                    if (solid(world, feet.down()) && !solid(world, feet) && !solid(world, feet.up())
+                            && (mobHeight < 3 || !solid(world, feet.up(2)))) return false;
                 }
             }
         }
         return true;
     }
 
-    private static boolean solid(World world, BlockPos p) {
+    static boolean solid(World world, BlockPos p) {
         return !world.getBlockState(p).getCollisionShape(world, p).isEmpty();
     }
 

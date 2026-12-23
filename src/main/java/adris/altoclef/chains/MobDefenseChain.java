@@ -789,6 +789,53 @@ public class MobDefenseChain extends SingleTaskChain {
         return false;
     }
 
+    private adris.altoclef.tasks.entity.HoglinPerchTask perchTask;
+    private ClientPlayerEntity perchPlayer;
+    private long perchRetryMs, perchSearchMs;
+    private static final double PERCH_RANGE = 14, PERCH_TOO_LATE = 5;
+    private static final int PERCH_WALK = 2;
+    private static final long PERCH_RETRY_MS = 2_000L, PERCH_SEARCH_MS = 500L;
+
+    /**
+     * A hoglin is after us: meet it from two blocks up ({@link adris.altoclef.tasks.entity.HoglinPerchTask}).
+     * One at arm's length already is met with the shield, a pillar takes a second to raise.
+     */
+    private boolean perchFromHoglin(AltoClef mod) {
+        long now = System.currentTimeMillis();
+        ClientPlayerEntity player = mod.getPlayer();
+        if (perchTask != null) {
+            if (player == perchPlayer && player.isAlive() && !perchTask.isFinished() && !player.isInLava()) return true;
+            perchTask = null;
+            perchRetryMs = now + PERCH_RETRY_MS;
+            return false;
+        }
+        boolean up = adris.altoclef.tasks.entity.HoglinPerchTask.onPerch(mod)
+                || adris.altoclef.tasks.entity.HoglinPerchTask.onColumn(mod);
+        if (!up && (now < perchRetryMs || now - perchSearchMs < PERCH_SEARCH_MS)) return false;
+        if (!up && !player.isOnGround() || player.isTouchingWater() || player.isInLava()
+                || !(adris.altoclef.tasks.entity.HoglinPerchTask.hasBlocks(mod)
+                || adris.altoclef.tasks.entity.HoglinPerchTask.hasShield(mod))) return false;
+        double nearest = Double.MAX_VALUE;
+        synchronized (BaritoneHelper.MINECRAFT_LOCK) {
+            for (LivingEntity e : mod.getEntityTracker().getHostiles()) {
+                if (!(e instanceof HoglinEntity || e instanceof ZoglinEntity) || !e.isAlive() || e.isBaby()
+                        || adris.altoclef.tasks.entity.HoglinPerchTask.refused(e)
+                        || !EntityHelper.isAngryAtPlayer(mod, e)) continue;
+                nearest = Math.min(nearest, e.distanceTo(player));
+            }
+        }
+        if (nearest > PERCH_RANGE) return false;
+        // In contact the same task fights from behind the shield; without one, as before.
+        boolean contact = !up && nearest < PERCH_TOO_LATE;
+        if (contact && !adris.altoclef.tasks.entity.HoglinPerchTask.hasShield(mod)) return false;
+        perchSearchMs = now;
+        if (!up && !contact && !adris.altoclef.tasks.entity.HoglinPerchTask.siteClose(mod, PERCH_WALK)) return false;
+        perchPlayer = player;
+        perchTask = new adris.altoclef.tasks.entity.HoglinPerchTask(e -> e.isAlive()
+                && !((LivingEntity) e).isBaby() && e.isInRange(mod.getPlayer(), PERCH_RANGE + 4));
+        return true;
+    }
+
     private TunnelStandTask standTask;
     private ClientPlayerEntity standPlayer;
     private long standRetryMs, standSearchMs;
@@ -1128,6 +1175,17 @@ public class MobDefenseChain extends SingleTaskChain {
             fleeSuppressedTicks--;
         }
         Optional<Entity> universallyDangerous = getUniversallyDangerousMob(mod);
+        // Ahead of the walls and of the flight: neither helps against a mob that throws the body.
+        if (perchFromHoglin(mod)) {
+            killAura.stopShielding(mod);
+            stopShielding(mod);
+            runAwayTask = null;
+            lockedOnEntity = null;
+            needsChangeOnAttack = false;
+            doingFunkyStuff = false;
+            setTask(perchTask);
+            return 70;
+        }
         // Before the eating check below: a bite makes this chain stand down, and the user task it
         // would hand the body to starts by digging through the wall.
         if (takeCover(mod)) {
@@ -1872,6 +1930,8 @@ public class MobDefenseChain extends SingleTaskChain {
         // trigger used 173 ticks and the shelter got neither target. Leave
         // other mobs in the usual priority order, including during a climb.
         boolean inCover = adris.altoclef.tasks.entity.EndermanShelterTask.fightingFromCover();
+        // Perched, the perch task aims and swings; a second aim at the same hoglin only misses.
+        boolean perched = adris.altoclef.tasks.entity.HoglinPerchTask.holding();
         Entity nearest = null;
         double nearestSq = Double.MAX_VALUE;
         for (Entity e : entities) {
@@ -1888,6 +1948,7 @@ public class MobDefenseChain extends SingleTaskChain {
         try {
             for (Entity entity : entities) {
                 if (inCover && entity instanceof EndermanEntity) continue;
+                if (perched && (entity instanceof HoglinEntity || entity instanceof ZoglinEntity)) continue;
                 boolean shouldForce = false;
                 if (mod.getBehaviour().shouldExcludeFromForcefield(entity)) continue;
                 if (AbstractKillEntityTask.hasImmunity(entity)) continue;

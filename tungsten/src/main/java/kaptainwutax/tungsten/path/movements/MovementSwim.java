@@ -94,6 +94,13 @@ public class MovementSwim extends Movement {
     @Override
     protected void updateWaterInputs(MovementState state) {
         PlayerEntity player = ctx.player();
+        if (player.isInLava()) {
+            // Up, always: there is no dive in lava. Without this the keys of a stroke left JUMP out
+            // and the body sank from y=30 to 28 while the escape was "swimming up" (neth5, 2026-12-23).
+            state.setInput(Input.JUMP, true);
+            state.setInput(Input.SNEAK, false);
+            return;
+        }
         if (!player.isTouchingWater()) return;
         // ⛔ ONTO LAND YOU HOP (G99c, 2026-09-16, found by resuming the post-run2 checkpoint).
         // At the lip of the pool the body stands on the bank's edge with half its box in a

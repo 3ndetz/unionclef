@@ -337,6 +337,11 @@ public class Playground {
             // 16 health down to 4. The course was invalid, not the bot.
             // THE NETHER PEARL HUNT'S OWN FIGHT: KillEndermanTask ends in exactly this call once an
             // enderman is in sight, so a course driven by it measures the path the deaths come from.
+            case "hunthoglin":
+                // The nether food hunt's fight, by itself: every adult hoglin around.
+                mod.runUserTask(new adris.altoclef.tasks.entity.HoglinPerchTask(
+                        e -> e instanceof net.minecraft.entity.LivingEntity l && !l.isBaby()));
+                break;
             case "huntender": {
                 // The pearl hunt itself (KillEndermanTask, shelter included), wherever the bot is:
                 // two more pearls than it holds.
