@@ -40,6 +40,21 @@ public class SimpleChunkTracker {
         explored.computeIfAbsent(dimension, ignored -> new HashSet<>()).addAll(positions);
     }
 
+    /**
+     * Where the nether fortress is. The block scanner forgets everything at a portal, while the search
+     * history above survives it: after a trip for food the search went looking everywhere except where the
+     * fortress stood (post15, 2026-12-23: 500 blocks the other way, with a rod from it in the pack).
+     */
+    private volatile BlockPos fortress;
+
+    public BlockPos fortress() {
+        return fortress;
+    }
+
+    public void rememberFortress(BlockPos pos) {
+        fortress = pos;
+    }
+
     public Set<ChunkPos> exploredChunks(Dimension dimension) {
         return Set.copyOf(explored.getOrDefault(dimension, Set.of()));
     }
@@ -115,5 +130,6 @@ public class SimpleChunkTracker {
         Debug.logInternal("CHUNKS RESET");
         loaded.clear();
         explored.clear();
+        fortress = null;
     }
 }

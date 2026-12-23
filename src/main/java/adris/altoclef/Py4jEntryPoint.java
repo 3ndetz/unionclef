@@ -5165,6 +5165,19 @@ public class Py4jEntryPoint {
         }, null);
     }
 
+    /** The nether fortress this client has been to, "x,y,z", or "" when it knows none. */
+    public String getFortress() {
+        var pos = _mod.getChunkTracker().fortress();
+        return pos == null ? "" : pos.getX() + "," + pos.getY() + "," + pos.getZ();
+    }
+
+    /** Tell a restarted client where the fortress of this world is (from {@link #getFortress()}). */
+    public boolean rememberFortress(int x, int y, int z) {
+        if (!AltoClef.inGame()) return false;
+        _mod.getChunkTracker().rememberFortress(new net.minecraft.util.math.BlockPos(x, y, z));
+        return true;
+    }
+
     /**
      * Merge a page of at most 256 saved chunk pairs after joining the same
      * world. Replaying a page is harmless. Returns false on an invalid page

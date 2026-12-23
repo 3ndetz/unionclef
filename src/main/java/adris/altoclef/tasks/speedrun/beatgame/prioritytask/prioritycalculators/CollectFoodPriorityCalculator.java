@@ -35,6 +35,30 @@ public class CollectFoodPriorityCalculator extends ItemPriorityCalculator {
     static final double OUT_OF_FOOD_UNITS = 20;
     /** Above ore and diamond gathering (single digits to tens), below a bed by day (180/350). */
     static final double OUT_OF_FOOD_PRIORITY = 100;
+    /** Food for the blazes. Healing behind walls takes about ten units a minute (post12 replay 3). */
+    static final double FORTRESS_FOOD_UNITS = 90;
+    /** How long one stay may be spent looking for it; animals near a portal run out. */
+    static final long FORTRESS_FOOD_BUDGET_MS = 12 * 60_000;
+    private static long fortressFoodSpentMs, fortressFoodLastMs;
+
+    /**
+     * The pearls are in and the rods are not: the next stop is the fortress, 600 blocks and ten minutes
+     * from the nearest sheep. post15 went back to it with 30 units, because 0.1 below the top-up
+     * target is less than the nether step (TungstenConfig.netherPriority), and turned round to eat.
+     */
+    private static boolean fortressNeedsFood(AltoClef mod, double foodPotential) {
+        long now = System.currentTimeMillis();
+        long since = now - fortressFoodLastMs;
+        fortressFoodLastMs = now;
+        if (since > 60_000) fortressFoodSpentMs = 0;   // another dimension in between: a new stay
+        var items = mod.getItemStorage();
+        if (foodPotential >= FORTRESS_FOOD_UNITS || items.getItemCount(Items.ENDER_PEARL) < 10
+                || items.getItemCount(Items.BLAZE_ROD) >= 7
+                || items.getItemCount(Items.BLAZE_POWDER, Items.ENDER_EYE) > 0) return false;
+        // The night is spent in a shelter; it does not count against the search.
+        if (!WorldHelper.canSleep()) fortressFoodSpentMs += Math.min(since, 1000);
+        return fortressFoodSpentMs < FORTRESS_FOOD_BUDGET_MS;
+    }
 
     public CollectFoodPriorityCalculator(AltoClef mod, double foodUnits, double minFoodUnits) {
         super(Integer.MAX_VALUE,Integer.MAX_VALUE);
@@ -60,6 +84,7 @@ public class CollectFoodPriorityCalculator extends ItemPriorityCalculator {
 
         double multiplier = 1;
         double foodPotential = CollectFoodTask.calculateFoodPotential(mod);
+        boolean fortressFood = fortressNeedsFood(mod, foodPotential);
 
         // ⛔ AN UNREACHABLE TOP-UP MUST NOT DEADLOCK THE NETHER (G106 completion, 2026-09-19).
         // When no food source is reachable (distance infinite) and the reserve is short of the
@@ -82,7 +107,7 @@ public class CollectFoodPriorityCalculator extends ItemPriorityCalculator {
             // needsEmergencyFood waits for hunger <= 10 or health <= 10, which is already inside the
             // fight. With less than a couple of meals left, go and find food (CollectFoodTask heads
             // for the surface; in the nether it hunts hoglins or goes home) ahead of ores.
-            if (foodPotential < OUT_OF_FOOD_UNITS) return OUT_OF_FOOD_PRIORITY;
+            if (foodPotential < OUT_OF_FOOD_UNITS || fortressFood) return OUT_OF_FOOD_PRIORITY;
             return foodPotential < minFoodUnits ? 0.1d : Double.NEGATIVE_INFINITY;
         }
 
@@ -109,7 +134,7 @@ public class CollectFoodPriorityCalculator extends ItemPriorityCalculator {
         if (foodPotential < 10) {
             multiplier = Math.max(11d / foodPotential,22);
         }
-        return 33 / distance * 37 * multiplier;
+        return Math.max(33 / distance * 37 * multiplier, fortressFood ? OUT_OF_FOOD_PRIORITY : 0);
     }
 
     private double getDistance(AltoClef mod) {

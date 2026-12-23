@@ -40,9 +40,6 @@ public final class RouteHazards {
 
     private RouteHazards() {}
 
-    /** How far below the feet a column is scanned for lava before it is called safe. */
-    public static final int LAVA_COLUMN_DEPTH = 32;
-
     /** Counters: segments refused, by caller. Counted whenever the verdict is "lethal". */
     public static volatile int refusedWalker = 0, refusedExecutor = 0, refusedQueue = 0;
     /**
@@ -165,8 +162,11 @@ public final class RouteHazards {
         // in 185 s of standing, nav_soul_bridge stopped on the far bank.
         var own = w.getBlockState(s.set(x, feetY, z)).getCollisionShape(w, s);
         if (!own.isEmpty() && own.getMax(net.minecraft.util.math.Direction.Axis.Y) < 1) return false;
+        // Down to the bottom of the world, as MovementDescend.java:148-156 does. This scan used to stop
+        // after 32 blocks and call the rest safe. The nether lava sea is at y=31, so no ledge above y=63
+        // counted as one: post16 (2026-12-23) cut a corner at y=75 and fell 44 blocks into it with 14 pearls.
         int bottom = w.getBottomY();
-        for (int y = feetY - 1; y >= Math.max(bottom, feetY - LAVA_COLUMN_DEPTH); y--) {
+        for (int y = feetY - 1; y >= bottom; y--) {
             if (hazardAt(w, x, y, z, s)) return true;                 // magma floor, or lava below
             BlockState st = w.getBlockState(s.set(x, y, z));
             // Walking ONTO powder snow sinks the body into it (no collision): a free-form driver
@@ -178,7 +178,7 @@ public final class RouteHazards {
             if (st.isOf(net.minecraft.block.Blocks.END_PORTAL)) return false;
             if (!st.getCollisionShape(w, s).isEmpty()) return false;  // solid ground first: safe
         }
-        return false;                                                 // void or deep: not ours
+        return false;                                                 // the void: not ours
     }
 
     /**

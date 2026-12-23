@@ -266,6 +266,31 @@ public class BeatMinecraftTask extends Task {
     private SafeNetherPortalTask safeNetherPortalTask;
     private boolean escaped = false;
     private boolean gotToFortress = false;
+    /** Close enough for the scanner to see the bricks again. */
+    private static final int FORTRESS_NEAR = 32;
+    private Task fortressReturn;
+
+    /** Back to the fortress the scanner has forgotten, or null when it is in sight or was never seen. */
+    private Task returnToFortress(AltoClef mod, boolean bricksKnown) {
+        var memory = mod.getChunkTracker();
+        if (bricksKnown) {
+            // The spawner is the better mark: the bricks nearest to the body move with it.
+            BlockPos mark = mod.getBlockScanner().getNearestBlock(Blocks.SPAWNER)
+                    .filter(p -> WorldHelper.getSpawnerEntity(p) instanceof net.minecraft.entity.mob.BlazeEntity)
+                    .orElse(memory.fortress() == null
+                            ? mod.getBlockScanner().getNearestBlock(Blocks.NETHER_BRICKS).orElse(null) : null);
+            if (mark != null) memory.rememberFortress(mark);
+            fortressReturn = null;
+            return null;
+        }
+        BlockPos known = memory.fortress();
+        if (known == null || known.isWithinDistance(mod.getPlayer().getPos(), FORTRESS_NEAR)) return null;
+        if (fortressReturn == null) {
+            Debug.logMessage("Nether: back to the fortress at " + known.toShortString());
+            fortressReturn = new GetWithinRangeOfBlockTask(known, FORTRESS_NEAR - 4);
+        }
+        return fortressReturn;
+    }
     private GetWithinRangeOfBlockTask cachedFortressTask = null;
     private boolean resetFortressTask = false;
     private BlockPos prevPos = null;
@@ -374,7 +399,10 @@ public class BeatMinecraftTask extends Task {
             } else {
                 bedHuntLastMs = 0;
             }
-            int wool = a.getItemStorage().getItemCount(ItemHelper.WOOL);
+            // Three of ONE colour: with a mixed three the recipe never matched, and the errand wandered
+            // "for Infinity" at 350 for six minutes (post15, 2026-12-23).
+            int wool = java.util.Arrays.stream(ItemHelper.WOOL)
+                    .mapToInt(w -> a.getItemStorage().getItemCount(w)).max().orElse(0);
             boolean sheepNear = a.getEntityTracker().getClosestEntity(a.getPlayer().getPos(),
                     net.minecraft.entity.passive.SheepEntity.class)
                     .map(e -> e.squaredDistanceTo(a.getPlayer()) < 48 * 48).orElse(false);
@@ -2981,6 +3009,11 @@ public class BeatMinecraftTask extends Task {
                 }
 
                 double rodDistance = mod.getBlockScanner().distanceToClosest(Blocks.NETHER_BRICKS);
+                Task backToFortress = returnToFortress(mod, Double.isFinite(rodDistance));
+                if (backToFortress != null && !needsEnderPearls && !hasRods) {
+                    setDebugState("Returning to the fortress");
+                    return backToFortress;
+                }
                 Optional<BlockPos> forest = WarpedForest.nearest(mod);
                 double pearlDistance = forest.map(p -> Math.sqrt(p.getSquaredDistance(mod.getPlayer().getPos())))
                         .orElse(Double.POSITIVE_INFINITY);

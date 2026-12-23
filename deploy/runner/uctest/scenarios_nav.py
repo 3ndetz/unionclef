@@ -1306,6 +1306,19 @@ class NavLavaBend(NavLava):
                         f"unsafe hops held={held}")
 
 
+class NavLavaBendHigh(NavLavaBend):
+    """The same turn 44 blocks above the lava, the height of the ledge post16 fell from (2026-12-23)."""
+    id = "nav_lava_bend_high"
+    start_y = STAND_Y + 44
+
+    def cleanup(self, ctx):
+        # Above the part of the arena a reset clears.
+        super().cleanup(ctx)
+        ctx.rcon.cmd(f"tp {ctx.bot.name} 0.5 {STAND_Y} 0.5")
+        y = self.start_y - 1
+        ctx.rcon.cmd(f"fill -3 {y} -3 15 {y} 14 air", allow_reject=True)
+
+
 class NavLavaBridge(NavLava):
     """Leave an isolated pillar above lava via the same @goto drive as shelterK."""
     id = "nav_lava_bridge"
@@ -1851,4 +1864,4 @@ class NavTunnel(NavCourse):
 
 SCENARIOS = [NavFlat, NavExploreChunks, NavExploreBend, NavBridgeGoal, NavNearCell, NavFollowLoaded, NavFollowRidges, NavFollowLava, NavStaircase, NavSteep, NavGaps, NavVineGap, NavDescend, NavCliff,
              NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavShaft, NavShaftOne, NavBridge, NavHazard,
-             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBridge, NavSoulBridge, NavLipCancel, NavGhastBridge, NavLavaRestock, NavLavaAscent, NavLavaDescent, NavLavaTurn, NavLavaLip, NavLavaRejoin, NavPowder, NavPowderPit, NavGravelFloor, NavGravelSupported, NavTunnel]
+             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBendHigh, NavLavaBridge, NavSoulBridge, NavLipCancel, NavGhastBridge, NavLavaRestock, NavLavaAscent, NavLavaDescent, NavLavaTurn, NavLavaLip, NavLavaRejoin, NavPowder, NavPowderPit, NavGravelFloor, NavGravelSupported, NavTunnel]
