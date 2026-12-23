@@ -40,8 +40,13 @@ public final class CombatPrimitives {
                 player.getRotationVec(1.0f).dotProduct(toTarget), -1.0, 1.0)));
         if (angle > maxLookAngleDeg) return false;
 
+        return hasLineOfSight(player, target);
+    }
+
+    /** No block between the eye and the middle of the target. */
+    public static boolean hasLineOfSight(ClientPlayerEntity player, Entity target) {
         HitResult hit = player.getEntityWorld().raycast(new RaycastContext(
-                eye, box.getCenter(), RaycastContext.ShapeType.COLLIDER,
+                player.getEyePos(), target.getBoundingBox().getCenter(), RaycastContext.ShapeType.COLLIDER,
                 RaycastContext.FluidHandling.NONE, player));
         return hit.getType() == HitResult.Type.MISS;
     }

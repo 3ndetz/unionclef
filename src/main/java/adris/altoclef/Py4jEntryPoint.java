@@ -1521,6 +1521,10 @@ public class Py4jEntryPoint {
     public Map<String, Object> lavaEntryStats() {
         Map<String, Object> out = new HashMap<>();
         out.put("entries", adris.altoclef.chains.WorldSurvivalChain.lavaEntries);
+        out.put("entityTypesTicking", adris.altoclef.util.EntityCullingCompat.exempted);
+        out.put("fireballsMet", adris.altoclef.tasks.entity.DeflectFireballTask.fireballsMet);
+        out.put("fireballHits", adris.altoclef.tasks.entity.DeflectFireballTask.fireballHits);
+        out.put("bridgesOffLowFloor", kaptainwutax.tungsten.path.fast.FastPlanner.planBridgeLowFloor);
         out.put("unsafeHopsHeld", kaptainwutax.tungsten.task.BlockPathWalker.walkerUnsafeHop);
         out.put("landingsHeld", kaptainwutax.tungsten.task.BlockPathWalker.walkerLandingHeld);
         out.put("supportRecoveryTicks", kaptainwutax.tungsten.task.BlockPathWalker.walkerRejoinTicks);

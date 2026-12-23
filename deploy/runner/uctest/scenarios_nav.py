@@ -1274,6 +1274,85 @@ class NavLavaBridge(NavLava):
                         f"paved={paved} remaining={state['blocks']}")
 
 
+class NavSoulBridge(NavLavaBridge):
+    """The same crossing from a soul sand shore (fed_1 and fed_2, 2026-12-23).
+
+    Soul sand is 7/8 high and nothing can be placed against it from a crouch. fed_2 stood 185 s at such
+    a shore, fed_1 dug it out from under itself. The way out is a pillar first, then the bridge.
+    """
+    id = "nav_soul_bridge"
+    duration = 60
+
+    def course(self, arena, ctx):
+        arena._fill(-4, FLOOR_Y, -5, 14, FLOOR_Y, 5, "lava")
+        arena._fill(-1, STAND_Y, -1, 0, self.start_y - 1, 1, "soul_sand")
+        arena._fill(7, self.start_y - 1, -2, 14, self.start_y - 1, 2, "soul_sand")
+        return (12, self.start_y, 0)
+
+    def judge(self, ctx):
+        yield from NavLava.judge(self, ctx)
+
+
+class NavGhastBridge(NavLavaBridge):
+    """Bridge eighteen blocks over lava with a ghast's fireball arriving every three seconds (fed_2).
+
+    A live ghast wanders off or loses sight of the bot, so the balls are summoned the way
+    GhastEntity.ShootFireballGoal makes them: along the line to the body, 0.1 of acceleration.
+    """
+    id = "nav_ghast_bridge"
+    duration = 100
+    EVERY_S = 3.0
+    bot_kit = NavBridge.bot_kit + ["item replace entity {name} armor.head with iron_helmet",
+                                   "item replace entity {name} armor.chest with iron_chestplate",
+                                   "item replace entity {name} armor.legs with iron_leggings",
+                                   "item replace entity {name} armor.feet with iron_boots"]
+
+    def course(self, arena, ctx):
+        arena._fill(-4, FLOOR_Y, -5, 26, FLOOR_Y, 5, "lava")
+        arena._fill(0, STAND_Y, 0, 0, self.start_y - 1, 0, "netherrack")
+        arena._fill(19, self.start_y - 1, -2, 26, self.start_y - 1, 2, "netherrack")
+        return (24, self.start_y, 0)
+
+    def drive_start(self, ctx):
+        # The nav bench is peaceful, and there the defence chain stands down: the first runs met no ball.
+        ctx.rcon.cmd("gamerule spawn_monsters false", allow_reject=True)
+        ctx.rcon.cmd("difficulty normal")
+        st = ctx.bot.py.call("lavaEntryStats")
+        ctx.geo["balls0"] = (st.get("fireballsMet"), st.get("fireballHits"))
+        ctx.geo["shot"], ctx.geo["next_shot"] = 0, 2.0
+        super().drive_start(ctx)
+
+    def drive_tick(self, ctx, elapsed):
+        super().drive_tick(ctx, elapsed)
+        if elapsed < ctx.geo["next_shot"]:
+            return
+        pos = ctx.rcon.entity_pos(ctx.bot.name)
+        if not pos or pos[1] < self.start_y - 1:
+            return
+        ctx.geo["next_shot"] = elapsed + self.EVERY_S
+        side = 8 if ctx.geo["shot"] % 2 else -8
+        src = (pos[0] + 18, pos[1] + 6, pos[2] + side)
+        d = [pos[0] - src[0], pos[1] + 0.9 - src[1], pos[2] - src[2]]
+        n = sum(c * c for c in d) ** 0.5
+        vx, vy, vz = (round(c / n * 0.1, 4) for c in d)
+        ctx.rcon.cmd(f"summon fireball {src[0]:.2f} {src[1]:.2f} {src[2]:.2f} "
+                     f"{{Motion:[{vx}d,{vy}d,{vz}d],acceleration_power:0.1d,ExplosionPower:1b}}")
+        ctx.geo["shot"] += 1
+
+    def judge(self, ctx):
+        yield from NavLava.judge(self, ctx)
+        st = ctx.bot.py.call("lavaEntryStats")
+        a = ctx.geo["balls0"]
+        met = None if a[0] is None else st.get("fireballsMet") - a[0]
+        hit = None if a[1] is None else st.get("fireballHits") - a[1]
+        yield Criterion("fireballs were shot", ctx.geo["shot"] >= 3, f"shot={ctx.geo['shot']} met={met} hit={hit}")
+
+    def cleanup(self, ctx):
+        ctx.rcon.cmd("kill @e[type=fireball]", allow_reject=True)
+        ctx.rcon.cmd("difficulty peaceful", allow_reject=True)
+        super().cleanup(ctx)
+
+
 class NavLavaRestock(NavLavaBridge):
     """Run out of hotbar blocks two steps into the six-block lava bridge."""
     id = "nav_lava_restock"
@@ -1664,4 +1743,4 @@ class NavTunnel(NavCourse):
 
 SCENARIOS = [NavFlat, NavExploreChunks, NavExploreBend, NavBridgeGoal, NavNearCell, NavFollowLoaded, NavFollowRidges, NavFollowLava, NavStaircase, NavSteep, NavGaps, NavVineGap, NavDescend, NavCliff,
              NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavBridge, NavHazard,
-             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBridge, NavLavaRestock, NavLavaAscent, NavLavaDescent, NavLavaTurn, NavLavaLip, NavLavaRejoin, NavPowder, NavPowderPit, NavGravelFloor, NavGravelSupported, NavTunnel]
+             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBridge, NavSoulBridge, NavGhastBridge, NavLavaRestock, NavLavaAscent, NavLavaDescent, NavLavaTurn, NavLavaLip, NavLavaRejoin, NavPowder, NavPowderPit, NavGravelFloor, NavGravelSupported, NavTunnel]

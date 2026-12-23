@@ -89,6 +89,9 @@ public abstract class MixinClientPlayerEntity extends AbstractClientPlayerEntity
 		kaptainwutax.tungsten.task.RunAwayTask.tick(this.getEntityWorld(), (ClientPlayerEntity)(Object)this);
 		//#endif
 
+		// A reflex has the body for a few ticks (a fireball in the air): no driver, no aim, route kept.
+		if (kaptainwutax.tungsten.task.DriverHold.consume()) return;
+
 		// pipelined navigation: walk this leg while the next one is planned from
 		// its tail (must tick BEFORE the walker so a finished leg is replaced in
 		// the same tick and the bot never pauses at a seam)

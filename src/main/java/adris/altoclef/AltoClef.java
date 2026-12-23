@@ -366,6 +366,7 @@ public class AltoClef implements ModInitializer {
         // This is the actual start point, controlled by a mixin.
 
         initializeBaritoneSettings();
+        adris.altoclef.util.EntityCullingCompat.keepEntitiesTicking();
 
         // Central Managers
         commandExecutor = new CommandExecutor(this);

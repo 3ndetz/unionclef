@@ -1104,6 +1104,25 @@ public class MobDefenseChain extends SingleTaskChain {
         return false;
     }
 
+    private adris.altoclef.tasks.entity.DeflectFireballTask deflectTask;
+
+    /** A ghast's ball is about to land on us and we have ground under our feet: hit it back. */
+    private boolean deflectFireball(AltoClef mod) {
+        ClientPlayerEntity player = mod.getPlayer();
+        boolean incoming = adris.altoclef.tasks.entity.DeflectFireballTask.incoming(mod) != null;
+        if (!player.isAlive() || !player.isOnGround() || player.isInLava() || player.isTouchingWater()) {
+            deflectTask = null;
+            return false;
+        }
+        if (deflectTask != null) {
+            if (!deflectTask.isFinished()) return true;
+            deflectTask = null;
+        }
+        if (!incoming) return false;
+        deflectTask = new adris.altoclef.tasks.entity.DeflectFireballTask();
+        return true;
+    }
+
     private float getPriorityInner() {
         if (!AltoClef.inGame()) {
             return Float.NEGATIVE_INFINITY;
@@ -1119,6 +1138,15 @@ public class MobDefenseChain extends SingleTaskChain {
         // starves the user task chain (navigation never ticks). Restored.
         if (mod.getWorld().getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL)
             return Float.NEGATIVE_INFINITY;
+
+        // Ahead of everything else here: the ball is half a second away.
+        if (deflectFireball(mod)) {
+            killAura.stopShielding(mod);
+            stopShielding(mod);
+            runAwayTask = null;
+            setTask(deflectTask);
+            return 80;
+        }
 
         if (needsChangeOnAttack && (mod.getPlayer().getHealth() < prevHealth || killAura.attackedLastTick)) {
             needsChangeOnAttack = false;
@@ -2359,14 +2387,7 @@ public class MobDefenseChain extends SingleTaskChain {
                 if (sqDist < 150) {
                     boolean isGhastBall = projectile.projectileType == FireballEntity.class;
                     if (isGhastBall) {
-                        Optional<Entity> ghastBall = mod.getEntityTracker().getClosestEntity(FireballEntity.class);
-                        Optional<Entity> ghast = mod.getEntityTracker().getClosestEntity(GhastEntity.class);
-                        if (ghastBall.isPresent() && ghast.isPresent() && runAwayTask == null
-                                && (Nav.isSafeToCancel())) {
-                                                            Nav.pause();
-                            LookHelper.lookAt(mod, ghast.get().getEyePos());
-                        }
-                        return false;
+                        return false;   // DeflectFireballTask has it, or it is flying past
                     }
                     if (projectile.projectileType == DragonFireballEntity.class) {
                         continue;
