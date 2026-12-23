@@ -394,6 +394,8 @@ public final class FastNavigator {
     private static boolean digAwaitingLeg;
     /** G42: planned pillar runs cut out of a queue leg and handed to PillarTask. */
     public static volatile int navPillarRuns;
+    /** Blocks above the feet a standing body mines straight up: 1.62 of eye and 4.5 of arm. */
+    private static final int SHAFT_REACH = 5;
     /** G51: towers whose hand-off first walked the body onto the plan's column, and the ticks
      *  spent doing so for the current hand-off. */
     public static volatile int navPillarSteered;
@@ -1313,7 +1315,11 @@ public final class FastNavigator {
                     BlockPos feetC = kaptainwutax.tungsten.path.movements.RotationHelper.playerFeet(player);
                     java.util.List<BlockPos> ceiling = new java.util.ArrayList<>();
                     boolean unbreakable = false;
-                    for (int y = feetC.getY() + 1; y <= jump.getY() + 1; y++) {
+                    // Only what the arm reaches from here. The rest comes after the first rungs: a
+                    // shaft of seventeen blocks is not mined from its foot.
+                    int inReach = TungstenConfig.get().pillarThroughRock
+                            ? Math.min(jump.getY() + 1, feetC.getY() + SHAFT_REACH) : jump.getY() + 1;
+                    for (int y = feetC.getY() + 1; y <= inReach; y++) {
                         BlockPos c = new BlockPos(feetC.getX(), y, feetC.getZ());
                         var st = world.getBlockState(c);
                         boolean rayObstacle = kaptainwutax.tungsten.helpers.RealPlacement
@@ -1356,9 +1362,19 @@ public final class FastNavigator {
                         Debug.logMessage("At a bank in water — swimming out to y=" + jump.getY());
                         kaptainwutax.tungsten.task.SwimOutTask.startTo(jump);
                     } else {
-                        Debug.logMessage("Wall too high to jump — pillaring to y=" + jump.getY());
-                        if (reachBlock != null) PillarTask.startForReach(jump.getY());
-                        else PillarTask.startTo(jump.getY());
+                        int towerTo = jump.getY();
+                        if (TungstenConfig.get().pillarThroughRock) {
+                            BlockPos column = kaptainwutax.tungsten.path.movements.RotationHelper.playerFeet(player);
+                            for (int y = column.getY() + 2; y <= jump.getY() + 1; y++) {
+                                BlockPos c = new BlockPos(column.getX(), y, column.getZ());
+                                if (world.getBlockState(c).getCollisionShape(world, c).isEmpty()) continue;
+                                towerTo = Math.min(towerTo, Math.max(column.getY() + 1, y - 2));
+                                break;
+                            }
+                        }
+                        Debug.logMessage("Wall too high to jump — pillaring to y=" + towerTo);
+                        if (reachBlock != null) PillarTask.startForReach(towerTo);
+                        else PillarTask.startTo(towerTo);
                         // The climb is built in chunks to leg waypoints, but the tower really goes up
                         // to the goal — tell the visual so the WHOLE green column shows, not one chunk.
                         if (goal != null) kaptainwutax.tungsten.task.PillarTask.setClimbGoal(

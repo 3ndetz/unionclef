@@ -307,8 +307,11 @@ public class WorldSurvivalChain extends SingleTaskChain {
         }
 
         // Fire escape
-        if (isInFire(mod)) {
-            setTask(new DoToClosestBlockTask(PutOutFireTask::new, Blocks.FIRE, Blocks.SOUL_FIRE));
+        BlockPos fire = fireAroundTheBody(mod);
+        if (fire != null) {
+            // That fire, not the closest one the scanner knows: post2, 2026-12-23, burned to death
+            // waiting to click one four blocks away behind a wall.
+            setTask(new PutOutFireTask(fire));
             return 100;
         }
 
@@ -469,16 +472,17 @@ public class WorldSurvivalChain extends SingleTaskChain {
         return mod.getPlayer().isOnFire() && !wasInLavaTimer.elapsed();
     }
 
-    private boolean isInFire(AltoClef mod) {
+    /** The fire block the burning body touches, or null. */
+    private static BlockPos fireAroundTheBody(AltoClef mod) {
         if (mod.getPlayer().isOnFire() && !mod.getPlayer().hasStatusEffect(StatusEffects.FIRE_RESISTANCE)) {
             for (BlockPos pos : WorldHelper.getBlocksTouchingPlayer()) {
                 Block b = mod.getWorld().getBlockState(pos).getBlock();
                 if (b instanceof AbstractFireBlock) {
-                    return true;
+                    return pos.toImmutable();
                 }
             }
         }
-        return false;
+        return null;
     }
 
     private boolean isStuckInNetherPortal() {

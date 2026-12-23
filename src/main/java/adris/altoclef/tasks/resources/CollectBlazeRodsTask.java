@@ -5,6 +5,7 @@ import adris.altoclef.Debug;
 import adris.altoclef.multiversion.blockpos.BlockPosVer;
 import adris.altoclef.tasks.ResourceTask;
 import adris.altoclef.tasks.construction.PutOutFireTask;
+import adris.altoclef.tasks.movement.ClimbFortressPierTask;
 import adris.altoclef.tasks.movement.CombatShelterTask;
 import adris.altoclef.tasks.entity.KillEntitiesTask;
 import adris.altoclef.tasks.movement.DefaultGoToDimensionTask;
@@ -40,6 +41,20 @@ public class CollectBlazeRodsTask extends ResourceTask {
     private static final long RECOVER_RETRY_MS = 15_000L;
     private CombatShelterTask _recover;
     private long _recoverRetryMs;
+    private static final double POST_RANGE = 12;
+    private static final long POST_RETRY_MS = 30_000L;
+    private CombatShelterTask _post;
+    private int _postHits;
+    private long _postRetryMs;
+    private static final double CLIMB_FROM = 5;
+    private static final double FLOOR_DROP = 2.5;
+    private static final long FLOOR_MEMORY_MS = 90_000L;
+    private double _floorY = Double.NaN;
+    private long _floorSeenMs;
+    private static final long CLIMB_RETRY_MS = 60_000L;
+    private static final long CLIMB_RESCAN_MS = 3_000L;
+    private ClimbFortressPierTask _climb;
+    private long _climbRetryMs;
     private final int _count;
     private final Task _searcher = new SearchChunkForBlockTask(Blocks.NETHER_BRICKS);
 
@@ -61,6 +76,38 @@ public class CollectBlazeRodsTask extends ResourceTask {
         return true;
     }
 
+    /**
+     * Under the fortress floor we stand on. It is left there: pier3 replay, 2026-12-23, one blaze down
+     * and at full health the bot broke through the corridor wall after a second one 5 blocks below,
+     * and met the wither skeletons on the ground. More of them come out of the spawner on this level.
+     */
+    private boolean belowTheFloor(AltoClef mod, Entity blaze) {
+        return !Double.isNaN(_floorY) && blaze.getY() < _floorY - FLOOR_DROP;
+    }
+
+    /**
+     * The level of the fortress floor the hunt stands on. Remembered: asked of the block under the feet
+     * alone, the rule ended with the first step off the bricks, and post6, 2026-12-23, followed two blazes
+     * down the slope beside the corridor, nine blocks, into the crowd at the lava's edge.
+     */
+    private void rememberFloor(AltoClef mod) {
+        var player = mod.getPlayer();
+        long now = System.currentTimeMillis();
+        if (!Double.isNaN(_floorY) && now - _floorSeenMs > FLOOR_MEMORY_MS) _floorY = Double.NaN;
+        if (!player.isOnGround()) return;
+        // Or bricks around that block: the top of our own shaft is cobblestone, level with the corridor.
+        BlockPos under = player.getSteppingPos();
+        boolean bricks = mod.getWorld().getBlockState(under).isOf(Blocks.NETHER_BRICKS);
+        for (net.minecraft.util.math.Direction d : net.minecraft.util.math.Direction.Type.HORIZONTAL) {
+            bricks |= mod.getWorld().getBlockState(under.offset(d)).isOf(Blocks.NETHER_BRICKS);
+        }
+        if (!bricks) return;
+        if (Double.isNaN(_floorY) || player.getY() >= _floorY - 1) {
+            _floorY = player.getY();
+            _floorSeenMs = now;
+        }
+    }
+
     @Override
     protected void onResourceStart(AltoClef mod) {
 
@@ -74,16 +121,30 @@ public class CollectBlazeRodsTask extends ResourceTask {
             return new DefaultGoToDimensionTask(Dimension.NETHER);
         }
 
-        Task recover = recoverFirst(mod);
+        // A few blocks from the pier the way in is the way to safety: heal inside it.
+        rememberFloor(mod);
+        ClimbFortressPierTask climb = climbFirst(mod);
+        Task recover = climb != null && climb.closeBy(mod) ? null : recoverFirst(mod);
         if (recover != null) {
             setDebugState("Healing before the next blaze");
             return recover;
         }
 
+        Task post = climb != null ? null : clearSkeletons(mod);
+        if (post != null) {
+            setDebugState("Wither skeletons first, from behind walls");
+            return post;
+        }
+
+        if (climb != null) {
+            setDebugState("Going up into the fortress");
+            return climb;
+        }
+
         Optional<Entity> toKill = Optional.empty();
         // If there is a blaze, kill it.
         if (mod.getEntityTracker().entityFound(BlazeEntity.class)) {
-            toKill = mod.getEntityTracker().getClosestEntity(BlazeEntity.class);
+            toKill = mod.getEntityTracker().getClosestEntity(e -> !belowTheFloor(mod, e), BlazeEntity.class);
             if (toKill.isPresent()) {
                 if (mod.getPlayer().getHealth() <= TOO_LITTLE_HEALTH_BLAZE &&
                         mod.getEntityTracker().getTrackedEntities(BlazeEntity.class).size() >= TOO_MANY_BLAZES) {
@@ -109,7 +170,8 @@ public class CollectBlazeRodsTask extends ResourceTask {
         }
         if (toKill.isPresent() && toKill.get().isAlive() && !isHoveringAboveLavaOrTooHigh(mod, toKill.get())) {
             setDebugState("Killing blaze");
-            Predicate<Entity> safeToPursue = entity -> !isHoveringAboveLavaOrTooHigh(mod, entity);
+            Predicate<Entity> safeToPursue = entity -> !isHoveringAboveLavaOrTooHigh(mod, entity)
+                    && !belowTheFloor(mod, entity);
             return new KillEntitiesTask(safeToPursue, toKill.get().getClass());
         }
 
@@ -167,6 +229,64 @@ public class CollectBlazeRodsTask extends ResourceTask {
         }
         _recover = new CombatShelterTask(null);
         return _recover;
+    }
+
+    /**
+     * Walls with a foot-high gap while a wither skeleton walks this floor nearby, or null.
+     *
+     * <p>The defence walls in for one it can see coming. Behind walls it sees none: post5, 2026-12-23,
+     * was sealed in at 20 health, dug its way out to a blaze four blocks off with the skeletons at the
+     * wall, and was dead in fifteen seconds. Through the gap they die at no cost, so they go first.
+     */
+    private Task clearSkeletons(AltoClef mod) {
+        var player = mod.getPlayer();
+        long now = System.currentTimeMillis();
+        if (_post != null) {
+            if (!_post.isFinished()) return _post;
+            // Nobody came to the gap: hunt for a while before trying that again.
+            if (CombatShelterTask.gapHits == _postHits) _postRetryMs = now + POST_RETRY_MS;
+            _post = null;
+        }
+        if (now < _postRetryMs || !player.isOnGround() || player.isTouchingWater() || player.isInLava()
+                || kaptainwutax.tungsten.helpers.BlockPlaceHelper.scaffoldCount(player) < CombatShelterTask.BLOCKS_NEEDED) {
+            return null;
+        }
+        Entity near = null;
+        for (var e : new java.util.ArrayList<>(mod.getEntityTracker().getTrackedHostiles())) {
+            if (!(e instanceof net.minecraft.entity.mob.WitherSkeletonEntity) || !e.isAlive()
+                    || e.distanceTo(player) > POST_RANGE || Math.abs(e.getY() - player.getY()) > 1.5) continue;
+            if (near == null || e.distanceTo(player) < near.distanceTo(player)) near = e;
+        }
+        if (near == null) return null;
+        _postHits = CombatShelterTask.gapHits;
+        Debug.logMessage("Wither skeleton " + Math.round(near.distanceTo(player)) + " blocks away: walls first, blazes later");
+        _post = new CombatShelterTask(near.getPos(), true);
+        return _post;
+    }
+
+    /**
+     * The pier to go up through while the blazes are well overhead, or null. The drive to a blaze
+     * climbs a bare tower in front of it (see ClimbFortressPierTask).
+     */
+    private ClimbFortressPierTask climbFirst(AltoClef mod) {
+        if (_climb != null) {
+            if (!_climb.isFinished()) return _climb;
+            if (_climb.failed()) _climbRetryMs = System.currentTimeMillis() + CLIMB_RETRY_MS;
+            _climb = null;
+        }
+        if (System.currentTimeMillis() < _climbRetryMs || !mod.getPlayer().isOnGround()) return null;
+        double y = mod.getPlayer().getY();
+        boolean overhead = _foundBlazeSpawner != null && _foundBlazeSpawner.getY() - y > CLIMB_FROM
+                || !Double.isNaN(_floorY) && _floorY - y > CLIMB_FROM;
+        if (!overhead) {
+            overhead = mod.getEntityTracker().getClosestEntity(BlazeEntity.class)
+                    .map(e -> e.getY() - y > CLIMB_FROM).orElse(false);
+        }
+        if (!overhead) return null;
+        _climb = ClimbFortressPierTask.nearest(mod);
+        // No pier here: look again after a while, the scan is a wide one.
+        if (_climb == null) _climbRetryMs = System.currentTimeMillis() + CLIMB_RESCAN_MS;
+        return _climb;
     }
 
     private boolean isValidBlazeSpawner(AltoClef mod, BlockPos pos) {

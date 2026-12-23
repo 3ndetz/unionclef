@@ -913,6 +913,50 @@ class NavWall2(NavCourse):
         return (18, FLOOR_Y + 3, 0)
 
 
+class NavShaft(NavCourse):
+    """Up through the inside of a solid pier, 5x3 and 14 high, from a cell at its foot.
+
+    The fortress pier of the soul8 replay (2026-12-23). A tower outside it is a pass for the goto
+    and a death under blazes, so the course also watches that the body stays in the pier.
+    """
+    id = "nav_shaft"
+    duration = 120
+    bot_kit = ["item replace entity {name} hotbar.0 with cobblestone 64",
+               "item replace entity {name} hotbar.1 with iron_pickaxe"]
+    settings = {"planPlaceMoves": "true", "verboseDebugLogging": "true"}
+    HEIGHT = 14
+
+    def course(self, arena, ctx):
+        # Around the start: the body begins inside, with a wall on every side.
+        arena._fill(-2, STAND_Y, -1, 2, STAND_Y + self.HEIGHT - 1, 1, "nether_bricks")
+        arena._fill(0, STAND_Y, 0, 0, STAND_Y + 1, 0, "air")
+        ctx.geo["outside"] = 0
+        return (0, STAND_Y + self.HEIGHT, 0)
+
+    # Through @goto, i.e. GetToBlockTask, as the climb itself does it. Tungsten's own goto snaps a goal
+    # inside rock to the nearest place to stand, which here is the start (GoalSnap, 2026-12-23).
+    def drive_start(self, ctx):
+        ctx.geo["fps"] = []
+        ctx.geo["step_y"] = STAND_Y + 3
+        ctx.bot.py.call("ExecuteCommand", f"@goto 0 {ctx.geo['step_y']} 0")
+
+    def drive_tick(self, ctx, elapsed):
+        super().drive_tick(ctx, elapsed)
+        pos = ctx.rcon.entity_pos(ctx.bot.name)
+        # Three blocks at a time, as ClimbFortressPierTask asks for it. Given the top at once the
+        # planner digs out through the wall and towers up outside (3 of 3, 2026-12-23).
+        top = STAND_Y + self.HEIGHT
+        if pos and pos[1] >= ctx.geo["step_y"] - 0.1 and ctx.geo["step_y"] < top:
+            ctx.geo["step_y"] = min(top, ctx.geo["step_y"] + 3)
+            ctx.bot.py.call("ExecuteCommand", f"@goto 0 {ctx.geo['step_y']} 0")
+        if pos and pos[1] < STAND_Y + self.HEIGHT - 1 and (abs(pos[0] - 0.5) > 1 or abs(pos[2] - 0.5) > 1):
+            ctx.geo["outside"] += 1
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        yield Criterion("stayed inside the pier", ctx.geo["outside"] == 0, f"polls outside={ctx.geo['outside']}")
+
+
 class NavBridge(NavCourse):
     """A 6-block gap, floor level on both sides, cobblestone in the pocket: the only
     way over is a BRIDGE of placed blocks, which means placing against a block the
@@ -1742,5 +1786,5 @@ class NavTunnel(NavCourse):
 
 
 SCENARIOS = [NavFlat, NavExploreChunks, NavExploreBend, NavBridgeGoal, NavNearCell, NavFollowLoaded, NavFollowRidges, NavFollowLava, NavStaircase, NavSteep, NavGaps, NavVineGap, NavDescend, NavCliff,
-             NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavBridge, NavHazard,
+             NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavShaft, NavBridge, NavHazard,
              NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBridge, NavSoulBridge, NavGhastBridge, NavLavaRestock, NavLavaAscent, NavLavaDescent, NavLavaTurn, NavLavaLip, NavLavaRejoin, NavPowder, NavPowderPit, NavGravelFloor, NavGravelSupported, NavTunnel]

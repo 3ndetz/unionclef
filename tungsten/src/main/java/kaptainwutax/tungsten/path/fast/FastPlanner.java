@@ -1623,8 +1623,30 @@ public final class FastPlanner {
         if (from.placedDepth >= placeBudget) return;   // no more blocks in the pocket
         int upY = from.y + 1;
         // Room for the body one block higher, and nothing already occupying our own cell.
-        if (!PlayerFit.bodyFits(world, from.x + 0.5, upY, from.z + 0.5)) return;
         BlockPos feet = new BlockPos(from.x, from.y, from.z);
+        // Or rock that the step mines first: MovementPillar.java:190-218 prices src.up(2) and breaks it.
+        // Without it the only way up through a solid pier was a staircase, or a bare tower beside it.
+        BlockPos over = null;
+        double overTicks = 0;
+        if (!PlayerFit.bodyFits(world, from.x + 0.5, upY, from.z + 0.5)) {
+            if (!TungstenConfig.get().pillarThroughRock) return;
+            BlockPos head = feet.up();
+            if (!world.getBlockState(head).getCollisionShape(world, head).isEmpty()
+                    && !branchCleared(from, head)) return;
+            BlockPos rock = feet.up(2);
+            net.minecraft.block.BlockState rockSt = world.getBlockState(rock);
+            if (!rockSt.getCollisionShape(world, rock).isEmpty() && !branchCleared(from, rock)) {
+                var player = TungstenMod.mc.player;
+                if (player == null || !TungstenConfig.breakAllowed()
+                        || !kaptainwutax.tungsten.path.BreakRules.canBreak(world, rock, rockSt)
+                        || world.getBlockState(rock.up()).getBlock() instanceof net.minecraft.block.FallingBlock) return;
+                overTicks = kaptainwutax.tungsten.path.movements.MovementHelperB
+                        .getMiningDurationTicks(world, player, rock.getX(), rock.getY(), rock.getZ(), rockSt, false);
+                if (overTicks >= 1_000_000) return;
+                over = rock;
+                planPillarThroughRock++;
+            }
+        }
         // We must be standing on something to jump off in the first place — including the
         // block the previous pillar step of this same route placed, without which a tower is
         // capped at a single block for exactly the reason a bridge was.
@@ -1664,7 +1686,9 @@ public final class FastPlanner {
         boolean feetCleared = branchClearance && branchCleared(from, feet);
         List<BlockPos> clear = null;
         double clearTicks = 0;
-        if (!feetSt.getCollisionShape(world, feet).isEmpty()) {
+        // Mined by an earlier step of this route: air by the time the body is here.
+        if (!feetSt.getCollisionShape(world, feet).isEmpty()
+                && !(TungstenConfig.get().pillarThroughRock && branchCleared(from, feet))) {
             // Only a THIN block the body stands IN (carpet, snow layers, a lily pad) is cleared
             // for a tower. A full or tall block in the feet cell is a wall: a node inside one is
             // a dig's destination whose break the dig already priced, and round 43 relaxed a
@@ -1718,6 +1742,11 @@ public final class FastPlanner {
             clear.add(cell);
             clearTicks += ticks;
         }
+        if (over != null) {
+            if (clear == null) clear = new ArrayList<>();
+            clear.add(over);
+            clearTicks += overTicks;
+        }
         double cost = ActionCosts.JUMP_ONE_BLOCK_COST
                 + ActionCosts.PLACE_ONE_BLOCK_COST * TungstenConfig.get().placeCostMultiplier
                 + clearTicks * TungstenConfig.get().breakCostMultiplier;
@@ -1731,7 +1760,7 @@ public final class FastPlanner {
     private static final double TOWER_SUPPORT_TOL = 0.2;
     /** G82: towers refused because the body stood inside the cell below (a thin floor), and
      *  towers planned with the feet cell's thin block cleared first. */
-    public static volatile int planPillarInsideRefused, planPillarFeetCleared;
+    public static volatile int planPillarInsideRefused, planPillarFeetCleared, planPillarThroughRock;
 
     /**
      * The stances {@code MovementPillar.cost} prices COST_INF, i.e. the pillars the executor refuses
@@ -1846,9 +1875,7 @@ public final class FastPlanner {
         return false;
     }
 
-    /** An explicit removal on this route is empty before a later pillar uses it.
-     * This only affects interaction clearance; body collision remains checked
-     * against the actual world, so it does not admit pillars through solid rock. */
+    /** An explicit removal on this route is empty before a later pillar uses it. */
     private static boolean branchCleared(Node from, BlockPos cell) {
         for (Node n = from; n != null && n.brokenDepth > 0; n = n.parent) {
             if (n.toBreak != null && n.toBreak.contains(cell)) return true;

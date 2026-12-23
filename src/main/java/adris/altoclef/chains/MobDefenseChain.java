@@ -560,6 +560,47 @@ public class MobDefenseChain extends SingleTaskChain {
     /** Below the health the shelter lets go at, or coming out would mean going straight back in. */
     private static final float SHELTER_HEALTH_CAP = 14;
 
+    /** Anything that is after us and fights with its hands, this near. Creepers count. */
+    private static boolean meleeWithin(AltoClef mod, double range) {
+        synchronized (BaritoneHelper.MINECRAFT_LOCK) {
+            for (LivingEntity e : mod.getEntityTracker().getHostiles()) {
+                if (e.isAlive() && !shootsFromAfar(e) && e.isInRange(mod.getPlayer(), range)
+                        && EntityHelper.isAngryAtPlayer(mod, e)) return true;
+            }
+        }
+        return false;
+    }
+
+    private long postRetryMs;
+    private int postHits;
+    private static final long POST_RETRY_MS = 5_000L;
+    /** Closer than this the walls do not close in time, further off it may not be coming at all. */
+    private static final double POST_NEAR = 4.5, POST_FAR = 13;
+
+    /**
+     * A wither skeleton that is coming for us and still far enough off to wall in first, or null.
+     *
+     * <p>Both fortress deaths of pier3, 2026-12-23: from 15 and 20 health to none in five to eight
+     * seconds. The walls were begun with the skeleton already in reach; it stood in the last open
+     * cell and struck. It is two and a half blocks tall and gets neither through the foot-high gap
+     * nor a line to us over it, so met from behind walls it is the harmless side of the same fight.
+     */
+    private static LivingEntity skeletonToMeet(AltoClef mod, ClientPlayerEntity player) {
+        LivingEntity found = null;
+        synchronized (BaritoneHelper.MINECRAFT_LOCK) {
+            for (LivingEntity e : mod.getEntityTracker().getHostiles()) {
+                if (!e.isAlive() || !e.isInRange(player, POST_FAR)
+                        || mod.getBehaviour().shouldExcludeFromForcefield(e)
+                        || !EntityHelper.isAngryAtPlayer(mod, e)) continue;
+                if (e instanceof CreeperEntity) return null;
+                if (!(e instanceof WitherSkeletonEntity) || Math.abs(e.getY() - player.getY()) > 2) continue;
+                if (e.isInRange(player, POST_NEAR)) return null;
+                found = e;
+            }
+        }
+        return found;
+    }
+
     /**
      * Hurt, and running will not end it: wall ourselves in and heal ({@link CombatShelterTask}).
      *
@@ -575,6 +616,10 @@ public class MobDefenseChain extends SingleTaskChain {
             if (player == shelterPlayer && !shelterTask.isFinished() && player.isAlive()
                     && !player.isInLava()) return true;
             if (!shelterTask.everSealed()) shelterRetryMs = now + SHELTER_RETRY_MS;
+            // Only after walls that served nobody. A post that struck its skeleton may be needed again
+            // at once, and one left over from a past life says nothing (mob_fortress_crowd, 2026-12-23:
+            // five seconds without cover from the first tick on, dead in six).
+            if (player == shelterPlayer && CombatShelterTask.gapHits == postHits) postRetryMs = now + POST_RETRY_MS;
             shelterTask = null;
             return false;
         }
@@ -589,9 +634,20 @@ public class MobDefenseChain extends SingleTaskChain {
         // Burning is no reason to stay out: there is no water to run to in the nether, and the fire
         // that was on us goes out behind a wall as fast as in front of it (2026-12-22, third replay).
         float health = healthAfterAilments(player);
-        if (health > SHELTER_HEALTH_CAP || now < shelterRetryMs || !player.isOnGround()
+        if (now < shelterRetryMs || !player.isOnGround()
                 || player.isTouchingWater() || player.isInLava()) return false;
         if (kaptainwutax.tungsten.helpers.BlockPlaceHelper.scaffoldCount(player) < CombatShelterTask.BLOCKS_NEEDED) return false;
+        LivingEntity toMeet = now < postRetryMs ? null : skeletonToMeet(mod, player);
+        if (toMeet != null) {
+            CombatShelterTask.posts++;
+            postHits = CombatShelterTask.gapHits;
+            Debug.logMessage("Walling in to meet a wither skeleton "
+                    + Math.round(toMeet.distanceTo(player)) + " blocks away");
+            shelterPlayer = player;
+            shelterTask = new CombatShelterTask(toMeet.getPos(), true);
+            return true;
+        }
+        if (health > SHELTER_HEALTH_CAP) return false;
         LivingEntity nearest = null, shooter = null;
         int threats = 0;
         synchronized (BaritoneHelper.MINECRAFT_LOCK) {
@@ -1139,6 +1195,13 @@ public class MobDefenseChain extends SingleTaskChain {
         if (mod.getWorld().getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL)
             return Float.NEGATIVE_INFINITY;
 
+        if (adris.altoclef.tasks.movement.ClimbFortressPierTask.inShaft(mod)) {
+            killAura.stopShielding(mod);
+            stopShielding(mod);
+            runAwayTask = null;
+            return Float.NEGATIVE_INFINITY;
+        }
+
         // Ahead of everything else here: the ball is half a second away.
         if (deflectFireball(mod)) {
             killAura.stopShielding(mod);
@@ -1146,6 +1209,13 @@ public class MobDefenseChain extends SingleTaskChain {
             runAwayTask = null;
             setTask(deflectTask);
             return 80;
+        }
+
+        if (adris.altoclef.tasks.movement.ClimbFortressPierTask.atTheDoor(mod) && !meleeWithin(mod, 4)) {
+            killAura.stopShielding(mod);
+            stopShielding(mod);
+            runAwayTask = null;
+            return Float.NEGATIVE_INFINITY;
         }
 
         if (needsChangeOnAttack && (mod.getPlayer().getHealth() < prevHealth || killAura.attackedLastTick)) {

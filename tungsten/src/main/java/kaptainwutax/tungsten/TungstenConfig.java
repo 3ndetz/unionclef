@@ -5258,6 +5258,9 @@ public class TungstenConfig {
      * False is the unchanged-world control. Validated on72 balanced dry trials
      * and42 adjacent navigation/construction checks. */
     public boolean pillarUsesBranchClearance = true;
+    /** Tower up through breakable rock, mining the block above the head on every step
+     * (baritone MovementPillar.java:190-218). False: towers only where the body already fits. */
+    public boolean pillarThroughRock = true;
     public boolean movePlaceBridge   = true;   // place a floor across a gap and step on
 
     /** Swim aiming the FULL rotation (pitch included) at the destination, not the land pitch.

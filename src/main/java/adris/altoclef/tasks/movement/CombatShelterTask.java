@@ -70,6 +70,9 @@ public class CombatShelterTask extends Task {
     private static final int STALL_TICKS = 50, GAPS_TOLERATED = 2;
     /** Regeneration at 18+ food is a point every 4 s; three missed ones mean it is not coming. */
     private static final int NO_HEAL_TIMEOUT_TICKS = 300;
+    /** More gaps than are tolerated and no wall placed for this long: this is no place for one. */
+    private static final int NO_WALL_TICKS = 60;
+    private int noWallTicks, fewestOpen = Integer.MAX_VALUE;
     private static final int MAX_HOLD_TICKS = 2400;
     /** The body is 0.6 wide: further off centre than 0.2 it overlaps a wall cell. */
     private static final double CENTRED = 0.18;
@@ -97,9 +100,21 @@ public class CombatShelterTask extends Task {
     private static final int ROOF_TICKS = 80;
     private float fightHealth;
 
+    /** Put up ahead of a fight, at any health: it stands until the one it is for has come and gone. */
+    private final boolean post;
+    private int postIdle;
+    private static final int POST_IDLE_TICKS = 160;
+    private static final double POST_RANGE = 14;
+    public static volatile int posts;
+
     /** @param threat where the worst of it comes from; that side is walled first. May be null. */
     public CombatShelterTask(Vec3d threat) {
+        this(threat, false);
+    }
+
+    public CombatShelterTask(Vec3d threat, boolean post) {
         this.threat = threat;
+        this.post = post;
     }
 
     /** The body is being walled in or sits behind its walls: not stuck, not free to wander off. */
@@ -137,7 +152,7 @@ public class CombatShelterTask extends Task {
         current = this;
         gaps.clear();
         cutting = null;
-        fightIdle = sinceGap = roofTicks = 0;
+        fightIdle = sinceGap = roofTicks = postIdle = 0;
         sealed = false;
         feet = null;
         buildTicks = holdTicks = noHealTicks = stallTicks = 0;
@@ -177,8 +192,8 @@ public class CombatShelterTask extends Task {
             roofTicks = 0;
             BlockPlaceHelper.clearQueue();
             settledForGaps = false;
-            stallTicks = 0;
-            lastOpen = Integer.MAX_VALUE;
+            stallTicks = noWallTicks = 0;
+            lastOpen = fewestOpen = Integer.MAX_VALUE;
         }
 
         List<BlockPos> open = openCells(world);
@@ -212,7 +227,15 @@ public class CombatShelterTask extends Task {
             }
         }
         if (!sealed) {
-            if (++buildTicks > BUILD_TIMEOUT_TICKS) {
+            if (open.size() < fewestOpen) {
+                fewestOpen = open.size();
+                noWallTicks = 0;
+            } else if (!mobInTheWay) {
+                noWallTicks++;
+            }
+            // The top of a one-block tower offers no face to place any wall against. pier4, 2026-12-23:
+            // fourteen seconds of "6 to go" on one, over lava, under blaze fire, and burned to death.
+            if (++buildTicks > BUILD_TIMEOUT_TICKS || noWallTicks > NO_WALL_TICKS) {
                 gaveUp++;
                 done = true;
                 setDebugState("Could not close the walls");
@@ -264,6 +287,14 @@ public class CombatShelterTask extends Task {
         } else {
             noHealTicks++;
         }
+        if (post) {
+            postIdle = crowd ? 0 : postIdle + 1;
+            // At full health the walls would come down at once, with the skeleton three steps away.
+            if (!crowd && postIdle <= POST_IDLE_TICKS && holdTicks <= MAX_HOLD_TICKS && comingFor(mod, player)) {
+                setDebugState("Waiting for the wither skeleton behind the walls");
+                return null;
+            }
+        }
         if (!crowd && (player.getHealth() >= player.getMaxHealth() - 2 || holdTicks > MAX_HOLD_TICKS
                 || (noHealTicks > NO_HEAL_TIMEOUT_TICKS && !mod.getFoodChain().isTryingToEat()))) {
             done = true;
@@ -271,6 +302,14 @@ public class CombatShelterTask extends Task {
         setDebugState(!crowd ? "Healing behind the walls" : roofing ? "Closing the top" : dig ? "Opening a gap at foot height"
                 : "Fighting through the gap");
         return null;
+    }
+
+    private static boolean comingFor(AltoClef mod, ClientPlayerEntity player) {
+        for (LivingEntity e : new ArrayList<>(mod.getEntityTracker().getTrackedHostiles())) {
+            if (e instanceof net.minecraft.entity.mob.WitherSkeletonEntity && e.isAlive()
+                    && e.distanceTo(player) <= POST_RANGE && Math.abs(e.getY() - player.getY()) <= 3) return true;
+        }
+        return false;
     }
 
     /** Whoever wants in and fights with its hands, nearest first. */
@@ -357,7 +396,12 @@ public class CombatShelterTask extends Task {
         var state = world.getBlockState(cell);
         var tool = StorageHelper.getBestToolSlot(mod, state);
         if (tool.isPresent()) StorageHelper.equipMiningTool(mod, tool.get(), state);
-        LookHelper.lookAt(mod, Vec3d.ofCenter(cell));
+        // The near face, not the centre: from the middle of our cell the line to the centre of a foot
+        // cell crosses the wall plane at 1.06, i.e. through the cell above it, and that one is never
+        // cut. post2, 2026-12-23: over a minute of "Opening a gap" and not one skeleton hit.
+        BlockPos body = player.getBlockPos();
+        LookHelper.lookAt(mod, new Vec3d(cell.getX() + 0.5 - 0.45 * Integer.signum(cell.getX() - body.getX()),
+                cell.getY() + 0.4, cell.getZ() + 0.5 - 0.45 * Integer.signum(cell.getZ() - body.getZ())));
         if (MinecraftClient.getInstance().crosshairTarget instanceof BlockHitResult hit
                 && hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(cell)) {
             keys.hold(Input.CLICK_LEFT);
