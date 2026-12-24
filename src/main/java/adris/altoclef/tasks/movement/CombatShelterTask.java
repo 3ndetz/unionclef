@@ -129,8 +129,108 @@ public class CombatShelterTask extends Task {
     }
 
     public CombatShelterTask(Vec3d threat, boolean post) {
+        this(threat, post, null);
+    }
+
+    private CombatShelterTask(Vec3d threat, boolean post, BlockPos spawner) {
         this.threat = threat;
         this.post = post;
+        this.spawner = spawner;
+    }
+
+    /**
+     * Walls beside a blaze spawner with one opening, the cell on top of it. Blazes appear within four blocks
+     * of it, so they come up in the sword's reach, and whatever shoots in does so from where the shield is.
+     * post28, 2026-12-24: in the open beside the spawner five to seven of them fired from all sides, the bot
+     * stood behind its shield in the fire, and lost 43 health in three minutes.
+     */
+    public static CombatShelterTask atSpawner(BlockPos spawner) {
+        return new CombatShelterTask(Vec3d.ofCenter(spawner), false, spawner);
+    }
+
+    private final BlockPos spawner;
+    private boolean hatch, forRods;
+    private int hatchTried;
+    private adris.altoclef.tasks.entity.FightBlazesTask duel;
+    private static volatile boolean walled;
+    private static final float HATCH_OPEN_HEALTH = 16, HATCH_CLOSE_HEALTH = 10;
+    private static final int HATCH_IDLE_TICKS = 160, HATCH_RODS = 2, HATCH_CUT_TICKS = 160;
+    private static final double RODS_RANGE = 7, HATCH_SKELETON = 4;
+    /** Times the cell above a spawner was opened. */
+    public static volatile int hatches;
+
+    /** Walls on every side but an opening kept on purpose: the shield is that task's business. */
+    public static boolean walled() {
+        return holding && walled;
+    }
+
+    /** It ended because there are rods to pick up. */
+    public boolean endedForRods() {
+        return forRods;
+    }
+
+    private int rodsAround(ClientPlayerEntity player, World world) {
+        int rods = 0;
+        for (var item : world.getEntitiesByClass(net.minecraft.entity.ItemEntity.class,
+                player.getBoundingBox().expand(RODS_RANGE, 2.5, RODS_RANGE),
+                e -> e.getStack().isOf(net.minecraft.item.Items.BLAZE_ROD))) rods += item.getStack().getCount();
+        return rods;
+    }
+
+    /** Skeletons walk up to an opening and strike through it; hurt, the wall is worth more than a blow. */
+    private void watchTheHatch(AltoClef mod, ClientPlayerEntity player) {
+        if (!hatch) return;
+        boolean skeleton = false;
+        for (LivingEntity e : new ArrayList<>(mod.getEntityTracker().getTrackedHostiles())) {
+            skeleton |= e instanceof net.minecraft.entity.mob.WitherSkeletonEntity && e.isAlive()
+                    && e.distanceTo(player) < HATCH_SKELETON && Math.abs(e.getY() - player.getY()) < 2.5;
+        }
+        if (skeleton || player.getHealth() < HATCH_CLOSE_HEALTH) {
+            hatch = false;
+            mod.getInputControls().release(Input.CLICK_RIGHT);
+            Debug.logMessage("Closing the opening at the spawner with " + Math.round(player.getHealth()) + " health");
+        }
+    }
+
+    /** Healed: open the cell above the spawner and fight there until rods lie about or nobody comes. */
+    private Task atTheHatch(AltoClef mod, ClientPlayerEntity player, World world) {
+        BlockPos cell = spawner.up();
+        // A blaze that sees us keeps its distance and shoots; only one that appears close by gets struck. So a
+        // short wait at the opening, then out in full health, with these walls to come back to.
+        boolean fit = player.getHealth() >= HATCH_OPEN_HEALTH
+                || noHealTicks > NO_HEAL_TIMEOUT_TICKS && player.getHealth() >= HATCH_CLOSE_HEALTH + 2;
+        int rods = rodsAround(player, world);
+        if (fit && (rods >= HATCH_RODS || rods > 0 && duel != null && duel.idleTicks() > HATCH_IDLE_TICKS / 3)) {
+            Debug.logMessage("Out for " + rods + " blaze rod(s) with " + Math.round(player.getHealth()) + " health");
+            forRods = done = true;
+            return null;
+        }
+        if (!hatch) {
+            if (!fit || mod.getFoodChain().isTryingToEat()) {
+                setDebugState("Healing at the spawner");
+                if (noHealTicks > 2 * NO_HEAL_TIMEOUT_TICKS) done = true;
+                return null;
+            }
+            hatch = true;
+            hatchTried = 0;
+        }
+        if (!passable(world, cell)) {
+            setDebugState("Opening the cell above the spawner");
+            if (++hatchTried > HATCH_CUT_TICKS) done = true;
+            cut(mod, player, world, cell);
+            return null;
+        }
+        if (hatchTried >= 0) {
+            hatchTried = -1;
+            hatches++;
+            duel = new adris.altoclef.tasks.entity.FightBlazesTask(Vec3d.ofCenter(cell));
+            mod.getInputControls().release(Input.CLICK_LEFT);
+        }
+        // No bite with an opening in front of the face.
+        sealed = false;
+        setDebugState("At the opening above the spawner");
+        if (duel.idleTicks() > HATCH_IDLE_TICKS) done = true;
+        return duel;
     }
 
     /** The body is being walled in or sits behind its walls: not stuck, not free to wander off. */
@@ -169,7 +269,8 @@ public class CombatShelterTask extends Task {
         gaps.clear();
         cutting = null;
         fightIdle = sinceGap = roofTicks = postIdle = overIdle = guardTicks = 0;
-        sealed = false;
+        sealed = walled = hatch = forRods = false;
+        duel = null;
         feet = null;
         buildTicks = holdTicks = noHealTicks = stallTicks = 0;
         lastOpen = Integer.MAX_VALUE;
@@ -203,7 +304,7 @@ public class CombatShelterTask extends Task {
         }
         // For one that is already coming the walls go up on the spot: post7, 2026-12-23, spent three of
         // its five seconds on a step to a cheaper cell, and the skeleton stood in the last gap.
-        if (feet == null && walkTicks == 0 && (!post || overDrop(world, here))) {
+        if (feet == null && walkTicks == 0 && spawner == null && (!post || overDrop(world, here))) {
             site = betterCell(world, here, nearestThreat(mod, player));
         }
         if (feet == null && site != null && !here.equals(site) && ++walkTicks <= MAX_WALK_TICKS) {
@@ -213,6 +314,11 @@ public class CombatShelterTask extends Task {
         if (feet == null || (!here.equals(feet) && player.isOnGround())) {
             // Knocked out of the cell: the walls belong around the body, not around the plan.
             feet = here.toImmutable();
+            if (spawner != null && feet.getManhattanDistance(spawner) != 1) {
+                done = true;
+                return null;
+            }
+            hatch = false;
             window = opening = null;
             gaps.clear();
             cutting = null;
@@ -224,10 +330,11 @@ public class CombatShelterTask extends Task {
         }
 
         if (post) watchTheWindow(mod, player);
+        if (spawner != null) watchTheHatch(mod, player);
         List<BlockPos> open = openCells(world);
         // The jump that closes the top is not leaving.
         boolean home = here.equals(feet) || !player.isOnGround() && here.equals(feet.up());
-        sealed = open.isEmpty() && home;
+        sealed = walled = open.isEmpty() && home;
         List<BlockPos> free = new ArrayList<>(open);
         free.removeIf(cell -> !world.getEntitiesByClass(LivingEntity.class, new Box(cell),
                 e -> e != player && e.isAlive()).isEmpty());
@@ -318,6 +425,13 @@ public class CombatShelterTask extends Task {
             noHealTicks = 0;
         } else {
             noHealTicks++;
+        }
+        if (spawner != null && !crowd) {
+            if (roofing) {
+                setDebugState("Closing the top at the spawner");
+                return null;
+            }
+            return atTheHatch(mod, player, world);
         }
         if (post) {
             postIdle = crowd || window != null ? 0 : postIdle + 1;
@@ -787,6 +901,7 @@ public class CombatShelterTask extends Task {
                 BlockPos cell = feet.offset(side).up(dy);
                 if (gaps.contains(cell)) continue;
                 if (cell.equals(cutting) || cell.equals(window) || cell.equals(opening)) continue;
+                if (hatch && cell.equals(spawner.up())) continue;
                 if (world.getBlockState(cell).getCollisionShape(world, cell).isEmpty()) open.add(cell);
             }
         }
@@ -823,7 +938,7 @@ public class CombatShelterTask extends Task {
     @Override
     protected void onStop(Task interruptTask) {
         holding = false;
-        sealed = false;
+        sealed = walled = false;
         if (current == this) current = null;
         BlockPlaceHelper.clearQueue();
         BlockPlaceHelper.setWalkToBuild(true);

@@ -13,6 +13,7 @@ Building the course through the arena helper removes that whole class of error: 
 a floor, laid the same way every run.
 """
 import json
+import os
 import re
 from . import movement_trace
 from . import process as subprocess
@@ -1458,6 +1459,62 @@ class MobBlazeDuel(MobMelee):
         yield Criterion("lived through it", ctx.deaths() == 0,
                         f"deaths={ctx.deaths()} damage_taken={damage} tenths of HP")
         yield Criterion("two blazes or more", (kills or 0) >= 2, f"kills={kills}")
+
+
+class MobBlazeSpawner(MobBlazeDuel):
+    """Seven blaze rods from a working spawner on a brick platform, starting three blocks from it.
+
+    post28 replays, 2026-12-24, at 16 fps beside the fortress spawner: six blazes dead over two runs, one
+    rod picked up, one death. UC_BLAZE_TEST=killblaze runs the open fight for comparison.
+    """
+    id = "mob_blaze_spawner"
+    duration = 300
+    SPAWNER = (3, 0)
+    bot_kit = MobBlazeDuel.bot_kit + ["item replace entity {name} hotbar.4 with cobblestone 64"]
+
+    def _start_prepared_zombie(self, ctx):
+        r, player = ctx.rcon, ctx.bot.name
+        r.cmd("kill @e[type=blaze]", allow_reject=True)
+        r.cmd("kill @e[type=item]", allow_reject=True)
+        for key, stat in (("ucBlocker", "killed:minecraft.blaze"), ("ucHit", "custom:minecraft.damage_taken"),
+                          ("ucRods", "picked_up:minecraft.blaze_rod")):
+            r.cmd(f"scoreboard objectives remove {key}", allow_reject=True)
+            r.cmd(f"scoreboard objectives add {key} minecraft.{stat}")
+            r.cmd(f"scoreboard players set {player} {key} 0")
+        r.cmd("gamerule natural_health_regeneration true")
+        r.cmd("time set noon")
+        for rule in ("spawn_monsters", "spawner_blocks_work"):
+            r.cmd(f"gamerule {rule} true", allow_reject=True)
+        ctx.geo["entered_mob_fixture"] = True
+        x, z = self.SPAWNER
+        r.cmd(f"fill {x - 7} {STAND_Y - 1} {z - 7} {x + 7} {STAND_Y - 1} {z + 7} nether_bricks")
+        r.cmd(f"setblock {x} {STAND_Y} {z} spawner"
+              # By day a spawner's hostile fails the light check (HostileEntity.getPathfindingFavor).
+              '{SpawnData:{entity:{id:"minecraft:blaze"},custom_spawn_rules:{'
+              'block_light_limit:{min_inclusive:0,max_inclusive:15},'
+              'sky_light_limit:{min_inclusive:0,max_inclusive:15}}},Delay:20s}')
+        ctx.bot.cmd("@test " + os.environ.get("UC_BLAZE_TEST", "blazerods"))
+
+    def drive_tick(self, ctx, t):
+        _trace_shelter(ctx, t, lambda: self.early_stop(ctx))
+
+    def early_stop(self, ctx):
+        return ctx.deaths() > 0 or (ctx.rcon.score(ctx.bot.name, "ucRods") or 0) >= 7
+
+    def drive_stop(self, ctx):
+        r, (x, z) = ctx.rcon, self.SPAWNER
+        ctx.geo["rods"] = r.score(ctx.bot.name, "ucRods")
+        r.cmd(f"setblock {x} {STAND_Y} {z} air", allow_reject=True)
+        r.cmd("gamerule spawn_monsters false", allow_reject=True)
+        super().drive_stop(ctx)
+        r.cmd("kill @e[type=item]", allow_reject=True)
+
+    def judge(self, ctx):
+        damage = ctx.rcon.score(ctx.bot.name, "ucHit")
+        yield Criterion("lived through it", ctx.deaths() == 0,
+                        f"deaths={ctx.deaths()} damage_taken={damage} tenths of HP")
+        yield Criterion("four rods or more", (ctx.geo.get("rods") or 0) >= 4,
+                        f"rods={ctx.geo.get('rods')} kills={ctx.geo.get('kills')}")
 
 
 class MobPiglinBystanders(MobWitherContact):
@@ -3043,7 +3100,7 @@ class ArrowDodgeLedge(ArrowDodge):
         yield from super().judge(ctx)
 
 
-SCENARIOS = [MobMelee, MobMeleeLip, MobMeleeRelease, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobLastTool, MobWitherInterception, MobWitherContact, MobWitherPost, MobBlazeDuel, MobPiglinBystanders, MobCrossfireShelter, MobFortressCrowd, MobRimFight, MobHoglins, MobHoglinsDefence, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
+SCENARIOS = [MobMelee, MobMeleeLip, MobMeleeRelease, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobLastTool, MobWitherInterception, MobWitherContact, MobWitherPost, MobBlazeDuel, MobBlazeSpawner, MobPiglinBystanders, MobCrossfireShelter, MobFortressCrowd, MobRimFight, MobHoglins, MobHoglinsDefence, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
              MobEndermenShelter, MobEndermenPillar, MobEndermenPacked, MobEndermenNeighbour, MobEndermenCanopy, MobEndermenAwning, MobEndermenPost, MobEndermenPostEdge, MobEndermenLowRoof,
              MobEndermenReturn, MobEndermenAlcove, MobEndermenSideView, MobEndermenSeparateFloor, MobEndermenDistantWall,
              MobEndermenForestShelf,

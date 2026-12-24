@@ -53,6 +53,12 @@ public class CollectBlazeRodsTask extends ResourceTask {
     private long _floorSeenMs;
     private static final long CLIMB_RETRY_MS = 60_000L;
     private static final long CLIMB_RESCAN_MS = 3_000L;
+    private CombatShelterTask _nest;
+    private long _nestRetryMs, _nestWalkMs;
+    private static final double NEST_RANGE = 8;
+    private static final long NEST_RETRY_MS = 30_000L, NEST_WALK_MS = 20_000L;
+    /** Courses run in the overworld. */
+    public static volatile boolean anyDimension;
     private ClimbFortressPierTask _climb;
     private long _climbRetryMs;
     private final int _count;
@@ -116,14 +122,24 @@ public class CollectBlazeRodsTask extends ResourceTask {
     @Override
     protected Task onResourceTick(AltoClef mod) {
         // We must go to the nether.
-        if (WorldHelper.getCurrentDimension() != Dimension.NETHER) {
+        if (!anyDimension && WorldHelper.getCurrentDimension() != Dimension.NETHER) {
             setDebugState("Going to nether");
             return new DefaultGoToDimensionTask(Dimension.NETHER);
         }
 
         // A few blocks from the pier the way in is the way to safety: heal inside it.
         rememberFloor(mod);
+        // Before anything is hunted: the way in depends on where it is.
+        if (_foundBlazeSpawner == null) {
+            _foundBlazeSpawner = mod.getBlockScanner()
+                    .getNearestBlock(p -> isValidBlazeSpawner(mod, p), Blocks.SPAWNER).orElse(null);
+        }
         ClimbFortressPierTask climb = climbFirst(mod);
+        Task nest = climb != null || _recover != null || _post != null ? null : nestAtSpawner(mod);
+        if (nest != null) {
+            setDebugState("Fighting blazes at their spawner");
+            return nest;
+        }
         Task recover = climb != null && climb.closeBy(mod) ? null : recoverFirst(mod);
         if (recover != null) {
             setDebugState("Healing before the next blaze");
@@ -211,6 +227,46 @@ public class CollectBlazeRodsTask extends ResourceTask {
         return _searcher;
     }
 
+    /** Into the cell beside the spawner and wall in there (CombatShelterTask.atSpawner), or null. */
+    private Task nestAtSpawner(AltoClef mod) {
+        var player = mod.getPlayer();
+        long now = System.currentTimeMillis();
+        if (_nest != null) {
+            if (!_nest.isFinished()) return _nest;
+            if (!_nest.endedForRods()) _nestRetryMs = now + NEST_RETRY_MS;
+            _nest = null;
+            return null;
+        }
+        if (_foundBlazeSpawner == null || now < _nestRetryMs || !player.isOnGround()
+                || !player.getOffHandStack().isOf(Items.SHIELD)
+                || !_foundBlazeSpawner.isWithinDistance(player.getPos(), NEST_RANGE)
+                || Math.abs(player.getY() - _foundBlazeSpawner.getY()) > 2
+                || kaptainwutax.tungsten.helpers.BlockPlaceHelper.scaffoldCount(player) < CombatShelterTask.BLOCKS_NEEDED + 2) {
+            _nestWalkMs = 0;
+            return null;
+        }
+        BlockPos best = null;
+        var world = mod.getWorld();
+        for (net.minecraft.util.math.Direction d : net.minecraft.util.math.Direction.Type.HORIZONTAL) {
+            BlockPos cell = _foundBlazeSpawner.offset(d);
+            if (WorldHelper.isSolidBlock(cell) || WorldHelper.isSolidBlock(cell.up()) || !WorldHelper.isSolidBlock(cell.down())
+                    || !world.getFluidState(cell).isEmpty()) continue;
+            if (best == null || cell.getSquaredDistance(player.getPos()) < best.getSquaredDistance(player.getPos())) best = cell;
+        }
+        if (best == null) return null;
+        if (!player.getBlockPos().equals(best)) {
+            if (_nestWalkMs == 0) _nestWalkMs = now;
+            if (now - _nestWalkMs > NEST_WALK_MS) {
+                _nestRetryMs = now + NEST_RETRY_MS;
+                return null;
+            }
+            return new GetToBlockTask(best);
+        }
+        _nestWalkMs = 0;
+        _nest = CombatShelterTask.atSpawner(_foundBlazeSpawner);
+        return _nest;
+    }
+
     /** The walls to heal behind, or null when fit to hunt or when healing is not on offer. */
     private Task recoverFirst(AltoClef mod) {
         var player = mod.getPlayer();
@@ -270,7 +326,9 @@ public class CollectBlazeRodsTask extends ResourceTask {
      */
     private static boolean insideAt(AltoClef mod, BlockPos spawner) {
         BlockPos feet = mod.getPlayer().getBlockPos();
-        if (Math.abs(feet.getY() - spawner.getY()) > 6) return false;
+        // Below its floor is outside: six blocks under it is the slope beside the pier (post27, 2026-12-24).
+        int above = feet.getY() - spawner.getY();
+        if (above < -2 || above > 6) return false;
         return spawner.isWithinDistance(feet, 12)
                 || mod.getWorld().getBlockState(feet.down()).isOf(Blocks.NETHER_BRICKS);
     }
@@ -282,6 +340,8 @@ public class CollectBlazeRodsTask extends ResourceTask {
             _climb = null;
         }
         if (System.currentTimeMillis() < _climbRetryMs || !mod.getPlayer().isOnGround()) return null;
+        _climb = ClimbFortressPierTask.fromHere(mod);
+        if (_climb != null) return _climb;
         double y = mod.getPlayer().getY();
         // From above as well: post18, 2026-12-24, came in at y=72 over a spawner at y=63, bridged forty
         // blocks through the open into blaze fire, and was shot off a bridge no wall can be built on.

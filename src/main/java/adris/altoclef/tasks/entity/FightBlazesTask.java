@@ -48,6 +48,21 @@ public class FightBlazesTask extends Task {
     private int afterglow, idle;
     private Vec3d from;
     private boolean done;
+    /** Behind walls with one opening: the feet stay, and this is where the opening is. Null in the open. */
+    private final Vec3d opening;
+
+    public FightBlazesTask() {
+        this(null);
+    }
+
+    public FightBlazesTask(Vec3d opening) {
+        this.opening = opening;
+    }
+
+    /** Ticks since the last blow. */
+    public int idleTicks() {
+        return idle;
+    }
 
     private static List<BlazeEntity> blazes(AltoClef mod, double range) {
         List<BlazeEntity> found = new ArrayList<>();
@@ -140,7 +155,7 @@ public class FightBlazesTask extends Task {
         kaptainwutax.tungsten.task.DriverHold.hold(2);
         List<BlazeEntity> seen = blazes(mod, SCAN_RANGE);
         idle++;
-        boolean room = room(mod, player);
+        boolean room = opening == null && room(mod, player), crouch = opening == null && !room;
         BlazeEntity firing = null;
         for (BlazeEntity b : seen) {
             if (b.isOnFire()) {
@@ -155,10 +170,11 @@ public class FightBlazesTask extends Task {
         Vec3d ball = ballComing(mod);
         if (ball != null) from = ball;
         else if (firing != null) from = firing.getEyePos();
+        else if (opening != null) from = opening;
         if (afterglow > 0) afterglow--;
         if (ball != null || firing != null || afterglow > 0) {
             stand(mod);
-            if (!room) mod.getInputControls().hold(Input.SNEAK);
+            if (crouch) mod.getInputControls().hold(Input.SNEAK);
             shield(mod);
             setDebugState("Behind the shield, " + seen.size() + " blazes");
             return null;
@@ -169,7 +185,7 @@ public class FightBlazesTask extends Task {
             Vec3d aim = CombatShelterTask.visiblePoint(player, b, BODY);
             if (aim == null) continue;
             stand(mod);
-            if (!room) mod.getInputControls().hold(Input.SNEAK);
+            if (crouch) mod.getInputControls().hold(Input.SNEAK);
             setDebugState("Striking a blaze");
             if (AbstractKillEntityTask.equipWeapon(mod)) return null;
             LookHelper.lookAt(mod, aim);
@@ -186,10 +202,10 @@ public class FightBlazesTask extends Task {
         }
         if (goal == null) {
             stand(mod);
-            if (!room) mod.getInputControls().hold(Input.SNEAK);
+            if (crouch) mod.getInputControls().hold(Input.SNEAK);
             shield(mod);
             setDebugState("No blaze within a few steps");
-            if (idle > NOBODY_TICKS) done = true;
+            if (idle > NOBODY_TICKS && opening == null) done = true;
             return null;
         }
         setDebugState(goal instanceof ItemEntity ? "Picking up the rod" : "Going for a blaze");

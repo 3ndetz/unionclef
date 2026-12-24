@@ -1215,7 +1215,10 @@ public class MobDefenseChain extends SingleTaskChain {
     /** A blaze shoots at us on a bridge or a ledge: meet the volley behind the shield. */
     private boolean shieldFireball(AltoClef mod) {
         ClientPlayerEntity player = mod.getPlayer();
-        if (!player.isAlive() || player.isInLava() || player.isTouchingWater()) {
+        // Whoever fights blazes has the shield up when they fire, and strikes when they do not. This one only
+        // stands there: post28, 2026-12-24, had it on for most of three minutes with seven blazes about.
+        if (!player.isAlive() || player.isInLava() || player.isTouchingWater() || CombatShelterTask.walled()
+                || blazeTask != null && shelterTask == null && !blazeTask.isFinished()) {
             shieldTask = null;
             return false;
         }

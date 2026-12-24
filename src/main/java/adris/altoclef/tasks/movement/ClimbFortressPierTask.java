@@ -114,6 +114,39 @@ public class ClimbFortressPierTask extends Task {
         return bestFoot == null ? null : new ClimbFortressPierTask(bestFoot, bestTop);
     }
 
+    /**
+     * The rest of the way up for a body that already stands in a shaft, or null. The task that dug it may be
+     * gone, after a resumed save or a failed fight: post27, 2026-12-24, stood six blocks under the exit, saw
+     * a blaze, dug out through the side of the pier and fought four of them on the open slope.
+     */
+    public static ClimbFortressPierTask fromHere(AltoClef mod) {
+        World world = mod.getWorld();
+        BlockPos feet = mod.getPlayer().getBlockPos();
+        BlockPos.Mutable at = new BlockPos.Mutable();
+        int x = feet.getX(), z = feet.getZ();
+        for (int dy = 0; dy < 2; dy++) {
+            for (Direction d : Direction.Type.HORIZONTAL) {
+                at.set(x + d.getOffsetX(), feet.getY() + dy, z + d.getOffsetZ());
+                if (!world.getBlockState(at).isFullCube(world, at)) return null;
+            }
+        }
+        int up = feet.getY() + 2;
+        // What is dug out overhead is as much a shaft as what is still brick.
+        while (up - feet.getY() <= MAX_CLIMB && (core(world, at, x, up, z) || walled(world, at, x, up, z))) up++;
+        if (!world.isAir(at.set(x, up, z)) || !world.isAir(at.set(x, up + 1, z))
+                || !world.getBlockState(at.set(x + 1, up - 1, z)).isOf(Blocks.NETHER_BRICKS)) return null;
+        return new ClimbFortressPierTask(feet, new BlockPos(x, up, z));
+    }
+
+    private static boolean walled(World world, BlockPos.Mutable at, int x, int y, int z) {
+        if (!world.isAir(at.set(x, y, z))) return false;
+        for (Direction d : Direction.Type.HORIZONTAL) {
+            at.set(x + d.getOffsetX(), y, z + d.getOffsetZ());
+            if (!world.getBlockState(at).isFullCube(world, at)) return false;
+        }
+        return true;
+    }
+
     /** A dry stand outside the walls, level with the cell. */
     private static boolean groundBeside(World world, BlockPos.Mutable at, int x, int y, int z) {
         for (Direction d : Direction.Type.HORIZONTAL) {

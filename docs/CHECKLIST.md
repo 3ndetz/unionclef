@@ -49,6 +49,10 @@ where the trouble is. So:
    --record`. The fix is tested from the same checkpoint, and the A/B is the same checkpoint twice.
 3. **A fresh run from zero is for measuring the early game itself** (first craft .. iron tools) or for
    producing new rung checkpoints -- nothing else.
+   **Look at the client's CPU limit before judging a slow run.** `docker inspect uctest-mc-tester1 --format
+   '{{.HostConfig.NanoCpus}}'` is 0 when unlimited. A `docker update --cpus N` stays on the container
+   through every stop and start. On 2026-12-24 it was found at 1.5 (not in compose, origin unknown). Five
+   fortress replays ran at 1 to 4 fps under it; the same JAR and save gave 16 and 18 fps at 5 CPUs.
 4. When a stage has no checkpoint yet, the run that first reaches it creates one automatically; if a
    stage needs a hand-made entry (e.g. "just inside a fortress"), save it with
    `checkpoint.py save NAME --note "..."` the moment the run is there.

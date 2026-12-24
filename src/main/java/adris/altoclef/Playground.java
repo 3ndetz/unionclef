@@ -353,6 +353,10 @@ public class Playground {
                 mod.runUserTask(new adris.altoclef.tasks.entity.KillEntitiesTask(
                         e -> true, net.minecraft.entity.mob.EndermanEntity.class));
                 break;
+            case "blazerods":
+                adris.altoclef.tasks.resources.CollectBlazeRodsTask.anyDimension = true;
+                mod.runUserTask(new adris.altoclef.tasks.resources.CollectBlazeRodsTask(7));
+                break;
             case "killblaze":
                 mod.runUserTask(new adris.altoclef.tasks.entity.KillEntitiesTask(
                         e -> true, net.minecraft.entity.mob.BlazeEntity.class));

@@ -342,15 +342,20 @@ public class WorldSurvivalChain extends SingleTaskChain {
                                 if (mod.getSlotHandler().forceEquipItem(Items.WATER_BUCKET)) {
                                     _extinguishWaterPosition = targetWaterPos;
                                     mod.getInputControls().tryPress(Input.CLICK_RIGHT);
-                                    setTask(null);
-                                    return 90;
                                 }
                             }
+                            // Aiming: the search below would turn the body away again.
+                            setTask(null);
+                            return 90;
                         }
                     }
                 }
-                setTask(new DoToClosestBlockTask(GetToBlockTask::new, Blocks.WATER));
-                return 90;
+                // Fire from a ball lasts five seconds. With no water in reach of that the search wandered off
+                // with its back to the blazes: mob_blaze_spawner, 2026-12-24, 20 to 3 health in eight seconds.
+                if (mod.getBlockScanner().getNearestWithinRange(mod.getPlayer().getBlockPos(), WATER_IN_REACH, Blocks.WATER).isPresent()) {
+                    setTask(new DoToClosestBlockTask(GetToBlockTask::new, Blocks.WATER));
+                    return 90;
+                }
             } else if (mod.getItemStorage().hasItem(Items.BUCKET) && _extinguishWaterPosition != null && mod.getBlockScanner().isBlockAtPosition(_extinguishWaterPosition, Blocks.WATER)) {
                 // Pick up the water
                 setTask(new InteractWithBlockTask(new ItemTarget(Items.BUCKET, 1), Direction.UP, _extinguishWaterPosition.down(), true));
@@ -460,6 +465,8 @@ public class WorldSurvivalChain extends SingleTaskChain {
 
     /** The two halves of that condition, counted apart. Read as lavaCond=hazard/allowed. */
     public static volatile int lavaCondHazard, lavaCondAllowed;
+
+    private static final double WATER_IN_REACH = 12;
 
     /** getPriority calls, before and after the inGame guard. Read as surv=entered/past. */
     public static volatile int survivalEntered, survivalPastGuard;
