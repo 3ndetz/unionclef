@@ -2220,6 +2220,11 @@ public class BeatMinecraftTask extends Task {
         // We have eyes. Locate our portal + enter.
         if (WorldHelper.getCurrentDimension() == Dimension.OVERWORLD) {
             ranStrongholdLocator = true;
+            Task provisions = provisionsForTheEnd(mod);
+            if (provisions != null) {
+                setDebugState("Getting food before the stronghold");
+                return provisions;
+            }
             // Get beds before starting our portal location.
             if (WorldHelper.getCurrentDimension() == Dimension.OVERWORLD && needsBeds(mod)) {
                 setDebugState("Getting beds before stronghold search.");
@@ -2324,6 +2329,38 @@ public class BeatMinecraftTask extends Task {
             return locateStrongholdTask;
         }
         return null;
+    }
+
+    private Task provisionTask;
+    private long provisionSpentMs, provisionLastMs;
+    /** Under this the pack is as good as empty: about five cooked pieces. */
+    private static final double PROVISION_LOW = 40;
+    private static final long PROVISION_BUDGET_MS = 12 * 60_000;
+
+    /**
+     * Food once the eyes are made, or null. The food task lives in the gather list, and that list is only
+     * asked while eyes are missing: both post32 replays (2026-12-24) came home with fourteen eyes, hunger 5
+     * and nothing to eat, and went for eleven beds.
+     */
+    private Task provisionsForTheEnd(AltoClef mod) {
+        long now = System.currentTimeMillis();
+        long since = Math.min(now - provisionLastMs, 1000);
+        provisionLastMs = now;
+        boolean emergency = CollectFoodPriorityCalculator.needsEmergencyFood(mod);
+        if (provisionTask != null) {
+            provisionSpentMs += since;
+            if (!provisionTask.isFinished() && (emergency || provisionSpentMs < PROVISION_BUDGET_MS)) return provisionTask;
+            Debug.logMessage("Provisions: done with " + StorageHelper.calculateInventoryFoodScore() + " units after "
+                    + provisionSpentMs / 1000 + " s");
+            provisionTask = null;
+            return null;
+        }
+        // At the portal the way back up costs more than the food brings.
+        boolean low = CollectFoodTask.calculateFoodPotential(mod) < PROVISION_LOW
+                && provisionSpentMs < PROVISION_BUDGET_MS && !endPortalFound(mod, endPortalCenterLocation);
+        if (!emergency && !low) return null;
+        provisionTask = new CollectFoodTask(config.foodUnits);
+        return provisionTask;
     }
 
     /**
