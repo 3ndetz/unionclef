@@ -1525,6 +1525,9 @@ public class Py4jEntryPoint {
         out.put("fireballsMet", adris.altoclef.tasks.entity.DeflectFireballTask.fireballsMet);
         out.put("fireballHits", adris.altoclef.tasks.entity.DeflectFireballTask.fireballHits);
         out.put("ballsShielded", adris.altoclef.tasks.entity.ShieldFireballTask.ballsShielded);
+        out.put("shelterWindows", adris.altoclef.tasks.movement.CombatShelterTask.windows + "/" + adris.altoclef.tasks.movement.CombatShelterTask.windowCame);
+        out.put("shelterRoofs", adris.altoclef.tasks.movement.CombatShelterTask.roofed);
+        out.put("blazeLeft", adris.altoclef.chains.MobDefenseChain.mdBlazeLeft);
         out.put("bridgesOffLowFloor", kaptainwutax.tungsten.path.fast.FastPlanner.planBridgeLowFloor);
         out.put("unsafeHopsHeld", kaptainwutax.tungsten.task.BlockPathWalker.walkerUnsafeHop);
         out.put("landingsHeld", kaptainwutax.tungsten.task.BlockPathWalker.walkerLandingHeld);

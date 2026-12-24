@@ -110,6 +110,33 @@ its own gate of three cuts. The two lava courses are flaky on both jars and stil
 | `repro-navrefused` | post20: stays on the cell, 181 of 181 plans are stubs | post21: moves, 1 stub in 20 plans |
 | `nav_blaze_bridge`, 3 runs | post20: in lava 7 times, one run never arrives | post21: never in lava, arrives in 26 to 31 s |
 | ten neighbouring nav courses, 2 runs each | | post21: 20 of 20 |
+| `nav_lip_cancel` | base: 0 of 8, in lava twice | post22: 8 of 8, no lava (the gate changed in between) |
+| `repro-navrefused` | knocked off by a ball at z=572 (post21) | post22: bridges to above the spawner, burned there at 190 s |
+| `repro-fortressdoor` | post20: knocked off the bridge at 218 s | post22: into the fortress at 248 s, dead in the corridor at about 400 s |
+
+Both post22 deaths are in the fight, not on the way:
+
+- Above the spawner the mob defence went after blazes from an open bridge. Now a blaze out of reach is
+  left alone when a deadly drop is beside us.
+- In the corridor the walls went up in time, the wither skeleton lost sight of the bot and stayed ten
+  blocks off. After eight seconds the bot broke out towards it and lost half its health.
+
+post23 to post26, on `mob_wither_post` (a wither skeleton twelve blocks off) and `mob_crossfire_shelter`:
+
+- A window at head height, on the skeleton's side, brings it back to the wall. Open from the start (post23,
+  post25) it was a way in: with no roof yet the skeleton jumped onto the foot cell and dropped in. Over an
+  old foot gap it was a door. Now it opens only under a closed roof, with the gaps closed first, and shuts
+  on the skeleton's first step.
+- The roof takes about 20 ticks. The fight over the walls came before it since post10 and cost up to
+  20 health. The roof goes first now, the fight is for when it will not close in two seconds.
+- Striking only right after a blow landed on the shield (post24) made the fight ten times longer and lost
+  it. Taken out again.
+- A blaze out of reach is left alone when a deadly drop is beside us (not seen in a replay yet).
+
+| Course | post22/23 | post26 |
+| --- | --- | --- |
+| `mob_wither_post`, damage | post23: 0 to 14 health, 2 of 4 within the gate in the traced round | at most 8.5, 4 of 4 |
+| `mob_crossfire_shelter` | post23: 1 of 3, then 2 of 4 | 4 of 4 |
 
 ## 2026-12-22 - Mid-ladder arrival and partial routes
 

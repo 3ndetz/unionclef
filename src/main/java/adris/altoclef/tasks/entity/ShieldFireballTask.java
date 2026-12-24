@@ -72,7 +72,8 @@ public class ShieldFireballTask extends Task {
                 && incoming(mod) != null && lethalBeside(mod, player);
     }
 
-    private static boolean lethalBeside(AltoClef mod, ClientPlayerEntity player) {
+    /** Lava or a long drop in one of the eight columns around the feet. */
+    public static boolean lethalBeside(AltoClef mod, ClientPlayerEntity player) {
         BlockPos feet = player.getBlockPos();
         BlockPos.Mutable scratch = new BlockPos.Mutable();
         for (int dx = -1; dx <= 1; dx++) {

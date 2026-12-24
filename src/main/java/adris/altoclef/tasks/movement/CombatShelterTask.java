@@ -97,7 +97,7 @@ public class CombatShelterTask extends Task {
     private final Set<BlockPos> gaps = new HashSet<>();
     private BlockPos cutting;
     private int fightIdle, sinceGap, hurts, roofTicks;
-    private static final int ROOF_TICKS = 80;
+    private static final int ROOF_TICKS = 40;
     private float fightHealth;
 
     /** Put up ahead of a fight, at any health: it stands until the one it is for has come and gone. */
@@ -106,6 +106,22 @@ public class CombatShelterTask extends Task {
     private static final int POST_IDLE_TICKS = 160;
     private static final double POST_RANGE = 14;
     public static volatile int posts;
+
+    /**
+     * The upper cell on the skeleton's side, left open until it is close. Behind whole walls nobody is
+     * seen, and what does not see us stops coming: post22, 2026-12-24, waited eight seconds at full health
+     * with one ten blocks off, came out to it and lost ten health putting the next walls up. It cannot get
+     * in there, 2.4 high, and the foot gap is for when it stands at the wall.
+     */
+    private BlockPos window;
+    private int windowTicks, lures;
+    /** It covers six blocks in a second and the cell takes most of one to close: the first step is the sign. */
+    private static final double WINDOW_CLOSE = 4.5, WINDOW_STEP = 1, WINDOW_SHOOTERS = 24;
+    private double windowFrom;
+    private static final float WINDOW_MIN_HEALTH = 14;
+    private static final int WINDOW_TICKS = 300, MAX_LURES = 3, LURE_AFTER_TICKS = 60;
+    /** Windows opened, and windows closed on a skeleton that came. */
+    public static volatile int windows, windowCame;
 
     /** @param threat where the worst of it comes from; that side is walled first. May be null. */
     public CombatShelterTask(Vec3d threat) {
@@ -158,6 +174,8 @@ public class CombatShelterTask extends Task {
         buildTicks = holdTicks = noHealTicks = stallTicks = 0;
         lastOpen = Integer.MAX_VALUE;
         settledForGaps = false;
+        window = opening = null;
+        lures = 0;
         bestHealth = 0;
         site = null;
         walkTicks = 0;
@@ -195,6 +213,7 @@ public class CombatShelterTask extends Task {
         if (feet == null || (!here.equals(feet) && player.isOnGround())) {
             // Knocked out of the cell: the walls belong around the body, not around the plan.
             feet = here.toImmutable();
+            window = opening = null;
             gaps.clear();
             cutting = null;
             roofTicks = 0;
@@ -204,6 +223,7 @@ public class CombatShelterTask extends Task {
             lastOpen = fewestOpen = Integer.MAX_VALUE;
         }
 
+        if (post) watchTheWindow(mod, player);
         List<BlockPos> open = openCells(world);
         // The jump that closes the top is not leaving.
         boolean home = here.equals(feet) || !player.isOnGround() && here.equals(feet.up());
@@ -278,8 +298,11 @@ public class CombatShelterTask extends Task {
         holdTicks++;
         boolean crowd = false;
         boolean dig = false;
-        boolean over = passable(world, feet.up(2)) && fightOverTheWall(mod, player);
-        boolean roofing = over || closeTheTop(mod, player, world);
+        // The roof first. It took 17 to 28 ticks in post24, 2026-12-24, and the fight under the open top,
+        // which had come before it since post10, up to 300 and 14 to 20 health for one skeleton.
+        boolean roofing = closeTheTop(mod, player, world);
+        boolean over = !roofing && passable(world, feet.up(2)) && fightOverTheWall(mod, player);
+        roofing |= over;
         if (!roofing || over) mod.getInputControls().release(Input.JUMP);
         // The food chain starts a bite once this reads true, and a bite keeps the top open.
         sealed = !roofing;
@@ -297,7 +320,15 @@ public class CombatShelterTask extends Task {
             noHealTicks++;
         }
         if (post) {
-            postIdle = crowd ? 0 : postIdle + 1;
+            postIdle = crowd || window != null ? 0 : postIdle + 1;
+            if (window != null) {
+                setDebugState("At the window for the wither skeleton");
+                return null;
+            }
+            if (!crowd && postIdle > LURE_AFTER_TICKS && !roofing && openTheWindow(mod, player, world)) {
+                setDebugState("Opening the window for the wither skeleton");
+                return null;
+            }
             // At full health the walls would come down at once, with the skeleton three steps away.
             if (!crowd && postIdle <= POST_IDLE_TICKS && holdTicks <= MAX_HOLD_TICKS && comingFor(mod, player)) {
                 setDebugState("Waiting for the wither skeleton behind the walls");
@@ -314,12 +345,109 @@ public class CombatShelterTask extends Task {
     }
 
     private static boolean comingFor(AltoClef mod, ClientPlayerEntity player) {
+        return comer(mod, player) != null;
+    }
+
+    /** The nearest wither skeleton on our level, or null. */
+    private static LivingEntity comer(AltoClef mod, ClientPlayerEntity player) {
+        LivingEntity best = null;
         for (LivingEntity e : new ArrayList<>(mod.getEntityTracker().getTrackedHostiles())) {
             if (e instanceof net.minecraft.entity.mob.WitherSkeletonEntity && e.isAlive()
-                    && e.distanceTo(player) <= POST_RANGE && Math.abs(e.getY() - player.getY()) <= 3) return true;
+                    && e.distanceTo(player) <= POST_RANGE && Math.abs(e.getY() - player.getY()) <= 3
+                    && (best == null || e.distanceTo(player) < best.distanceTo(player))) best = e;
+        }
+        return best;
+    }
+
+    private BlockPos windowTowards(LivingEntity e) {
+        return feet.offset(Direction.getFacing(e.getX() - feet.getX() - 0.5, 0, e.getZ() - feet.getZ() - 0.5)).up();
+    }
+
+    /** Close it in time. The builder does that once it is no window any more: see openCells. */
+    private void watchTheWindow(AltoClef mod, ClientPlayerEntity player) {
+        LivingEntity e = comer(mod, player);
+        boolean shot = player.hurtTime > 0;
+        boolean near = e != null && e.distanceTo(player) <= WINDOW_CLOSE;
+        if (window != null) {
+            if (e != null) {
+                near |= e.distanceTo(player) <= windowFrom - WINDOW_STEP;
+                windowFrom = Math.max(windowFrom, e.distanceTo(player));
+            }
+            if (e == null || near || shot || ++windowTicks > WINDOW_TICKS || player.getHealth() < WINDOW_MIN_HEALTH
+                    || !window.down().isWithinDistance(feet, 1.1)) {
+                if (near) windowCame++;
+                window = null;
+            }
+        }
+    }
+
+    /**
+     * Nobody came. Take the upper cell out, rather than the walls down. True while at it. Only under a
+     * closed roof: without one the skeleton jumps onto the foot cell and drops in (post25, 2026-12-24,
+     * three deaths in four runs).
+     */
+    private boolean openTheWindow(AltoClef mod, ClientPlayerEntity player, World world) {
+        if (lures >= MAX_LURES || player.getHealth() < WINDOW_MIN_HEALTH || passable(world, feet.up(2))) return false;
+        LivingEntity e = comer(mod, player);
+        if (e == null || e.distanceTo(player) <= WINDOW_CLOSE || shooterOn(mod, player, windowTowards(e))) {
+            if (opening != null) mod.getInputControls().release(Input.CLICK_LEFT);
+            opening = null;
+            return false;
+        }
+        if (opening == null) {
+            opening = windowTowards(e);
+            openingTicks = 0;
+        }
+        // Over a foot gap it is a door, and the skeleton walks in: mob_crossfire_shelter, 2026-12-24,
+        // from 15 health to 1. The walls close the gap first.
+        if (!gaps.isEmpty()) {
+            gaps.clear();
+            mod.getInputControls().release(Input.CLICK_LEFT);
+            return true;
+        }
+        if (passable(world, opening)) {
+            window = opening;
+            windowFrom = e.distanceTo(player);
+            opening = null;
+            windowTicks = 0;
+            lures++;
+            windows++;
+            mod.getInputControls().release(Input.CLICK_LEFT);
+            return true;
+        }
+        var state = world.getBlockState(opening);
+        float hardness = state.getHardness(world, opening);
+        if (++openingTicks > 100 || hardness < 0 || hardness > 2 || state.hasBlockEntity()
+                || !kaptainwutax.tungsten.path.BreakRules.canBreak(world, opening, state)
+                || !world.getFluidState(opening.up()).isEmpty()
+                || world.getBlockState(opening.up()).getBlock() instanceof net.minecraft.block.FallingBlock) {
+            lures = MAX_LURES;
+            opening = null;
+            mod.getInputControls().release(Input.CLICK_LEFT);
+            return false;
+        }
+        cut(mod, player, world, opening);
+        return true;
+    }
+
+    /** An archer or a blaze on that side would shoot in through it. */
+    private boolean shooterOn(AltoClef mod, ClientPlayerEntity player, BlockPos cell) {
+        for (LivingEntity e : new ArrayList<>(mod.getEntityTracker().getTrackedHostiles())) {
+            if (!e.isAlive() || e.distanceTo(player) > WINDOW_SHOOTERS
+                    || e instanceof net.minecraft.entity.mob.WitherSkeletonEntity
+                    || !(e instanceof net.minecraft.entity.ai.RangedAttackMob
+                    || e instanceof net.minecraft.entity.mob.BlazeEntity
+                    || e instanceof net.minecraft.entity.mob.GhastEntity)) continue;
+            double along = (e.getX() - feet.getX() - 0.5) * (cell.getX() - feet.getX())
+                    + (e.getZ() - feet.getZ() - 0.5) * (cell.getZ() - feet.getZ());
+            if (along > 0) return true;
         }
         return false;
     }
+
+    private boolean roofTried;
+    private BlockPos opening;
+    private int openingTicks;
 
     /** Whoever wants in and fights with its hands, nearest first. */
     private static List<LivingEntity> atTheDoor(AltoClef mod, ClientPlayerEntity player) {
@@ -339,6 +467,7 @@ public class CombatShelterTask extends Task {
     }
 
     private static final int OVER_IDLE_TICKS = 40;
+    public static volatile int roofed;
     private static final double[] LEGS = {0.45, 0.3, 0.1, 0.7}, HEAD = {2.2, 2.0, 1.8, 1.6};
     public static volatile int overHits;
     private int overIdle;
@@ -484,9 +613,17 @@ public class CombatShelterTask extends Task {
      */
     private boolean closeTheTop(AltoClef mod, ClientPlayerEntity player, World world) {
         BlockPos roof = feet.up(2);
-        if (!passable(world, roof)) return false;
+        if (!passable(world, roof)) {
+            if (roofTried) {
+                roofed++;
+                Debug.logMessage("Roof closed after " + holdTicks + " ticks behind the walls, " + roofTicks + " on it");
+                roofTried = false;
+            }
+            return false;
+        }
         if (!world.getBlockState(roof).isReplaceable() || roofTicks > ROOF_TICKS || mod.getFoodChain().isTryingToEat()) return false;
         roofTicks++;
+        roofTried = true;
         if (BlockPlaceHelper.queued() > 0) return true;
         if (!BlockPlaceHelper.equipThrowaway(player)) return false;
         var keys = mod.getInputControls();
@@ -647,7 +784,7 @@ public class CombatShelterTask extends Task {
             for (int dy = 0; dy < 2; dy++) {
                 BlockPos cell = feet.offset(side).up(dy);
                 if (gaps.contains(cell)) continue;
-                if (cell.equals(cutting)) continue;
+                if (cell.equals(cutting) || cell.equals(window) || cell.equals(opening)) continue;
                 if (world.getBlockState(cell).getCollisionShape(world, cell).isEmpty()) open.add(cell);
             }
         }

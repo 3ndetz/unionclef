@@ -1179,6 +1179,14 @@ public class MobDefenseChain extends SingleTaskChain {
         return true;
     }
 
+    /** Ticks a blaze out of reach was left alone from a ledge. */
+    public static volatile int mdBlazeLeft;
+
+    private static boolean blazeOutOfReachFromLedge(AltoClef mod, Entity e) {
+        return e instanceof net.minecraft.entity.mob.BlazeEntity && !mod.getControllerExtras().inRange(e)
+                && adris.altoclef.tasks.entity.ShieldFireballTask.lethalBeside(mod, mod.getPlayer());
+    }
+
     private adris.altoclef.tasks.entity.ShieldFireballTask shieldTask;
 
     /** A blaze shoots at us on a bridge or a ledge: meet the volley behind the shield. */
@@ -1750,6 +1758,15 @@ public class MobDefenseChain extends SingleTaskChain {
                     // We can deal with it.
                     runAwayTask = null;
                     Entity toKill = toDealWithList.get(0);
+                    // A blaze hovers out of reach and a bridge is no place to go after it. post22,
+                    // 2026-12-24: built out towards one 34 blocks over a forest, fifteen above its spawner,
+                    // and burned there. The route goes on, with the shield for its balls.
+                    if (blazeOutOfReachFromLedge(mod, toKill)) {
+                        lockedOnEntity = null;
+                        needsChangeOnAttack = false;
+                        mdBlazeLeft++;
+                        return Float.NEGATIVE_INFINITY;
+                    }
                     lockedOnEntity = toKill;
 
                     if (holdTheEdge(mod, toKill)) {
@@ -1872,6 +1889,7 @@ public class MobDefenseChain extends SingleTaskChain {
         if (needsChangeOnAttack && lockedOnEntity != null && lockedOnEntity.isAlive()
                 && !(lockedOnEntity instanceof EndermanEntity
                      && adris.altoclef.tasks.entity.EndermanShelterTask.controlsEndermen())
+                && !blazeOutOfReachFromLedge(mod, lockedOnEntity)
                 && lockedOnEntity.squaredDistanceTo(mod.getPlayer())
                    < Math.pow(annoyingRangeOf(mod, lockedOnEntity) + LOCK_RANGE_MARGIN, 2)) {
             mdRet9++;

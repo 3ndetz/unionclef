@@ -1226,6 +1226,24 @@ class MobLastTool(MobMelee):
                         f"stone_pickaxe uses={uses}")
 
 
+def _trace_shelter(ctx, t, over=lambda: False, seconds=5):
+    """One line per change of the task or of the health, with the distance to the nearest wither skeleton."""
+    last, until = None, time.time() + seconds
+    while time.time() < until and ctx.deaths() == 0 and not over():
+        chain = str(ctx.bot.py.call("getTaskChainString")).strip().splitlines()
+        now = (chain[-1][-90:] if chain else "", ctx.bot.health())
+        if now != last:
+            me = ctx.bot.pos()
+            mob = ctx.rcon.entity_pos("@e[type=wither_skeleton,limit=1]")
+            try:
+                gap = round(sum((float(a) - float(b)) ** 2 for a, b in zip(me, mob)) ** 0.5, 1)
+            except (TypeError, ValueError):
+                gap = None
+            print(f"  trace {time.strftime('%H:%M:%S')} t={t:.0f} hp={now[1]} skeleton={gap} {now[0]}")
+            last = now
+        time.sleep(0.1)
+
+
 class MobWitherInterception(MobMelee):
     """Pursue one stationary target with a live wither skeleton in the way."""
     id = "mob_wither_intercept"
@@ -1266,10 +1284,18 @@ class MobWitherInterception(MobMelee):
     def drive_tick(self, ctx, t):
         if not ctx.geo["active"]:
             ctx.geo["active"] = str(ctx.bot.py.call("getRunnerStatus")).startswith("active=true")
-        blocker = ctx.rcon.score(ctx.bot.name, "ucBlocker")
-        pursued = ctx.rcon.score(ctx.bot.name, "ucPursued")
-        if blocker or pursued:
-            ctx.geo.setdefault("first", (blocker, pursued))
+        # The order of two kills a second apart is lost between two ticks of the harness.
+        until = time.time() + 4
+        while True:
+            blocker = ctx.rcon.score(ctx.bot.name, "ucBlocker")
+            pursued = ctx.rcon.score(ctx.bot.name, "ucPursued")
+            if blocker or pursued:
+                ctx.geo.setdefault("first", (blocker, pursued))
+            if blocker and pursued or ctx.deaths() > 0 or time.time() > until:
+                break
+            if not ctx.geo["active"]:
+                ctx.geo["active"] = str(ctx.bot.py.call("getRunnerStatus")).startswith("active=true")
+            time.sleep(0.15)
         ctx.geo["done"] = blocker == pursued == 1
 
     def early_stop(self, ctx):
@@ -1342,6 +1368,51 @@ class MobWitherContact(MobWitherInterception):
         yield Criterion("killed the mob in contact first", first == (1, 0), f"first={first}")
         yield Criterion("survived the contact", blocker == 1 and ctx.deaths() == 0,
                         f"wither_skeleton={blocker} deaths={ctx.deaths()} damage_taken={damage} tenths of HP")
+
+
+class MobWitherPost(MobWitherContact):
+    """A wither skeleton twelve blocks away, the bot at full health with a pack full of netherrack.
+
+    post22, 2026-12-24: the walls went up in time, the skeleton lost sight of the bot and stayed ten blocks
+    off, and after eight seconds the bot came out to it and lost half its health.
+    """
+    id = "mob_wither_post"
+    duration = 75
+    bot_kit = ["item replace entity {name} weapon.mainhand with iron_sword",
+               "item replace entity {name} weapon.offhand with shield",
+               "item replace entity {name} hotbar.1 with stone_pickaxe",
+               "item replace entity {name} hotbar.2 with netherrack 64",
+               "item replace entity {name} armor.head with iron_helmet",
+               "item replace entity {name} armor.chest with iron_chestplate",
+               "item replace entity {name} armor.legs with iron_leggings",
+               "item replace entity {name} armor.feet with iron_boots"]
+
+    def _start_prepared_zombie(self, ctx):
+        r, player = ctx.rcon, ctx.bot.name
+        r.cmd("kill @e[type=wither_skeleton]", allow_reject=True)
+        for key, stat in (("ucBlocker", "killed:minecraft.wither_skeleton"),
+                          ("ucPursued", "killed:minecraft.skeleton"),
+                          ("ucHit", "custom:minecraft.damage_taken")):
+            r.cmd(f"scoreboard objectives remove {key}", allow_reject=True)
+            r.cmd(f"scoreboard objectives add {key} minecraft.{stat}")
+            r.cmd(f"scoreboard players set {player} {key} 0")
+        ctx.geo["entered_mob_fixture"] = True
+        r.cmd(f"execute positioned 12.5 {STAND_Y} 0.5 summon wither_skeleton "
+              "run data merge entity @s {PersistenceRequired:1b,equipment:{mainhand:{id:stone_sword,count:1}}}")
+        ctx.bot.cmd("@idle")
+        ctx.geo["active"] = False
+
+    def drive_tick(self, ctx, t):
+        _trace_shelter(ctx, t, lambda: ctx.rcon.score(ctx.bot.name, "ucBlocker") == 1)
+        ctx.geo["done"] = ctx.rcon.score(ctx.bot.name, "ucBlocker") == 1
+
+    def judge(self, ctx):
+        blocker = ctx.rcon.score(ctx.bot.name, "ucBlocker")
+        damage = ctx.rcon.score(ctx.bot.name, "ucHit")
+        yield Criterion("killed the skeleton", blocker == 1 and ctx.deaths() == 0,
+                        f"wither_skeleton={blocker} deaths={ctx.deaths()}")
+        yield Criterion("half the health left to spend", damage is not None and damage <= 100,
+                        f"damage_taken={damage} tenths of HP")
 
 
 class MobPiglinBystanders(MobWitherContact):
@@ -1419,6 +1490,7 @@ class MobCrossfireShelter(MobMelee):
 
     def drive_tick(self, ctx, t):
         ctx.geo["hp"].append(ctx.bot.health())
+        _trace_shelter(ctx, t)
 
     def early_stop(self, ctx):
         return ctx.deaths() > 0 or (ctx.geo["hp"] and (ctx.geo["hp"][-1] or 0) >= 18)
@@ -2926,7 +2998,7 @@ class ArrowDodgeLedge(ArrowDodge):
         yield from super().judge(ctx)
 
 
-SCENARIOS = [MobMelee, MobMeleeLip, MobMeleeRelease, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobLastTool, MobWitherInterception, MobWitherContact, MobPiglinBystanders, MobCrossfireShelter, MobFortressCrowd, MobRimFight, MobHoglins, MobHoglinsDefence, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
+SCENARIOS = [MobMelee, MobMeleeLip, MobMeleeRelease, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobLastTool, MobWitherInterception, MobWitherContact, MobWitherPost, MobPiglinBystanders, MobCrossfireShelter, MobFortressCrowd, MobRimFight, MobHoglins, MobHoglinsDefence, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
              MobEndermenShelter, MobEndermenPillar, MobEndermenPacked, MobEndermenNeighbour, MobEndermenCanopy, MobEndermenAwning, MobEndermenPost, MobEndermenPostEdge, MobEndermenLowRoof,
              MobEndermenReturn, MobEndermenAlcove, MobEndermenSideView, MobEndermenSeparateFloor, MobEndermenDistantWall,
              MobEndermenForestShelf,
