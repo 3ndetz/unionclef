@@ -138,6 +138,19 @@ post23 to post26, on `mob_wither_post` (a wither skeleton twelve blocks off) and
 | `mob_wither_post`, damage | post23: 0 to 14 health, 2 of 4 within the gate in the traced round | at most 8.5, 4 of 4 |
 | `mob_crossfire_shelter` | post23: 1 of 3, then 2 of 4 | 4 of 4 |
 
+post26 in the fortress: `repro-fortressdoor` reached the spawner platform at 20 health in under six minutes
+and held out four and a half behind walls, one blaze killed for 69 health, no rod. `repro-navrefused`
+bridged over the spawner, took a blaze in reach at the end of the bridge and walked off it. In post27:
+
+- `FightBlazesTask`: strike while the blazes are dark, shield from tick 42 of their light. On a ledge the
+  feet do not move. `mob_blaze_duel` (new, three blazes): 4 of 4, all three killed, 0 to 19.5 damage.
+- No foot gap for blazes. A wall cell with a fire in it can be filled (`BlockPlaceHelper.rotationForFace`).
+- A blaze spawner within 48 blocks counts as having reached the fortress.
+- The first replay from `repro-blazetop` died on the platform at 161 s without a rod, at 2 fps while the
+  archive was being copied. No verdict from it, it is to be repeated.
+
+Old saves, recordings and film media went to `M:/Backups/unionclef-20261223` on 2026-12-24, with a manifest.
+
 ## 2026-12-22 - Mid-ladder arrival and partial routes
 
 ### Investigate
