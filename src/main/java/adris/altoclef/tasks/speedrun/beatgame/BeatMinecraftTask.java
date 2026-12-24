@@ -2219,37 +2219,6 @@ public class BeatMinecraftTask extends Task {
 
         // We have eyes. Locate our portal + enter.
         if (WorldHelper.getCurrentDimension() == Dimension.OVERWORLD) {
-            if (itemStorage.hasItem(Items.DIAMOND_PICKAXE)) {
-                Item[] throwGearItems = {Items.STONE_SWORD, Items.STONE_PICKAXE, Items.IRON_SWORD, Items.IRON_PICKAXE};
-                List<Slot> ironArmors = itemStorage.getSlotsWithItemPlayerInventory(true, COLLECT_IRON_ARMOR);
-                List<Slot> throwGears = itemStorage.getSlotsWithItemPlayerInventory(true, throwGearItems);
-                if (!StorageHelper.isBigCraftingOpen() && !StorageHelper.isFurnaceOpen() && !StorageHelper.isSmokerOpen() && !StorageHelper.isBlastFurnaceOpen() && (itemStorage.hasItem(Items.FLINT_AND_STEEL) || itemStorage.hasItem(Items.FIRE_CHARGE))) {
-
-                    for (Slot throwGear : throwGears) {
-                        if (Slot.isCursor(throwGear)) {
-                            if (!mod.getControllerExtras().isBreakingBlock()) {
-                                LookHelper.randomOrientation();
-                            }
-                            mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
-                        } else {
-                            mod.getSlotHandler().clickSlot(throwGear, 0, SlotActionType.PICKUP);
-                        }
-                    }
-
-
-                    for (Slot ironArmor : ironArmors) {
-                        if (Slot.isCursor(ironArmor)) {
-                            if (!mod.getControllerExtras().isBreakingBlock()) {
-                                LookHelper.randomOrientation();
-                            }
-                            mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
-                        } else {
-                            mod.getSlotHandler().clickSlot(ironArmor, 0, SlotActionType.PICKUP);
-                        }
-                    }
-
-                }
-            }
             ranStrongholdLocator = true;
             // Get beds before starting our portal location.
             if (WorldHelper.getCurrentDimension() == Dimension.OVERWORLD && needsBeds(mod)) {
@@ -2347,35 +2316,9 @@ public class BeatMinecraftTask extends Task {
                 return new DoToClosestBlockTask(blockPos -> new InteractWithBlockTask(Items.ENDER_EYE, blockPos), blockPos -> !isEndPortalFrameFilled(mod, blockPos), Blocks.END_PORTAL_FRAME);
             }
         } else if (WorldHelper.getCurrentDimension() == Dimension.NETHER) {
-            Item[] throwGearItems = {Items.STONE_SWORD, Items.STONE_PICKAXE, Items.IRON_SWORD, Items.IRON_PICKAXE};
-            List<Slot> ironArmors = itemStorage.getSlotsWithItemPlayerInventory(true, COLLECT_IRON_ARMOR);
-            List<Slot> throwGears = itemStorage.getSlotsWithItemPlayerInventory(true, throwGearItems);
-            if (!StorageHelper.isBigCraftingOpen() && !StorageHelper.isFurnaceOpen() && !StorageHelper.isSmokerOpen() && !StorageHelper.isBlastFurnaceOpen() && (itemStorage.hasItem(Items.FLINT_AND_STEEL) || itemStorage.hasItem(Items.FIRE_CHARGE))) {
-
-                for (Slot throwGear : throwGears) {
-                    if (Slot.isCursor(throwGear)) {
-                        if (!mod.getControllerExtras().isBreakingBlock()) {
-                            LookHelper.randomOrientation();
-                        }
-                        mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
-                    } else {
-                        mod.getSlotHandler().clickSlot(throwGear, 0, SlotActionType.PICKUP);
-                    }
-                }
-
-
-                for (Slot ironArmor : ironArmors) {
-                    if (Slot.isCursor(ironArmor)) {
-                        if (!mod.getControllerExtras().isBreakingBlock()) {
-                            LookHelper.randomOrientation();
-                        }
-                        mod.getSlotHandler().clickSlot(Slot.UNDEFINED, 0, SlotActionType.PICKUP);
-                    } else {
-                        mod.getSlotHandler().clickSlot(ironArmor, 0, SlotActionType.PICKUP);
-                    }
-                }
-
-            }
+            // The sword, the picks and spare armour used to be thrown out here, once the eyes were made. post31,
+            // 2026-12-24: 51 throws in fifty seconds, each picked up again, with one block to dig and the
+            // blazes shooting. It died there with fourteen eyes.
             // Portal Location
             setDebugState("Locating End Portal...");
             return locateStrongholdTask;

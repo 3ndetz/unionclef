@@ -68,6 +68,14 @@ where the trouble is. So:
    Check `python deploy/runner/checkpoint.py list` (prints folder size and free disk) at the start of a
    session and after long runs; clean up recordings and artifacts you no longer need as well.
 
+6. **Run lanes side by side (2026-12-24).** The survival world and the flat courses do not share a server, so
+   they need not wait for each other. A lane is a client container plus its server, picked by environment:
+   `UC_GAMER_CLIENT`, `UC_GAMER_SERVER`, `UC_GAMER_HOST` (the server's network alias) and `UC_LANE` (a suffix
+   for the recording and the periodic saves). `bench_lock.py` locks per client. Check `avg_fps` in every lane
+   and drop a lane when it falls under 24. Each lane needs its own `/mc-data` volume.
+7. **Build from docker volumes, not from the Windows mount.** The same build took 16m28s on the bind mount and
+   2m49s with the source, the Gradle home and the JDK in volumes. The mounted disk was the bottleneck.
+
 Machinery: `deploy/runner/checkpoint.py` (save / restore / list / budget / drop), `gamer_smoke.py --from`.
 Full history of the rule: section 4 item 7 ("Freeze the run where the trouble starts").
 

@@ -1,6 +1,6 @@
 # Survival roadmap
 
-**Resumed on 22 December 2026** on branch `survival-fortress`. Current save: `dec23-rod1` (fortress corridor, 20 HP, 14 pearls, one blaze rod). Goal of the stage: seven rods carried out alive. [Measurements](ai/progress.md) · [General backlog](../TODOS.md) · [Bench rules](CHECKLIST.md) · [Navigation](NAVIGATION.md)
+**Resumed on 22 December 2026** on branch `survival-fortress`. Current save: `repro-eyes` (at the blaze spawner, 16 HP, 14 eyes of ender, no food). Goal of the stage: carry the eyes out of the fortress alive and through the portal. [Measurements](ai/progress.md) · [General backlog](../TODOS.md) · [Bench rules](CHECKLIST.md) · [Navigation](NAVIGATION.md)
 
 ## Where the run stopped on 17 December
 

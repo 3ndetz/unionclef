@@ -32,7 +32,9 @@ ARM_BASE=[0]  # persisted run-parity base -- see init_arm_base(), set once at pr
 # were written and then reported missing. An explicit directory next to the runner ends that.
 FREEZE_DIR=str(pathlib.Path(__file__).with_name("freezes"))
 os.makedirs(FREEZE_DIR, exist_ok=True)
-CLIENT=os.environ.get("UC_GAMER_CLIENT", "uctest-mc-tester1"); GSERVER="uctest-gamer-server"; BOT="tester1"; PORT=25333
+CLIENT=os.environ.get("UC_GAMER_CLIENT", "uctest-mc-tester1"); GSERVER=os.environ.get("UC_GAMER_SERVER", "uctest-gamer-server"); BOT="tester1"; PORT=25333
+# A second lane: its own client, server, recording and save names (docs/CHECKLIST.md, section 0a).
+GHOST=os.environ.get("UC_GAMER_HOST", "gamer-server"); LANE=os.environ.get("UC_LANE", "")
 MINUTES=float(sys.argv[1]) if len(sys.argv)>1 and not sys.argv[1].startswith("--") else 5.0
 # CHECKPOINTS (operator, 2026-09-16: "fix a checkpoint where the trouble starts"). --from NAME
 # swaps the restored world in right before @gamer, so a run can begin at minute thirty of an
@@ -600,7 +602,7 @@ def _run():
         # only give up when every attempt has failed.
         joined = False
         for attempt in range(4):
-            py4j("connect", ip="gamer-server")
+            py4j("connect", ip=GHOST)
             try:
                 wait_for("bot in game (gamer)", lambda: py4j("state")["inGame"], 60, 5)
                 joined = True
@@ -951,7 +953,7 @@ def _run():
             atexit.register(lambda: grcon("tick unfreeze"))
         joined = False
         for attempt in range(4):
-            py4j("connect", ip="gamer-server")
+            py4j("connect", ip=GHOST)
             try:
                 wait_for("bot back in the restored world", lambda: py4j("state")["inGame"], 60, 5)
                 joined = True
@@ -1364,7 +1366,7 @@ def _run():
     # read PASS on the rung it had reached before the crash. Count consecutive offline polls.
     offline_run=0; offline_max=0
     fps_samples = []
-    _cp_last = time.time(); _cp_prefix = time.strftime("cp%m%d-%H%M"); _cp_series = []
+    _cp_last = time.time(); _cp_prefix = time.strftime("cp%m%d-%H%M") + LANE; _cp_series = []
 
     def _save_alive(name, note=""):
         # A respawn between the poll and the copy must never replace a
@@ -1723,7 +1725,7 @@ def _run():
         # Stop before the verdict is printed, so a run that stands down still leaves a clip --
         # a failed playthrough is the one worth watching.
         rec_stop(str(pathlib.Path(__file__).parent / 'artifacts' /
-                     f'gamer_run{RUN_SEQ[0]}.mp4'))
+                     f'gamer_run{RUN_SEQ[0]}{LANE}.mp4'))
     if server_log.returncode != 0:
         raise StandDown("server log unavailable for the observation window")
     if watchdog_crashed(all_lines):

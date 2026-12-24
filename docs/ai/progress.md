@@ -171,6 +171,39 @@ What the two post30 replays lost their health and time to:
 
 Old saves, recordings and film media went to `M:/Backups/unionclef-20261223` on 2026-12-24, with a manifest.
 
+## 2026-12-24 - Fortress: post31, seven rods and fourteen eyes
+
+### Investigate
+
+Two replays of 12 minutes from `repro-blazetop` and seven spawner courses on the same JAR.
+
+| Check | Result |
+| --- | --- |
+| Replay 1 | alive, 5 blazes, 1 rod. Out of food at about 370 s, then left for food |
+| Replay 2 | 17 blazes, **7 rods, 14 eyes of ender crafted**, dead at 574 s beside the spawner |
+| `mob_blaze_fence` | 3/3, rods 6, 5 and 7 |
+| `mob_blaze_spawner` | 1/2, rods 1 and 5 |
+| `mob_crossfire_shelter`, `mob_fortress_crowd` | 2/2 each |
+
+The death in replay 2: once the eyes were made, old code in `BeatMinecraftTask` threw the sword, the picks and
+spare iron armour away on every tick they were in the bag. The bot dug itself out with those picks. 51
+throws, 26 s on one block, blazes shooting. It walled itself in at 3 HP with nothing to eat, could not heal,
+ran out and was killed.
+
+### Implement
+
+- `BeatMinecraftTask`: the gear stays in the bag. Both copies of the throwing code are gone.
+- Bench: a second survival lane (`UC_GAMER_*`, `UC_LANE`), and builds from docker volumes. See
+  [CHECKLIST](../CHECKLIST.md), section 0a.
+
+post32, first replay from `repro-eyes`: down through the pier, 520 blocks through the Nether, through the
+portal at 87,38,90 and into the Overworld in about seven and a half minutes, 15 HP, **14 eyes in the bag**. The replay
+from `repro-sevenrods` crafted its eyes, left with 4.5 HP and lost no more on the way (still walking when
+this was written). The gear stayed in the bag in both.
+
+Saves made for the next stage: `repro-sevenrods` (7 rods, 14 pearls) and `repro-eyes` (14 eyes), both at the
+spawner with 16 HP and no food.
+
 ## 2026-12-22 - Mid-ladder arrival and partial routes
 
 ### Investigate
