@@ -1894,7 +1894,10 @@ public class MobDefenseChain extends SingleTaskChain {
                     // where nothing else drove the legs, and only for a few ticks after this
                     // stamp, so it dies with the fight instead of lingering.
                     kaptainwutax.tungsten.combat.ApproachLatch.stamp(toKill.getPos());
-                    setTask(new KillEntitiesTask(toKill.getClass()));
+                    // By class alone the nearest one is next, angry or not: in the End that is a calm
+                    // enderman, and each one hit is another that teleports after us (drill34, 2026-12-24).
+                    setTask(new KillEntitiesTask(e -> !(e instanceof EndermanEntity enderman) || enderman.isAngry(),
+                            toKill.getClass()));
                     mdRet6++; return 65;
                 } else {
                     // We can't deal with it

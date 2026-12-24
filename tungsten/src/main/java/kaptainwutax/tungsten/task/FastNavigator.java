@@ -436,6 +436,16 @@ public final class FastNavigator {
     // dig left its finish against a later start (-1146 ms). Use the same
     // monotonic clock as Baritone PathExecutor.java:146,182-184.
     private static long digStartNs, digDoneNs;
+    /** A drop of four blocks takes 18 ticks; deeper ones are not dug into on purpose. */
+    private static final int DIG_DROP_TICKS = 25;
+    private static int digDropTicks;
+    public static volatile int navDigDropWaits;
+
+    /** Nothing under the hitbox, and neither water nor a ladder to hold it. */
+    private static boolean droppingIntoTheDig(ClientPlayerEntity player) {
+        if (player.isTouchingWater() || player.isInLava() || player.isClimbing()) return false;
+        return player.getEntityWorld().isSpaceEmpty(player, player.getBoundingBox().offset(0, -0.05, 0));
+    }
     private static boolean digAwaitingLeg;
     /** G42: planned pillar runs cut out of a queue leg and handed to PillarTask. */
     public static volatile int navPillarRuns;
@@ -1063,6 +1073,16 @@ public final class FastNavigator {
         var exB = kaptainwutax.tungsten.TungstenModDataContainer.EXECUTOR;
         if (awaitingBreak) {
             if (exB != null && exB.breakQueue != null) return;   // still mining, hands off
+            // THE FLOOR IS GONE AND THE BODY IS STILL UP THERE. baritone ends a dig downwards when the feet
+            // are in the cell below (MovementDownward.java:81), not when the block breaks. Planned on the
+            // tick it broke, the leg began on the old level, the body dropped, the first cell was a wall
+            // above it, and the wall was answered with a tower: a hundred seconds of digging a block out
+            // from under itself and putting it back (post33, 2026-12-24).
+            if (droppingIntoTheDig(player) && ++digDropTicks <= DIG_DROP_TICKS) {
+                if (digDropTicks == 1) navDigDropWaits++;
+                return;
+            }
+            digDropTicks = 0;
             awaitingBreak = false;
             legTail = null;
             navBreakResumed++;

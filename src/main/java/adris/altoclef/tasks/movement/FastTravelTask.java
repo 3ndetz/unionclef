@@ -102,6 +102,11 @@ public class FastTravelTask extends Task {
                         setDebugState("Walking to portal");
                         return new GetToBlockTask(mod.getBlockScanner().getNearestBlock(Blocks.END_PORTAL_FRAME).get());
                     }
+                    // The target's height is made up (an eye gives a direction on the map). Over the ground first,
+                    // down when we stand above it.
+                    if (!WorldHelper.inRangeXZ(mod.getPlayer(), target, DESCEND_RANGE)) {
+                        return new GetToXZTask(target.getX(), target.getZ());
+                    }
                     return new GetToBlockTask(target);
                 }
                 // SUPPLIES
@@ -194,6 +199,8 @@ public class FastTravelTask extends Task {
          */
 
     }
+
+    private static final int DESCEND_RANGE = 24;
 
     private int getOverworldThreshold(AltoClef mod) {
         int threshold;

@@ -106,7 +106,7 @@ public class WindMouseRotation {
 
     /** Navigation turn: snap toward the facing quickly (walker chase). See fastMode. */
     public void setTargetFast(float yaw, float pitch) {
-        setTarget(yaw, pitch, true);
+        setTarget(yaw, EndermanGaze.pitchFor(yaw, pitch), true);
     }
 
     public void setTarget(float yaw, float pitch, boolean fast) {

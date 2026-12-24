@@ -84,7 +84,35 @@ public class GoToStrongholdPortalTask extends Task {
                 return new FastTravelTask(_strongholdCoordinates, 300, true);
             }
         };*/
-        return new FastTravelTask(_strongholdCoordinates, 300, true);
+        Task eye = pickUpThrownEye(mod);
+        if (eye != null) {
+            setDebugState("Picking up the eye we threw");
+            return eye;
+        }
+        // On foot. The nearest ring of strongholds ends at 2816 blocks from the origin, and the way through the
+        // Nether wants ten obsidian, a second portal and a walk through the place that has killed us most. post34,
+        // 2026-12-24: 917 blocks away, four minutes on foot, and it went mining for a diamond pickaxe.
+        return new FastTravelTask(_strongholdCoordinates, WALK_RANGE, false);
+    }
+
+    private static final int WALK_RANGE = 3000;
+    private static final double EYE_PICKUP_RANGE = 48;
+    private static final long EYE_PICKUP_MS = 40_000;
+    private long eyePickupMs, eyePickupLastMs;
+
+    /**
+     * Four thrown eyes in five fall back as an item. The portal wants up to twelve and post34 left two of its
+     * fourteen lying within thirty blocks. Bounded in time: one that fell down a ravine is not worth a climb.
+     */
+    private Task pickUpThrownEye(AltoClef mod) {
+        if (mod.getItemStorage().getItemCount(Items.ENDER_EYE) >= _targetEyes || eyePickupMs > EYE_PICKUP_MS
+                || WorldHelper.getCurrentDimension() != adris.altoclef.util.Dimension.OVERWORLD) return null;
+        var drop = mod.getEntityTracker().getClosestItemDrop(mod.getPlayer().getPos(), Items.ENDER_EYE);
+        if (drop.isEmpty() || !drop.get().isInRange(mod.getPlayer(), EYE_PICKUP_RANGE)) return null;
+        long now = System.currentTimeMillis();
+        eyePickupMs += Math.min(now - eyePickupLastMs, 1000);
+        eyePickupLastMs = now;
+        return new PickupDroppedItemTask(Items.ENDER_EYE, _targetEyes);
     }
 
     @Override

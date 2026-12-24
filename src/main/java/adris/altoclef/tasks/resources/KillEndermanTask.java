@@ -54,6 +54,7 @@ public class KillEndermanTask extends ResourceTask {
 
     @Override
     protected Task onResourceTick(AltoClef mod) {
+        kaptainwutax.tungsten.util.EndermanGaze.wanted();
         // Dimension
         if (!mod.getEntityTracker().entityFound(EndermanEntity.class)) {
             if (WorldHelper.getCurrentDimension() != Dimension.NETHER) {

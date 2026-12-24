@@ -438,7 +438,7 @@ public class BowShooter {
         // anti-cheats flag instant rotation. FAST mode: a real archer flicks onto
         // the target and holds; the slow glide made every shot take seconds
         // (user 2026-07-24: "it shot VERY SLOWLY").
-        kaptainwutax.tungsten.util.WindMouseRotation.INSTANCE.setTargetFast(sol.yaw, sol.pitch);
+        kaptainwutax.tungsten.util.WindMouseRotation.INSTANCE.setTarget(sol.yaw, sol.pitch, true);
         // VISUALIZE the ballistic solution — the user must SEE the arc the solver
         // chose (RW-6 / "where are the bow shot trajectories").
         renderTrajectory(player, sol, Math.max(charge, 1.0));
