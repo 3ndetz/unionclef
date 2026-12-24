@@ -147,7 +147,27 @@ bridged over the spawner, took a blaze in reach at the end of the bridge and wal
 - No foot gap for blazes. A wall cell with a fire in it can be filled (`BlockPlaceHelper.rotationForFace`).
 - A blaze spawner within 48 blocks counts as having reached the fortress.
 - The first replay from `repro-blazetop` died on the platform at 161 s without a rod, at 2 fps while the
-  archive was being copied. No verdict from it, it is to be repeated.
+  archive was being copied. The later ones at 1 to 4 fps are void as well: the client container was held
+  to 1.5 CPUs (checklist, section 0a). With 5 CPUs the same saves run at 16 to 30 fps.
+
+post28 to post30, at the spawner. `CollectBlazeRodsTask.nestAtSpawner` walls in beside the spawner and
+opens the cell on top of it. Healed, it fights at that opening, and comes out when nobody shows for eight
+seconds: a blaze that sees the bot keeps its distance and shoots.
+
+| Check | post28/29 | post30 |
+| --- | --- | --- |
+| `mob_blaze_spawner` (new, 5 minutes, gate 4 rods and no death) | 0 of 2, 3 and 2 rods, dead both times | 3 of 4, 2, 6, 7 and 5 rods |
+| `repro-blazetop`, 12 minutes | post28: alive with 0 new rods, dead at 185 s with 1 | dead at 152 s with 0, alive with 2 |
+
+What the two post30 replays lost their health and time to:
+
+- Fire. `WorldSurvivalChain` puts out a fire touching the body at priority 100, through
+  `InteractWithBlockTask`, which does nothing while the body needs to eat. Nine seconds in the flames with
+  neither shield nor walls, 13 health.
+- A fence counted as a wall. Blazes see and strike through it, 12 health in six seconds and the death.
+- "Healing is not coming" was judged against the best health so far. Burned and healed back, the walls came
+  down after fifteen seconds at 12 health.
+- One blaze chased off the platform. The way back up through the pier took two and a half minutes.
 
 Old saves, recordings and film media went to `M:/Backups/unionclef-20261223` on 2026-12-24, with a manifest.
 

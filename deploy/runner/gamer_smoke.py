@@ -32,7 +32,7 @@ ARM_BASE=[0]  # persisted run-parity base -- see init_arm_base(), set once at pr
 # were written and then reported missing. An explicit directory next to the runner ends that.
 FREEZE_DIR=str(pathlib.Path(__file__).with_name("freezes"))
 os.makedirs(FREEZE_DIR, exist_ok=True)
-CLIENT="uctest-mc-tester1"; GSERVER="uctest-gamer-server"; BOT="tester1"; PORT=25333
+CLIENT=os.environ.get("UC_GAMER_CLIENT", "uctest-mc-tester1"); GSERVER="uctest-gamer-server"; BOT="tester1"; PORT=25333
 MINUTES=float(sys.argv[1]) if len(sys.argv)>1 and not sys.argv[1].startswith("--") else 5.0
 # CHECKPOINTS (operator, 2026-09-16: "fix a checkpoint where the trouble starts"). --from NAME
 # swaps the restored world in right before @gamer, so a run can begin at minute thirty of an
@@ -385,6 +385,9 @@ def quiet_the_box():
     Derived from what is actually running rather than a hardcoded name, so a third tester or a
     renamed one needs no edit here.
     """
+    # A client of its own beside a course run on the other server (24 cores, 5 for each client).
+    if os.environ.get("UC_GAMER_CLIENT"):
+        return []
     running = sh(["docker", "ps", "--format", "{{.Names}}"], t=30).stdout.split()
     peers = [n for n in running if n.startswith("uctest-mc-tester") and n != CLIENT]
     for p in peers:

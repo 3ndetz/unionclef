@@ -1207,7 +1207,8 @@ public class MobDefenseChain extends SingleTaskChain {
     /** In reach it is FightBlazesTask's, which does not move its feet there. */
     private static boolean blazeFromLedge(AltoClef mod, Entity e) {
         return e instanceof net.minecraft.entity.mob.BlazeEntity
-                && adris.altoclef.tasks.entity.ShieldFireballTask.lethalBeside(mod, mod.getPlayer());
+                && (adris.altoclef.tasks.entity.ShieldFireballTask.lethalBeside(mod, mod.getPlayer())
+                || adris.altoclef.tasks.resources.CollectBlazeRodsTask.leftThePlatform(mod, e));
     }
 
     private adris.altoclef.tasks.entity.ShieldFireballTask shieldTask;

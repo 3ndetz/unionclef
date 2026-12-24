@@ -56,7 +56,7 @@ public class CollectBlazeRodsTask extends ResourceTask {
     private CombatShelterTask _nest;
     private long _nestRetryMs, _nestWalkMs;
     private static final double NEST_RANGE = 8;
-    private static final long NEST_RETRY_MS = 30_000L, NEST_WALK_MS = 20_000L;
+    private static final long NEST_RETRY_MS = 12_000L, NEST_WALK_MS = 20_000L;
     /** Courses run in the overworld. */
     public static volatile boolean anyDimension;
     private ClimbFortressPierTask _climb;
@@ -89,6 +89,24 @@ public class CollectBlazeRodsTask extends ResourceTask {
      */
     private boolean belowTheFloor(AltoClef mod, Entity blaze) {
         return !Double.isNaN(_floorY) && blaze.getY() < _floorY - FLOOR_DROP;
+    }
+
+    private static volatile BlockPos _platform;
+    private static volatile long _platformMs;
+    private static final double PLATFORM = 3.2, ON_IT = 9;
+
+    /**
+     * A blaze that has left the platform of the spawner we stand at. More of them come out where we are.
+     * post30, 2026-12-24: after one down the stairs, twenty blocks along the corridor and off it, and the way
+     * back up through the pier took two and a half minutes of the twelve.
+     */
+    public static boolean leftThePlatform(AltoClef mod, Entity e) {
+        BlockPos spawner = _platform;
+        if (!(e instanceof BlazeEntity) || spawner == null || System.currentTimeMillis() - _platformMs > 20_000L
+                || !spawner.isWithinDistance(mod.getPlayer().getPos(), ON_IT)
+                || Math.abs(mod.getPlayer().getY() - spawner.getY()) > 2.5) return false;
+        return Math.abs(e.getX() - spawner.getX() - 0.5) > PLATFORM || Math.abs(e.getZ() - spawner.getZ() - 0.5) > PLATFORM
+                || e.getY() < spawner.getY() - 1.5 || e.getY() > spawner.getY() + 3;
     }
 
     /**
@@ -134,6 +152,8 @@ public class CollectBlazeRodsTask extends ResourceTask {
             _foundBlazeSpawner = mod.getBlockScanner()
                     .getNearestBlock(p -> isValidBlazeSpawner(mod, p), Blocks.SPAWNER).orElse(null);
         }
+        _platform = _foundBlazeSpawner;
+        _platformMs = System.currentTimeMillis();
         ClimbFortressPierTask climb = climbFirst(mod);
         Task nest = climb != null || _recover != null || _post != null ? null : nestAtSpawner(mod);
         if (nest != null) {
@@ -160,7 +180,7 @@ public class CollectBlazeRodsTask extends ResourceTask {
         Optional<Entity> toKill = Optional.empty();
         // If there is a blaze, kill it.
         if (mod.getEntityTracker().entityFound(BlazeEntity.class)) {
-            toKill = mod.getEntityTracker().getClosestEntity(e -> !belowTheFloor(mod, e), BlazeEntity.class);
+            toKill = mod.getEntityTracker().getClosestEntity(e -> !belowTheFloor(mod, e) && !leftThePlatform(mod, e), BlazeEntity.class);
             if (toKill.isPresent()) {
                 if (mod.getPlayer().getHealth() <= TOO_LITTLE_HEALTH_BLAZE &&
                         mod.getEntityTracker().getTrackedEntities(BlazeEntity.class).size() >= TOO_MANY_BLAZES) {
@@ -187,7 +207,7 @@ public class CollectBlazeRodsTask extends ResourceTask {
         if (toKill.isPresent() && toKill.get().isAlive() && !isHoveringAboveLavaOrTooHigh(mod, toKill.get())) {
             setDebugState("Killing blaze");
             Predicate<Entity> safeToPursue = entity -> !isHoveringAboveLavaOrTooHigh(mod, entity)
-                    && !belowTheFloor(mod, entity);
+                    && !belowTheFloor(mod, entity) && !leftThePlatform(mod, entity);
             return new KillEntitiesTask(safeToPursue, toKill.get().getClass());
         }
 

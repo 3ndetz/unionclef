@@ -1470,6 +1470,7 @@ class MobBlazeSpawner(MobBlazeDuel):
     id = "mob_blaze_spawner"
     duration = 300
     SPAWNER = (3, 0)
+    RING = False
     bot_kit = MobBlazeDuel.bot_kit + ["item replace entity {name} hotbar.4 with cobblestone 64"]
 
     def _start_prepared_zombie(self, ctx):
@@ -1488,6 +1489,12 @@ class MobBlazeSpawner(MobBlazeDuel):
         ctx.geo["entered_mob_fixture"] = True
         x, z = self.SPAWNER
         r.cmd(f"fill {x - 7} {STAND_Y - 1} {z - 7} {x + 7} {STAND_Y - 1} {z + 7} nether_bricks")
+        if self.RING:
+            low, high = STAND_Y, STAND_Y + 1
+            r.cmd(f"fill {x - 3} {low} {z - 3} {x + 3} {low} {z + 3} nether_bricks outline")
+            r.cmd(f"fill {x - 3} {high} {z - 3} {x + 3} {high} {z + 3} nether_brick_fence outline")
+            r.cmd(f"fill {x - 2} {low} {z - 2} {x + 2} {high} {z + 2} air")
+            r.cmd(f"fill {x - 3} {low} {z - 1} {x - 3} {high} {z + 1} air")
         r.cmd(f"setblock {x} {STAND_Y} {z} spawner"
               # By day a spawner's hostile fails the light check (HostileEntity.getPathfindingFavor).
               '{SpawnData:{entity:{id:"minecraft:blaze"},custom_spawn_rules:{'
@@ -1504,7 +1511,7 @@ class MobBlazeSpawner(MobBlazeDuel):
     def drive_stop(self, ctx):
         r, (x, z) = ctx.rcon, self.SPAWNER
         ctx.geo["rods"] = r.score(ctx.bot.name, "ucRods")
-        r.cmd(f"setblock {x} {STAND_Y} {z} air", allow_reject=True)
+        r.cmd(f"fill {x - 3} {STAND_Y} {z - 3} {x + 3} {STAND_Y + 2} {z + 3} air", allow_reject=True)
         r.cmd("gamerule spawn_monsters false", allow_reject=True)
         super().drive_stop(ctx)
         r.cmd("kill @e[type=item]", allow_reject=True)
@@ -1515,6 +1522,16 @@ class MobBlazeSpawner(MobBlazeDuel):
                         f"deaths={ctx.deaths()} damage_taken={damage} tenths of HP")
         yield Criterion("four rods or more", (ctx.geo.get("rods") or 0) >= 4,
                         f"rods={ctx.geo.get('rods')} kills={ctx.geo.get('kills')}")
+
+
+class MobBlazeFence(MobBlazeSpawner):
+    """The same spawner inside the brick ring with a fence on it that a fortress builds round it.
+
+    post30, 2026-12-24: walled in on the corner of that platform, and a blaze struck through the fence that
+    counted as two of the walls.
+    """
+    id = "mob_blaze_fence"
+    RING = True
 
 
 class MobPiglinBystanders(MobWitherContact):
@@ -3100,7 +3117,7 @@ class ArrowDodgeLedge(ArrowDodge):
         yield from super().judge(ctx)
 
 
-SCENARIOS = [MobMelee, MobMeleeLip, MobMeleeRelease, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobLastTool, MobWitherInterception, MobWitherContact, MobWitherPost, MobBlazeDuel, MobBlazeSpawner, MobPiglinBystanders, MobCrossfireShelter, MobFortressCrowd, MobRimFight, MobHoglins, MobHoglinsDefence, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
+SCENARIOS = [MobMelee, MobMeleeLip, MobMeleeRelease, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobLastTool, MobWitherInterception, MobWitherContact, MobWitherPost, MobBlazeDuel, MobBlazeSpawner, MobBlazeFence, MobPiglinBystanders, MobCrossfireShelter, MobFortressCrowd, MobRimFight, MobHoglins, MobHoglinsDefence, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
              MobEndermenShelter, MobEndermenPillar, MobEndermenPacked, MobEndermenNeighbour, MobEndermenCanopy, MobEndermenAwning, MobEndermenPost, MobEndermenPostEdge, MobEndermenLowRoof,
              MobEndermenReturn, MobEndermenAlcove, MobEndermenSideView, MobEndermenSeparateFloor, MobEndermenDistantWall,
              MobEndermenForestShelf,

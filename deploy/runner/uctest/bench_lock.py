@@ -12,7 +12,9 @@ import os
 import sys
 import tempfile
 
-PATH = os.path.join(tempfile.gettempdir(), "uctest_bench.lock")
+# The survival world with a client of its own is a second bench.
+PATH = os.path.join(tempfile.gettempdir(), "uctest_bench%s.lock"
+                    % ("_" + os.environ["UC_GAMER_CLIENT"] if os.environ.get("UC_GAMER_CLIENT") else ""))
 _AT = 1 << 20     # Windows locks are mandatory: lock past the text so the holder stays readable
 _held = None
 

@@ -308,7 +308,11 @@ public class WorldSurvivalChain extends SingleTaskChain {
 
         // Fire escape
         BlockPos fire = fireAroundTheBody(mod);
-        if (fire != null) {
+        if (fire == null) fireTicks = 0;
+        else if (++fireTicks > FIRE_TICKS + FIRE_REST_TICKS) fireTicks = 1;
+        // At 100 it holds off the shield, the walls and the bite. What a second and a half did not put out
+        // is left to them for a while.
+        if (fire != null && fireTicks <= FIRE_TICKS) {
             // That fire, not the closest one the scanner knows: post2, 2026-12-23, burned to death
             // waiting to click one four blocks away behind a wall.
             setTask(new PutOutFireTask(fire));
@@ -480,6 +484,9 @@ public class WorldSurvivalChain extends SingleTaskChain {
     }
 
     /** The fire block the burning body touches, or null. */
+    private static final int FIRE_TICKS = 30, FIRE_REST_TICKS = 60;
+    private int fireTicks;
+
     private static BlockPos fireAroundTheBody(AltoClef mod) {
         if (mod.getPlayer().isOnFire() && !mod.getPlayer().hasStatusEffect(StatusEffects.FIRE_RESISTANCE)) {
             for (BlockPos pos : WorldHelper.getBlocksTouchingPlayer()) {

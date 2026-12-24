@@ -89,7 +89,7 @@ public class CombatShelterTask extends Task {
     private final Vec3d threat;
     private BlockPos feet;
     private int buildTicks, holdTicks, noHealTicks, stallTicks, lastOpen;
-    private float bestHealth, gapHealth;
+    private float lastHealth, gapHealth;
     private boolean settledForGaps;
     private BlockPos site;
     private int walkTicks;
@@ -277,7 +277,8 @@ public class CombatShelterTask extends Task {
         settledForGaps = false;
         window = opening = null;
         lures = 0;
-        bestHealth = 0;
+        lastHealth = 0;
+        leakTicks = 0;
         site = null;
         walkTicks = 0;
         // The flight this replaces still owns the legs, the aim and maybe a queued dig.
@@ -334,7 +335,8 @@ public class CombatShelterTask extends Task {
         List<BlockPos> open = openCells(world);
         // The jump that closes the top is not leaving.
         boolean home = here.equals(feet) || !player.isOnGround() && here.equals(feet.up());
-        sealed = walled = open.isEmpty() && home;
+        BlockPos leak = open.isEmpty() && home && !settledForGaps ? leak(mod, world) : null;
+        sealed = walled = open.isEmpty() && home && leak == null;
         List<BlockPos> free = new ArrayList<>(open);
         free.removeIf(cell -> !world.getEntitiesByClass(LivingEntity.class, new Box(cell),
                 e -> e != player && e.isAlive()).isEmpty());
@@ -349,7 +351,7 @@ public class CombatShelterTask extends Task {
             }
             gapHealth = player.getHealth();
             sealed = home;
-        } else if (!sealed && !mobInTheWay && open.size() <= GAPS_TOLERATED) {
+        } else if (!sealed && !mobInTheWay && !open.isEmpty() && open.size() <= GAPS_TOLERATED) {
             stallTicks = open.size() < lastOpen ? 0 : stallTicks + 1;
             lastOpen = open.size();
             if (stallTicks > STALL_TICKS) {
@@ -377,6 +379,15 @@ public class CombatShelterTask extends Task {
                 return null;
             }
             centre(mod, player);
+            if (leak != null) {
+                BlockPlaceHelper.clearQueue();
+                noWallTicks = 0;
+                fewestOpen = Integer.MAX_VALUE;
+                leakTicks++;
+                setDebugState("Taking out what they see through");
+                cut(mod, player, world, leak);
+                return null;
+            }
             if (mobInTheWay) {
                 BlockPlaceHelper.clearQueue();
                 setDebugState("A mob stands where the wall goes");
@@ -420,12 +431,11 @@ public class CombatShelterTask extends Task {
             if (crowd && !roofing && !passable(world, feet.up(2))) dig = fightThroughGap(mod, player, world, near);
             else if (crowd && !roofing) fightIdle++;
         }
-        if (player.getHealth() > bestHealth) {
-            bestHealth = player.getHealth();
-            noHealTicks = 0;
-        } else {
-            noHealTicks++;
-        }
+        // Against the last tick, not against the best so far: post30, 2026-12-24, burned from 12 to 10 behind
+        // the walls, healed back to 12, and was told after fifteen seconds that healing was not coming.
+        if (player.getHealth() > lastHealth) noHealTicks = 0;
+        else noHealTicks++;
+        lastHealth = player.getHealth();
         if (spawner != null && !crowd) {
             if (roofing) {
                 setDebugState("Closing the top at the spawner");
@@ -875,8 +885,42 @@ public class CombatShelterTask extends Task {
             BlockPos low = cell.offset(d);
             if (passable(world, low)) cost += passable(world, low.down()) ? 60 : 7;
             if (passable(world, low.up())) cost += 7;
+            // To be cut out first: see leak.
+            if (seeThrough(world, low)) cost += 30;
+            if (seeThrough(world, low.up())) cost += 30;
         }
         return cost;
+    }
+
+    private int leakTicks;
+    private static final int LEAK_TICKS = 80;
+
+    /**
+     * A side cell that stops the body and not the eye: a fence, bars. It is cut out and a block goes in. The
+     * platform of a blaze spawner has them all round. post30, 2026-12-24: walled in on its corner with fences on
+     * two sides at eye level, and a blaze outside struck through one, 12 health in six seconds.
+     */
+    private BlockPos leak(AltoClef mod, World world) {
+        if (leakTicks > LEAK_TICKS) return null;
+        for (Direction side : Direction.Type.HORIZONTAL) {
+            for (int dy = 1; dy >= 0; dy--) {
+                BlockPos cell = feet.offset(side).up(dy);
+                if (gaps.contains(cell) || cell.equals(cutting) || cell.equals(window) || cell.equals(opening)
+                        || !seeThrough(world, cell)) continue;
+                var state = world.getBlockState(cell);
+                float hardness = state.getHardness(world, cell);
+                if (hardness < 0 || hardness > 2 || state.hasBlockEntity()
+                        || !kaptainwutax.tungsten.path.BreakRules.canBreak(world, cell, state)) continue;
+                boolean wet = false;
+                for (Direction d : Direction.values()) wet |= !world.getFluidState(cell.offset(d)).isEmpty();
+                if (!wet) return cell;
+            }
+        }
+        return null;
+    }
+
+    private static boolean seeThrough(World world, BlockPos cell) {
+        return !passable(world, cell) && !world.getBlockState(cell).isFullCube(world, cell);
     }
 
     private static boolean passable(World world, BlockPos pos) {
