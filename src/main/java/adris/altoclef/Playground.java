@@ -353,6 +353,10 @@ public class Playground {
                 mod.runUserTask(new adris.altoclef.tasks.entity.KillEntitiesTask(
                         e -> true, net.minecraft.entity.mob.EndermanEntity.class));
                 break;
+            case "killblaze":
+                mod.runUserTask(new adris.altoclef.tasks.entity.KillEntitiesTask(
+                        e -> true, net.minecraft.entity.mob.BlazeEntity.class));
+                break;
             case "killhostile": {
                 // ASK FOR THE HOSTILES LIST, NOT FOR A SUPERCLASS.
                 // getTrackedEntities indexes by CONCRETE class, so asking it for HostileEntity

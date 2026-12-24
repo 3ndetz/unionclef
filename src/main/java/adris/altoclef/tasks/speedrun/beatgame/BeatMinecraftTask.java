@@ -271,6 +271,14 @@ public class BeatMinecraftTask extends Task {
     private static final int FORTRESS_BRICKS_NEAR = 40;
     private Task fortressReturn;
 
+    private static final double SPAWNER_NEAR = 48;
+
+    private static boolean blazeSpawnerNear(AltoClef mod) {
+        return mod.getBlockScanner().getNearestBlock(Blocks.SPAWNER)
+                .filter(p -> WorldHelper.getSpawnerEntity(p) instanceof net.minecraft.entity.mob.BlazeEntity)
+                .filter(p -> p.isWithinDistance(mod.getPlayer().getPos(), SPAWNER_NEAR)).isPresent();
+    }
+
     /** Back to the fortress the scanner has forgotten, or null when it is in sight or was never seen. */
     private Task returnToFortress(AltoClef mod, double bricksDistance) {
         var memory = mod.getChunkTracker();
@@ -3067,7 +3075,9 @@ public class BeatMinecraftTask extends Task {
 
                 if ((rodDistance < pearlDistance && !hasRods && !gettingPearls) || !needsEnderPearls) {
                     if (!gotToFortress) {
-                        if (mod.getBlockScanner().anyFoundWithinDistance(5, Blocks.NETHER_BRICKS)) {
+                        // Bricks alone were not enough: post26, 2026-12-24, bridged at y=78 over the spawner at
+                        // y=63 and on towards the next one, through the blazes. From here the hunt has its way in.
+                        if (mod.getBlockScanner().anyFoundWithinDistance(5, Blocks.NETHER_BRICKS) || blazeSpawnerNear(mod)) {
                             gotToFortress = true;
                         } else {
                             if (!mod.getBlockScanner().anyFound(Blocks.NETHER_BRICKS)) {

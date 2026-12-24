@@ -367,6 +367,13 @@ public final class BlockPlaceHelper {
                     && bhr.getBlockPos().offset(bhr.getSide()).equals(target)) {
                 return r;
             }
+            // What fills the cell and gives way takes the click itself, as readyToPlace allows. A fire has
+            // an outline over the whole floor face: post26, 2026-12-24, "No way to close" a wall cell with a
+            // fire in it, three times in one shelter.
+            if (res instanceof BlockHitResult in && res.getType() == HitResult.Type.BLOCK
+                    && in.getBlockPos().equals(target) && mc.world.getBlockState(target).isReplaceable()) {
+                return r;
+            }
         }
         return null;
     }

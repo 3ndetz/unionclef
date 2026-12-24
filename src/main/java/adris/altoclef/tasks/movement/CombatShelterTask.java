@@ -455,6 +455,8 @@ public class CombatShelterTask extends Task {
         // getHostiles lists only what has a line of sight to us; behind a wall that is nobody.
         for (LivingEntity e : new ArrayList<>(mod.getEntityTracker().getTrackedHostiles())) {
             if (!e.isAlive() || e.distanceTo(player) > DOOR_RANGE || Math.abs(e.getY() - player.getY()) > 1.5
+                    // A blaze needs no door, it shoots in through the gap (post26, 2026-12-24).
+                    || e instanceof net.minecraft.entity.mob.BlazeEntity
                     || e instanceof EndermanEntity || mod.getBehaviour().shouldExcludeFromForcefield(e)
                     // Not isAngryAtPlayer: that asks for a line of sight, and we sit behind a wall.
                     || !EntityHelper.isProbablyHostileToPlayer(mod, e)) continue;
@@ -671,7 +673,7 @@ public class CombatShelterTask extends Task {
     }
 
     /** A point at one of these heights with nothing between it and the eye, within the sword's reach. */
-    static Vec3d visiblePoint(ClientPlayerEntity player, LivingEntity e, double[] heights) {
+    public static Vec3d visiblePoint(ClientPlayerEntity player, LivingEntity e, double[] heights) {
         Vec3d eye = player.getEyePos();
         double reach = player.getEntityInteractionRange();
         Box box = e.getBoundingBox();

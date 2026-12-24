@@ -1179,11 +1179,34 @@ public class MobDefenseChain extends SingleTaskChain {
         return true;
     }
 
-    /** Ticks a blaze out of reach was left alone from a ledge. */
+    private adris.altoclef.tasks.entity.FightBlazesTask blazeTask;
+    private long blazeRetryMs;
+    private static final long BLAZE_RETRY_MS = 3_000L;
+
+    /** Blazes on our floor: strike between their volleys. The walls for healing come before it. */
+    private boolean fightBlazes(AltoClef mod) {
+        long now = System.currentTimeMillis();
+        if (blazeTask != null) {
+            if (blazeTask.isFinished()) {
+                blazeRetryMs = now + BLAZE_RETRY_MS;
+                blazeTask = null;
+                return false;
+            }
+            if (mod.getPlayer().isAlive() && !mod.getPlayer().isInLava() && !mod.getFoodChain().isTryingToEat()) return true;
+            blazeTask = null;
+            return false;
+        }
+        if (now < blazeRetryMs || !adris.altoclef.tasks.entity.FightBlazesTask.worthIt(mod)) return false;
+        blazeTask = new adris.altoclef.tasks.entity.FightBlazesTask();
+        return true;
+    }
+
+    /** Ticks a blaze was not hunted from a ledge. */
     public static volatile int mdBlazeLeft;
 
-    private static boolean blazeOutOfReachFromLedge(AltoClef mod, Entity e) {
-        return e instanceof net.minecraft.entity.mob.BlazeEntity && !mod.getControllerExtras().inRange(e)
+    /** In reach it is FightBlazesTask's, which does not move its feet there. */
+    private static boolean blazeFromLedge(AltoClef mod, Entity e) {
+        return e instanceof net.minecraft.entity.mob.BlazeEntity
                 && adris.altoclef.tasks.entity.ShieldFireballTask.lethalBeside(mod, mod.getPlayer());
     }
 
@@ -1331,6 +1354,16 @@ public class MobDefenseChain extends SingleTaskChain {
                 doForceField(mod);
             }
             setTask(shelterTask);
+            return 70;
+        }
+        if (fightBlazes(mod)) {
+            killAura.stopShielding(mod);
+            stopShielding(mod);
+            runAwayTask = null;
+            lockedOnEntity = null;
+            needsChangeOnAttack = false;
+            doingFunkyStuff = false;
+            setTask(blazeTask);
             return 70;
         }
         boolean finishContact = universallyDangerous.isPresent()
@@ -1761,7 +1794,7 @@ public class MobDefenseChain extends SingleTaskChain {
                     // A blaze hovers out of reach and a bridge is no place to go after it. post22,
                     // 2026-12-24: built out towards one 34 blocks over a forest, fifteen above its spawner,
                     // and burned there. The route goes on, with the shield for its balls.
-                    if (blazeOutOfReachFromLedge(mod, toKill)) {
+                    if (blazeFromLedge(mod, toKill)) {
                         lockedOnEntity = null;
                         needsChangeOnAttack = false;
                         mdBlazeLeft++;
@@ -1889,7 +1922,7 @@ public class MobDefenseChain extends SingleTaskChain {
         if (needsChangeOnAttack && lockedOnEntity != null && lockedOnEntity.isAlive()
                 && !(lockedOnEntity instanceof EndermanEntity
                      && adris.altoclef.tasks.entity.EndermanShelterTask.controlsEndermen())
-                && !blazeOutOfReachFromLedge(mod, lockedOnEntity)
+                && !blazeFromLedge(mod, lockedOnEntity)
                 && lockedOnEntity.squaredDistanceTo(mod.getPlayer())
                    < Math.pow(annoyingRangeOf(mod, lockedOnEntity) + LOCK_RANGE_MARGIN, 2)) {
             mdRet9++;

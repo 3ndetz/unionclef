@@ -1415,6 +1415,51 @@ class MobWitherPost(MobWitherContact):
                         f"damage_taken={damage} tenths of HP")
 
 
+class MobBlazeDuel(MobMelee):
+    """Three blazes on a stone floor, iron armour, a shield and a pack of cobblestone.
+
+    post26, 2026-12-24: one blaze dead for 69 health in four and a half minutes at the spawner.
+    """
+    id = "mob_blaze_duel"
+    duration = 150
+    bot_kit = [k for k in MobWitherPost.bot_kit if "netherrack" not in k] + [
+        "item replace entity {name} hotbar.2 with cobblestone 64",
+        "item replace entity {name} hotbar.3 with cooked_beef 16"]
+    BLAZES = ((6.5, 0.5), (8.5, 4.5), (8.5, -4.5))
+
+    def _start_prepared_zombie(self, ctx):
+        r, player = ctx.rcon, ctx.bot.name
+        r.cmd("kill @e[type=blaze]", allow_reject=True)
+        for key, stat in (("ucBlocker", "killed:minecraft.blaze"), ("ucHit", "custom:minecraft.damage_taken")):
+            r.cmd(f"scoreboard objectives remove {key}", allow_reject=True)
+            r.cmd(f"scoreboard objectives add {key} minecraft.{stat}")
+            r.cmd(f"scoreboard players set {player} {key} 0")
+        r.cmd("gamerule natural_health_regeneration true")
+        ctx.geo["entered_mob_fixture"] = True
+        for x, z in self.BLAZES:
+            r.cmd(f"execute positioned {x} {STAND_Y} {z} summon blaze "
+                  "run data merge entity @s {PersistenceRequired:1b}")
+        ctx.bot.cmd("@test killblaze")
+
+    def drive_tick(self, ctx, t):
+        _trace_shelter(ctx, t, lambda: _count(ctx, "blaze") == 0)
+
+    def early_stop(self, ctx):
+        return ctx.deaths() > 0 or _count(ctx, "blaze") == 0
+
+    def drive_stop(self, ctx):
+        ctx.geo["kills"] = ctx.rcon.score(ctx.bot.name, "ucBlocker")
+        ctx.rcon.cmd("kill @e[type=blaze]", allow_reject=True)
+        super().drive_stop(ctx)
+
+    def judge(self, ctx):
+        damage = ctx.rcon.score(ctx.bot.name, "ucHit")
+        kills = ctx.geo.get("kills")
+        yield Criterion("lived through it", ctx.deaths() == 0,
+                        f"deaths={ctx.deaths()} damage_taken={damage} tenths of HP")
+        yield Criterion("two blazes or more", (kills or 0) >= 2, f"kills={kills}")
+
+
 class MobPiglinBystanders(MobWitherContact):
     """A wither skeleton at arm's length with calm zombified piglins around it.
 
@@ -2998,7 +3043,7 @@ class ArrowDodgeLedge(ArrowDodge):
         yield from super().judge(ctx)
 
 
-SCENARIOS = [MobMelee, MobMeleeLip, MobMeleeRelease, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobLastTool, MobWitherInterception, MobWitherContact, MobWitherPost, MobPiglinBystanders, MobCrossfireShelter, MobFortressCrowd, MobRimFight, MobHoglins, MobHoglinsDefence, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
+SCENARIOS = [MobMelee, MobMeleeLip, MobMeleeRelease, MobTrioNoDamage, SkeletonDodge, MobWeaponFromPack, MobLastTool, MobWitherInterception, MobWitherContact, MobWitherPost, MobBlazeDuel, MobPiglinBystanders, MobCrossfireShelter, MobFortressCrowd, MobRimFight, MobHoglins, MobHoglinsDefence, MobUnarmedCrowd, MobEndermen, MobEndermenHurt,
              MobEndermenShelter, MobEndermenPillar, MobEndermenPacked, MobEndermenNeighbour, MobEndermenCanopy, MobEndermenAwning, MobEndermenPost, MobEndermenPostEdge, MobEndermenLowRoof,
              MobEndermenReturn, MobEndermenAlcove, MobEndermenSideView, MobEndermenSeparateFloor, MobEndermenDistantWall,
              MobEndermenForestShelf,
