@@ -68,6 +68,49 @@ What the deaths and lost minutes came from, one cause each:
 `nav_lip_cancel` is a weak test: the poll seldom catches a lean, and six of the eight post15 runs failed
 its own gate of three cuts. The two lava courses are flaky on both jars and still open.
 
+## 2026-12-24 - Fortress: post16 to post19, the way back and the standstill
+
+### Investigate
+
+- post16, 60 minutes from `repro-foodtrip`: no deaths, about 90 food units packed, time ran out before
+  the Nether. A starved client (4 fps), so no verdict on speed.
+- post16, 30 minutes from `repro-fedfortress`: 27 of them in the Overworld (two nights, a bed, food),
+  then a 44-block fall into lava from y=75.
+- That fall is not explained. `RouteHazards.lethalColumn` stopped 32 blocks down and called the rest
+  safe, and now goes to the bottom of the world. But `repro-ledgefall` fell in 0 of 3 runs on the old
+  build and 0 of 3 on the new one, and `nav_lava_bend_high` passes on both.
+- post18 near the fortress: 18 minutes of pacing. The remembered fortress and the nearest bricks took
+  turns as the goal.
+- post19 at the pier: the way in works, under the lid with 20 HP. It climbed out next to a wither
+  skeleton with blazes above and was dead in 10 s.
+- post19 near the fortress: 24 minutes on one cell, (119,78,503). First blamed on the deeper lava scan,
+  because post16 walked away from the same save. Wrong comparison: post16 was running the fortress
+  search there, post19 the way back, so the goals differed. The log says what happened. Every search
+  spent its 250 ms without one candidate five blocks out, the result was a one-block stub, and the stub
+  went to the physics engine as the goal.
+
+### Implement
+
+- `BeatMinecraftTask.returnToFortress`: the way back stays the goal until bricks are within 40 blocks.
+- `ClimbFortressPierTask.fightUnderLid`: open the lid and hit the skeleton from below, climb out when
+  none is near.
+- `FastPlanner`: baritone's failure timeout. A search with nothing worth walking goes on to four times
+  the budget (AStarPathFinder.java:71-88). Navigator searches only, they run off the client thread.
+- That alone did not move the bot (post20, 0 blocks in 3 minutes). The cell is the end of its own tunnel in
+  the overhang of a chasm wall: every way on needs a wall mined and a floor laid in one step. baritone
+  prices that step (MovementTraverse.java:119-164) and the ported traverse could already do it, only
+  `FastPlanner.placeAcross` never offered it. post21: 70 blocks in about 75 s from the same save.
+- `ShieldFireballTask`: crouch, turn and raise the shield when a blaze's ball is about to land beside a
+  deadly drop. The general shield branch waits for a route that may be cancelled, and a backplace may not.
+- `ProjectileDodge` clears the ported movement's facing. Its keys were chosen for the camera and resolved
+  for the movement, so a dodge along the bridge went sideways to its edge.
+
+| Check | before | after |
+| --- | --- | --- |
+| `repro-navrefused` | post20: stays on the cell, 181 of 181 plans are stubs | post21: moves, 1 stub in 20 plans |
+| `nav_blaze_bridge`, 3 runs | post20: in lava 7 times, one run never arrives | post21: never in lava, arrives in 26 to 31 s |
+| ten neighbouring nav courses, 2 runs each | | post21: 20 of 20 |
+
 ## 2026-12-22 - Mid-ladder arrival and partial routes
 
 ### Investigate

@@ -534,7 +534,7 @@ public class CombatShelterTask extends Task {
     }
 
     /** A point at one of these heights with nothing between it and the eye, within the sword's reach. */
-    private static Vec3d visiblePoint(ClientPlayerEntity player, LivingEntity e, double[] heights) {
+    static Vec3d visiblePoint(ClientPlayerEntity player, LivingEntity e, double[] heights) {
         Vec3d eye = player.getEyePos();
         double reach = player.getEntityInteractionRange();
         Box box = e.getBoundingBox();

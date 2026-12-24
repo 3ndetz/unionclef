@@ -268,12 +268,17 @@ public class BeatMinecraftTask extends Task {
     private boolean gotToFortress = false;
     /** Close enough for the scanner to see the bricks again. */
     private static final int FORTRESS_NEAR = 32;
+    private static final int FORTRESS_BRICKS_NEAR = 40;
     private Task fortressReturn;
 
     /** Back to the fortress the scanner has forgotten, or null when it is in sight or was never seen. */
-    private Task returnToFortress(AltoClef mod, boolean bricksKnown) {
+    private Task returnToFortress(AltoClef mod, double bricksDistance) {
         var memory = mod.getChunkTracker();
-        if (bricksKnown) {
+        // Bricks far off come and go with every few steps, and are not the mark the return is heading for:
+        // the two goals took turns for 18 minutes on one spot (post18, 2026-12-24).
+        boolean far = bricksDistance > FORTRESS_BRICKS_NEAR;
+        BlockPos seen = memory.fortress();
+        if (Double.isFinite(bricksDistance) && !(far && seen != null)) {
             // The spawner is the better mark: the bricks nearest to the body move with it.
             BlockPos mark = mod.getBlockScanner().getNearestBlock(Blocks.SPAWNER)
                     .filter(p -> WorldHelper.getSpawnerEntity(p) instanceof net.minecraft.entity.mob.BlazeEntity)
@@ -1085,6 +1090,25 @@ public class BeatMinecraftTask extends Task {
      * @param mod The AltoClef mod instance.
      * @return True if building materials are needed, false otherwise.
      */
+    /** Farther than this the surface at night costs more than the shelter does. */
+    private static final int NIGHT_PORTAL_DISTANCE = 64;
+
+    /**
+     * Packed for the fortress, at night, with the portal in reach. The second post16 replay
+     * (2026-12-23) dug in five blocks from its portal and waited two minutes for the morning.
+     */
+    private boolean nightPortalAtHand(AltoClef mod) {
+        if (WorldHelper.getCurrentDimension() != Dimension.OVERWORLD || !WorldHelper.canSleep()
+                || mod.getPlayer().getHealth() < 14 || needsBuildingMaterials(mod)
+                || !mod.getItemStorage().hasItem(Items.DIAMOND_PICKAXE, Items.IRON_PICKAXE, Items.STONE_PICKAXE)) {
+            return false;
+        }
+        BlockPos portal = mod.getMiscBlockTracker().snapshot().get(Dimension.OVERWORLD);
+        return portal != null && portal.isWithinDistance(mod.getPlayer().getPos(), NIGHT_PORTAL_DISTANCE)
+                && adris.altoclef.tasks.speedrun.beatgame.prioritytask.prioritycalculators
+                        .CollectFoodPriorityCalculator.readyForFortress(mod);
+    }
+
     private boolean needsBuildingMaterials(AltoClef mod) {
         int materialCount = StorageHelper.getBuildingMaterialCount();
         boolean shouldForce = isTaskRunning(mod, buildMaterialsTask);
@@ -2072,6 +2096,11 @@ public class BeatMinecraftTask extends Task {
         pickupSmoker = false;
         pickupCrafting = false;
 
+        if (nightPortalAtHand(mod)) {
+            setDebugState("Night: through the portal, there is none behind it");
+            return goToNetherTask;
+        }
+
         // A night shelter is held until the sun is up, not just until the night ends (the
         // sleep branch below only runs at night): the undead outside burn a little after dawn.
         // ...but not while a bed is at hand at night: sleeping ends the night, the shelter only
@@ -3009,7 +3038,7 @@ public class BeatMinecraftTask extends Task {
                 }
 
                 double rodDistance = mod.getBlockScanner().distanceToClosest(Blocks.NETHER_BRICKS);
-                Task backToFortress = returnToFortress(mod, Double.isFinite(rodDistance));
+                Task backToFortress = returnToFortress(mod, rodDistance);
                 if (backToFortress != null && !needsEnderPearls && !hasRods) {
                     setDebugState("Returning to the fortress");
                     return backToFortress;

@@ -1179,6 +1179,24 @@ public class MobDefenseChain extends SingleTaskChain {
         return true;
     }
 
+    private adris.altoclef.tasks.entity.ShieldFireballTask shieldTask;
+
+    /** A blaze shoots at us on a bridge or a ledge: meet the volley behind the shield. */
+    private boolean shieldFireball(AltoClef mod) {
+        ClientPlayerEntity player = mod.getPlayer();
+        if (!player.isAlive() || player.isInLava() || player.isTouchingWater()) {
+            shieldTask = null;
+            return false;
+        }
+        if (shieldTask != null) {
+            if (!shieldTask.isFinished()) return true;
+            shieldTask = null;
+        }
+        if (!adris.altoclef.tasks.entity.ShieldFireballTask.needed(mod)) return false;
+        shieldTask = new adris.altoclef.tasks.entity.ShieldFireballTask();
+        return true;
+    }
+
     private float getPriorityInner() {
         if (!AltoClef.inGame()) {
             return Float.NEGATIVE_INFINITY;
@@ -1208,6 +1226,13 @@ public class MobDefenseChain extends SingleTaskChain {
             stopShielding(mod);
             runAwayTask = null;
             setTask(deflectTask);
+            return 80;
+        }
+        if (shieldFireball(mod)) {
+            killAura.stopShielding(mod);
+            stopShielding(mod);
+            runAwayTask = null;
+            setTask(shieldTask);
             return 80;
         }
 

@@ -268,6 +268,13 @@ public class CollectBlazeRodsTask extends ResourceTask {
      * The pier to go up through while the blazes are well overhead, or null. The drive to a blaze
      * climbs a bare tower in front of it (see ClimbFortressPierTask).
      */
+    private static boolean insideAt(AltoClef mod, BlockPos spawner) {
+        BlockPos feet = mod.getPlayer().getBlockPos();
+        if (Math.abs(feet.getY() - spawner.getY()) > 6) return false;
+        return spawner.isWithinDistance(feet, 12)
+                || mod.getWorld().getBlockState(feet.down()).isOf(Blocks.NETHER_BRICKS);
+    }
+
     private ClimbFortressPierTask climbFirst(AltoClef mod) {
         if (_climb != null) {
             if (!_climb.isFinished()) return _climb;
@@ -276,6 +283,12 @@ public class CollectBlazeRodsTask extends ResourceTask {
         }
         if (System.currentTimeMillis() < _climbRetryMs || !mod.getPlayer().isOnGround()) return null;
         double y = mod.getPlayer().getY();
+        // From above as well: post18, 2026-12-24, came in at y=72 over a spawner at y=63, bridged forty
+        // blocks through the open into blaze fire, and was shot off a bridge no wall can be built on.
+        if (_foundBlazeSpawner != null && !insideAt(mod, _foundBlazeSpawner)) {
+            _climb = ClimbFortressPierTask.under(mod, _foundBlazeSpawner);
+            if (_climb != null) return _climb;
+        }
         boolean overhead = _foundBlazeSpawner != null && _foundBlazeSpawner.getY() - y > CLIMB_FROM
                 || !Double.isNaN(_floorY) && _floorY - y > CLIMB_FROM;
         if (!overhead) {

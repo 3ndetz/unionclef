@@ -93,6 +93,10 @@ public final class FastPlanner {
     private static final ThreadLocal<PartialTracker> PARTIAL = ThreadLocal.withInitial(PartialTracker::new);
     /** Partials chosen by the coefficient rule instead of the lowest popped heuristic. */
     public static volatile int planPartialByCoef;
+    /** Steps that mine a wall and lay the floor under it at once. */
+    public static volatile int planBridgeThroughWall;
+    /** Searches that ran past the primary budget for want of a partial worth walking. */
+    public static volatile int planExtended;
     /** Start snaps refused because the body was on the ground (G45). */
     public static volatile int planStartSnapRefusedOnGround;
     private static final double SQRT2 = Math.sqrt(2);
@@ -513,7 +517,16 @@ public final class FastPlanner {
     /** Plan using player inputs already captured on the client thread. */
     public static Result plan(WorldView world, BlockPos start, BlockPos goal, long budgetMs,
                               BlockPos reachBlock, boolean exactGoal, StartState startState) {
-        return planInternal(world, start, goal, budgetMs, reachBlock, exactGoal, null,
+        return plan(world, start, goal, budgetMs, budgetMs, reachBlock, exactGoal, startState);
+    }
+
+    /**
+     * With baritone's second timeout: the search runs on to {@code failureMs} while it has no partial
+     * worth walking (AStarPathFinder.java:71-88). For searches off the client thread only.
+     */
+    public static Result plan(WorldView world, BlockPos start, BlockPos goal, long budgetMs, long failureMs,
+                              BlockPos reachBlock, boolean exactGoal, StartState startState) {
+        return planInternal(world, start, goal, budgetMs, failureMs, reachBlock, exactGoal, null,
                 java.util.Objects.requireNonNull(startState, "startState"));
     }
 
@@ -550,17 +563,25 @@ public final class FastPlanner {
     public static Result planToCondition(WorldView world, BlockPos start,
                                          java.util.function.Predicate<BlockPos> condition,
                                          CellHeuristic heuristic, long budgetMs, StartState startState) {
+        return planToCondition(world, start, condition, heuristic, budgetMs, budgetMs, startState);
+    }
+
+    /** With a failure timeout, as in {@link #plan(WorldView, BlockPos, BlockPos, long, long, BlockPos, boolean, StartState)}. */
+    public static Result planToCondition(WorldView world, BlockPos start,
+                                         java.util.function.Predicate<BlockPos> condition,
+                                         CellHeuristic heuristic, long budgetMs, long failureMs,
+                                         StartState startState) {
         java.util.Objects.requireNonNull(condition, "condition");
         java.util.Objects.requireNonNull(startState, "startState");
         CELL_HEURISTIC.set(heuristic);
         try {
-            return planInternal(world, start, null, budgetMs, null, false, condition, startState);
+            return planInternal(world, start, null, budgetMs, failureMs, null, false, condition, startState);
         } finally {
             CELL_HEURISTIC.remove();
         }
     }
 
-    private static Result planInternal(WorldView world, BlockPos start, BlockPos goal, long budgetMs,
+    private static Result planInternal(WorldView world, BlockPos start, BlockPos goal, long budgetMs, long failureMs,
                                        BlockPos reachBlock, boolean exactGoal,
                                        java.util.function.Predicate<BlockPos> condition,
                                        StartState startState) {
@@ -619,6 +640,7 @@ public final class FastPlanner {
         int expanded = 0;
         boolean complete = false;
         Node goalNode = null;
+        boolean extended = false;
         PartialTracker partial = PARTIAL.get();
         partial.reset(startNode);
 
@@ -632,7 +654,18 @@ public final class FastPlanner {
         BlockPos.Mutable scratch = new BlockPos.Mutable();
 
         while (!open.isEmpty()) {
-            if ((expanded & 0x3F) == 0 && System.currentTimeMillis() - t0 > budgetMs) break;
+            if ((expanded & 0x3F) == 0) {
+                // AStarPathFinder.java:85: past the primary timeout only a search that has a partial
+                // MIN_DIST_PATH away stops; one still "failing" goes on to the failure timeout. At a
+                // chasm rim over the nether sea (119,78,503) 250 ms never got five blocks out: every
+                // plan was a one-block stub and the bot stood there for 24 minutes (post19, 2026-12-24).
+                long spent = System.currentTimeMillis() - t0;
+                if (spent > budgetMs && (spent > failureMs || partial.pick(startNode) != null)) break;
+                if (spent > budgetMs && !extended) {
+                    extended = true;
+                    planExtended++;
+                }
+            }
 
             Node current = open.removeLowest();
             expanded++;
@@ -1388,10 +1421,25 @@ public final class FastPlanner {
         if (Double.isNaN(PlayerFit.supportTop(world, scratch))) return;
 
         List<BlockPos> plan = new ArrayList<>();
+        double ticks = wallTicks(world, player, nx, from.y, nz, plan, scratch);
+        if (ticks < 0 || plan.isEmpty()) return;                        // cannot be cut, or nothing in the way
+
+        double cost = ActionCosts.WALK_ONE_BLOCK_COST
+                + ticks * TungstenConfig.get().breakCostMultiplier;
+        // Flagged needsPhysics: the WALKER cannot mine — it would just walk into the wall.
+        // Flagging cuts the walked leg here and hands the cell to the physics side, whose
+        // guide carries toBreak into PathFinder.truncateAtBreaks -> PathExecutor.tickBreaking.
+        cntBreak++;
+        relax(map, open, from, nx, from.y, nz, cost, goal, true, plan);
+    }
+
+    /** Mining time for the two body cells at (nx, y, nz), added to {@code plan}; negative when one cannot go. */
+    private static double wallTicks(WorldView world, net.minecraft.entity.player.PlayerEntity player,
+                                    int nx, int y, int nz, List<BlockPos> plan, BlockPos.Mutable scratch) {
         double ticks = 0;
         // head first: the upper block would otherwise fall into the opening
         for (int dy = 1; dy >= 0; dy--) {
-            BlockPos cell = new BlockPos(nx, from.y + dy, nz);
+            BlockPos cell = new BlockPos(nx, y + dy, nz);
             // "Is this ONE cell occupied?" is a collision-shape question. It must NOT be
             // asked with passableAt(cell, 0.1): that signature takes an ABSOLUTE world feet
             // height, so 0.1 asked "does the body fit at y=0.1" — open sky, always true.
@@ -1403,10 +1451,10 @@ public final class FastPlanner {
             // planned at 9,-60,0 (2 block(s))' aimed straight down the ladder column, and the
             // bot ended up falling out of the world at x=9.5. Destroying your own way up is
             // never the cheaper route — leave climbables to special().
-            if (isLadder(world, cell.getX(), cell.getY(), cell.getZ(), scratch)) return;
+            if (isLadder(world, cell.getX(), cell.getY(), cell.getZ(), scratch)) return -1;
             if (!kaptainwutax.tungsten.path.RouteHazards.blocksBody(world.getBlockState(cell), world, cell)) continue;
             net.minecraft.block.BlockState st = world.getBlockState(cell);
-            if (!kaptainwutax.tungsten.path.BreakRules.canBreak(world, cell, st)) return;
+            if (!kaptainwutax.tungsten.path.BreakRules.canBreak(world, cell, st)) return -1;
             // ⛔ SUPERSEDED 2026-09-15 (docs/BARITONE-GAPS.md G8) — this comment used to say
             // strVsBlock prices only the currently EQUIPPED item, with no way to simulate a
             // hypothetical better tool because tungsten has no ToolSet. That was true through
@@ -1420,19 +1468,11 @@ public final class FastPlanner {
             double cellTicks = kaptainwutax.tungsten.path.movements.MovementHelperB
                     .getMiningDurationTicks(world, player, cell.getX(), cell.getY(), cell.getZ(),
                                             st, dy == 1);
-            if (cellTicks >= 1_000_000) return;                         // unbreakable here
+            if (cellTicks >= 1_000_000) return -1;                      // unbreakable here
             ticks += cellTicks;
             plan.add(cell);
         }
-        if (plan.isEmpty()) return;                                     // nothing in the way
-
-        double cost = ActionCosts.WALK_ONE_BLOCK_COST
-                + ticks * TungstenConfig.get().breakCostMultiplier;
-        // Flagged needsPhysics: the WALKER cannot mine — it would just walk into the wall.
-        // Flagging cuts the walked leg here and hands the cell to the physics side, whose
-        // guide carries toBreak into PathFinder.truncateAtBreaks -> PathExecutor.tickBreaking.
-        cntBreak++;
-        relax(map, open, from, nx, from.y, nz, cost, goal, true, plan);
+        return ticks;
     }
 
     /**
@@ -1562,7 +1602,18 @@ public final class FastPlanner {
         // floor exists. If it already has a floor the ordinary walk move covers it.
         scratch.set(nx, from.y, nz);
         if (!Double.isNaN(PlayerFit.supportTop(world, scratch))) return;
-        if (!PlayerFit.bodyFits(world, nx + 0.5, from.y, nz + 0.5)) return;
+        // Or a wall over a hole: MovementTraverse.java:119-164 prices the placed floor and the two cells
+        // mined in one step, and the ported MovementTraverse carries it out. Without it a tunnel that
+        // reached the overhang of a chasm wall had no way on in any direction: 24 minutes at (119,78,503).
+        List<BlockPos> wall = null;
+        double wallTicks = 0;
+        if (!PlayerFit.bodyFits(world, nx + 0.5, from.y, nz + 0.5)) {
+            net.minecraft.entity.player.PlayerEntity player = TungstenMod.mc.player;
+            if (player == null || !TungstenConfig.breakAllowed() || !TungstenConfig.get().moveBreakThrough) return;
+            wall = new ArrayList<>();
+            wallTicks = wallTicks(world, player, nx, from.y, nz, wall, scratch);
+            if (wallTicks < 0 || wall.isEmpty()) return;
+        }
 
         // The block goes in the cell BELOW the destination, and that cell has to be empty.
         BlockPos floor = new BlockPos(nx, from.y - 1, nz);
@@ -1570,7 +1621,7 @@ public final class FastPlanner {
         // Already planked by this very route (a bridge doubling back on itself): walking onto
         // it is free and placing there twice is not a move at all.
         if (branchPlaced(from, nx, from.y - 1, nz)) {
-            relax(map, open, from, nx, from.y, nz, ActionCosts.WALK_ONE_BLOCK_COST, goal, false);
+            if (wall == null) relax(map, open, from, nx, from.y, nz, ActionCosts.WALK_ONE_BLOCK_COST, goal, false);
             return;
         }
 
@@ -1604,9 +1655,11 @@ public final class FastPlanner {
         // branch (baritone/.../MovementTraverse.java:164). Pricing it as a plain walk made the
         // search treat bridging as cheaper than it is.
         double cost = ActionCosts.SNEAK_ONE_BLOCK_COST
-                + ActionCosts.PLACE_ONE_BLOCK_COST * TungstenConfig.get().placeCostMultiplier;
+                + ActionCosts.PLACE_ONE_BLOCK_COST * TungstenConfig.get().placeCostMultiplier
+                + wallTicks * TungstenConfig.get().breakCostMultiplier;
         cntBridge++;
-        relax(map, open, from, nx, from.y, nz, cost, goal, true, null,
+        if (wall != null) planBridgeThroughWall++;
+        relax(map, open, from, nx, from.y, nz, cost, goal, true, wall,
                 new java.util.ArrayList<>(java.util.List.of(floor)));
     }
 

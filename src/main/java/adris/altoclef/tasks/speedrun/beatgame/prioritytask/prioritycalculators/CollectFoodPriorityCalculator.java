@@ -40,6 +40,27 @@ public class CollectFoodPriorityCalculator extends ItemPriorityCalculator {
     /** How long one stay may be spent looking for it; animals near a portal run out. */
     static final long FORTRESS_FOOD_BUDGET_MS = 12 * 60_000;
     private static long fortressFoodSpentMs, fortressFoodLastMs;
+    /** Once stocked, the trip is on until this little is left: a meal on the way is not a reason to turn round. */
+    static final double FORTRESS_FOOD_LOW = 60;
+    private static boolean fortressStocked;
+
+    /** Pearls in, rods not: the next stop is the fortress. */
+    private static boolean fortressIsNext(AltoClef mod) {
+        var items = mod.getItemStorage();
+        return items.getItemCount(Items.ENDER_PEARL) >= 10 && items.getItemCount(Items.BLAZE_ROD) < 7
+                && items.getItemCount(Items.BLAZE_POWDER, Items.ENDER_EYE) == 0;
+    }
+
+    /**
+     * Food is packed and the fortress is next. The second post16 replay (2026-12-23) came back from
+     * its food trip with 90 units, ate one meal, and walked 80 blocks for another rabbit.
+     */
+    public static boolean readyForFortress(AltoClef mod) {
+        double potential = CollectFoodTask.calculateFoodPotential(mod);
+        if (potential >= FORTRESS_FOOD_UNITS) fortressStocked = true;
+        if (potential < FORTRESS_FOOD_LOW) fortressStocked = false;
+        return fortressStocked && fortressIsNext(mod);
+    }
 
     /**
      * The pearls are in and the rods are not: the next stop is the fortress, 600 blocks and ten minutes
@@ -51,10 +72,7 @@ public class CollectFoodPriorityCalculator extends ItemPriorityCalculator {
         long since = now - fortressFoodLastMs;
         fortressFoodLastMs = now;
         if (since > 60_000) fortressFoodSpentMs = 0;   // another dimension in between: a new stay
-        var items = mod.getItemStorage();
-        if (foodPotential >= FORTRESS_FOOD_UNITS || items.getItemCount(Items.ENDER_PEARL) < 10
-                || items.getItemCount(Items.BLAZE_ROD) >= 7
-                || items.getItemCount(Items.BLAZE_POWDER, Items.ENDER_EYE) > 0) return false;
+        if (foodPotential >= FORTRESS_FOOD_UNITS || !fortressIsNext(mod)) return false;
         // The night is spent in a shelter; it does not count against the search.
         if (!WorldHelper.canSleep()) fortressFoodSpentMs += Math.min(since, 1000);
         return fortressFoodSpentMs < FORTRESS_FOOD_BUDGET_MS;
@@ -80,6 +98,7 @@ public class CollectFoodPriorityCalculator extends ItemPriorityCalculator {
         // food search below optional ore or chest collection. Movement and combat
         // emergencies still belong to the higher-priority survival/defence chains.
         if (needsEmergencyFood(mod)) return Double.POSITIVE_INFINITY;
+        if (readyForFortress(mod)) return Double.NEGATIVE_INFINITY;
         double distance = getDistance(mod);
 
         double multiplier = 1;

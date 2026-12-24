@@ -1524,6 +1524,7 @@ public class Py4jEntryPoint {
         out.put("entityTypesTicking", adris.altoclef.util.EntityCullingCompat.exempted);
         out.put("fireballsMet", adris.altoclef.tasks.entity.DeflectFireballTask.fireballsMet);
         out.put("fireballHits", adris.altoclef.tasks.entity.DeflectFireballTask.fireballHits);
+        out.put("ballsShielded", adris.altoclef.tasks.entity.ShieldFireballTask.ballsShielded);
         out.put("bridgesOffLowFloor", kaptainwutax.tungsten.path.fast.FastPlanner.planBridgeLowFloor);
         out.put("unsafeHopsHeld", kaptainwutax.tungsten.task.BlockPathWalker.walkerUnsafeHop);
         out.put("landingsHeld", kaptainwutax.tungsten.task.BlockPathWalker.walkerLandingHeld);

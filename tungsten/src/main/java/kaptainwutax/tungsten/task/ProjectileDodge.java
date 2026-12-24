@@ -329,6 +329,12 @@ public class ProjectileDodge {
         double fx = -Math.sin(yaw), fz = Math.cos(yaw);
         double rx = -fz, rz = fx;
 
+        // These keys are chosen, and checked for safety, in the camera's facing. A ported movement that ran
+        // earlier in this tick leaves its own facing for the physics (Movement.motionYaw), and there they
+        // point elsewhere: post21, 2026-12-24, a dodge "back along the bridge" became 0.8 blocks sideways
+        // to its edge, 37 blocks up, and the ball did the rest.
+        kaptainwutax.tungsten.path.movements.Movement.clearMotionFrame();
+
         double wantX = planned ? planX : dirX, wantZ = planned ? planZ : dirZ;
         double fwd = wantX * fx + wantZ * fz;
         double side = wantX * rx + wantZ * rz;

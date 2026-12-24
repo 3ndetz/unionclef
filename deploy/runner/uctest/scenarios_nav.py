@@ -1343,6 +1343,30 @@ class NavLavaBridge(NavLava):
                         f"paved={paved} remaining={state['blocks']}")
 
 
+class NavOverhangBridge(NavLavaBridge):
+    """Out of a tunnel through the overhang of a wall above lava: two cells to mine with nothing under them.
+
+    A guard for the step that mines a wall and lays the floor under it at once. It does not reproduce the
+    24 minutes post19 stood at such a tunnel end (2026-12-24): here the planner without that step climbs
+    onto the wall and bridges from there, 2 of 2. The save repro-navrefused is the reproduction.
+    """
+    id = "nav_overhang_bridge"
+    duration = 90
+    bot_kit = NavBridge.bot_kit + ["item replace entity {name} hotbar.1 with iron_pickaxe"]
+
+    def course(self, arena, ctx):
+        y = self.start_y
+        arena._fill(-4, FLOOR_Y, -6, 14, FLOOR_Y, 6, "lava")
+        arena._fill(-3, y - 1, -5, 0, y - 1, 5, "netherrack")
+        arena._fill(-3, y, -5, 2, y + 6, 5, "netherrack")
+        arena._fill(-1, y, 0, 0, y + 1, 0, "air")
+        arena._fill(7, y - 1, -2, 14, y - 1, 2, "netherrack")
+        return (12, y, 0)
+
+    def judge(self, ctx):
+        yield from NavLava.judge(self, ctx)
+
+
 class NavSoulBridge(NavLavaBridge):
     """The same crossing from a soul sand shore (fed_1 and fed_2, 2026-12-23).
 
@@ -1471,6 +1495,54 @@ class NavGhastBridge(NavLavaBridge):
     def cleanup(self, ctx):
         ctx.rcon.cmd("kill @e[type=fireball]", allow_reject=True)
         ctx.rcon.cmd("difficulty peaceful", allow_reject=True)
+        super().cleanup(ctx)
+
+
+class NavBlazeBridge(NavGhastBridge):
+    """The same bridge under a blaze: three small balls six ticks apart, a volley every five seconds.
+
+    post20, 2026-12-24: three hits in ten seconds on a one-wide bridge, the last one threw the bot off it,
+    with the shield in its hand.
+    """
+    id = "nav_blaze_bridge"
+    EVERY_S = 5.0
+    bot_kit = NavGhastBridge.bot_kit + ["item replace entity {name} weapon.offhand with shield",
+                                        "item replace entity {name} hotbar.1 with iron_sword"]
+
+    def drive_start(self, ctx):
+        super().drive_start(ctx)
+        ctx.geo["left"] = 0
+        ctx.geo["shielded0"] = ctx.bot.py.call("lavaEntryStats").get("ballsShielded")
+
+    def drive_tick(self, ctx, elapsed):
+        NavLavaBridge.drive_tick(self, ctx, elapsed)
+        g = ctx.geo
+        if elapsed < g["next_shot"]:
+            return
+        pos = ctx.rcon.entity_pos(ctx.bot.name)
+        if not pos or pos[1] < self.start_y - 1:
+            return
+        if g["left"] == 0:
+            g["left"], g["volley"] = 3, elapsed
+        g["left"] -= 1
+        g["next_shot"] = elapsed + 0.3 if g["left"] else g["volley"] + self.EVERY_S
+        side = 8 if (g["shot"] // 3) % 2 else -8
+        src = (pos[0] + 18, pos[1] + 6, pos[2] + side)
+        d = [pos[0] - src[0], pos[1] + 0.9 - src[1], pos[2] - src[2]]
+        n = sum(c * c for c in d) ** 0.5
+        vx, vy, vz = (round(c / n * 0.1, 4) for c in d)
+        ctx.rcon.cmd(f"summon small_fireball {src[0]:.2f} {src[1]:.2f} {src[2]:.2f} "
+                     f"{{Motion:[{vx}d,{vy}d,{vz}d],acceleration_power:0.1d}}")
+        g["shot"] += 1
+
+    def judge(self, ctx):
+        yield from NavLava.judge(self, ctx)
+        a, b = ctx.geo["shielded0"], ctx.bot.py.call("lavaEntryStats").get("ballsShielded")
+        yield Criterion("balls were shot", ctx.geo["shot"] >= 6,
+                        f"shot={ctx.geo['shot']} shielded={None if a is None or b is None else b - a}")
+
+    def cleanup(self, ctx):
+        ctx.rcon.cmd("kill @e[type=small_fireball]", allow_reject=True)
         super().cleanup(ctx)
 
 
@@ -1864,4 +1936,4 @@ class NavTunnel(NavCourse):
 
 SCENARIOS = [NavFlat, NavExploreChunks, NavExploreBend, NavBridgeGoal, NavNearCell, NavFollowLoaded, NavFollowRidges, NavFollowLava, NavStaircase, NavSteep, NavGaps, NavVineGap, NavDescend, NavCliff,
              NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavShaft, NavShaftOne, NavBridge, NavHazard,
-             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBendHigh, NavLavaBridge, NavSoulBridge, NavLipCancel, NavGhastBridge, NavLavaRestock, NavLavaAscent, NavLavaDescent, NavLavaTurn, NavLavaLip, NavLavaRejoin, NavPowder, NavPowderPit, NavGravelFloor, NavGravelSupported, NavTunnel]
+             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBendHigh, NavLavaBridge, NavOverhangBridge, NavSoulBridge, NavLipCancel, NavGhastBridge, NavBlazeBridge, NavLavaRestock, NavLavaAscent, NavLavaDescent, NavLavaTurn, NavLavaLip, NavLavaRejoin, NavPowder, NavPowderPit, NavGravelFloor, NavGravelSupported, NavTunnel]

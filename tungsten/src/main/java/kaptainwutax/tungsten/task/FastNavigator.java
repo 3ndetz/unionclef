@@ -1800,6 +1800,8 @@ public final class FastNavigator {
         final boolean boost = budgetBoostNext;
         if (boost) { budgetBoostNext = false; budgetBoostedThisRoute = true; }
         final long budgetMs = TungstenConfig.get().fastPlanBudgetMs * (boost ? 4 : 1);
+        // baritone's failureTimeoutMS is four times its primaryTimeoutMS (Settings.java:577-582).
+        final long failureMs = Math.max(budgetMs, TungstenConfig.get().fastPlanBudgetMs * 4);
         final var world = TungstenMod.mc.world;
         if (world == null) { planning = false; return; }
         final long generation = planGeneration.incrementAndGet();
@@ -1807,8 +1809,8 @@ public final class FastNavigator {
         Thread t = new Thread(() -> {
             try {
                 FastPlanner.Result result = condition != null
-                        ? FastPlanner.planToCondition(world, start, condition, heuristic, budgetMs, startState)
-                        : FastPlanner.plan(world, start, goalCell, budgetMs, reach, exact, startState);
+                        ? FastPlanner.planToCondition(world, start, condition, heuristic, budgetMs, failureMs, startState)
+                        : FastPlanner.plan(world, start, goalCell, budgetMs, failureMs, reach, exact, startState);
                 // Applying a result can stop the walker and change its input ownership.
                 // Serialize that transition with game ticks; the worker must only calculate.
                 TungstenMod.mc.execute(() -> {

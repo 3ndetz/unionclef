@@ -30,7 +30,11 @@ public class ClimbFortressPierTask extends Task {
 
     private final BlockPos foot;
     private final BlockPos top;
-    private final long startMs = System.currentTimeMillis();
+    private long startMs = System.currentTimeMillis();
+    private final long pickedMs = startMs;
+    /** The walk to the foot has its own time: it can be a hundred blocks. */
+    private static final long WALK_MS = 360_000L;
+    private static final double AT_FOOT = 20;
     private static final double LID_CLEAR = 7;
     private static final float LID_HEALTH = 18;
     private static final long LID_WAIT_MS = 60_000L;
@@ -76,6 +80,51 @@ public class ClimbFortressPierTask extends Task {
             }
         }
         return bestFoot == null ? null : new ClimbFortressPierTask(bestFoot, bestTop);
+    }
+
+    /** The pier closest to a spawner that can be entered from solid ground, at any height of the body. */
+    public static ClimbFortressPierTask under(AltoClef mod, BlockPos spawner) {
+        World world = mod.getWorld();
+        BlockPos.Mutable at = new BlockPos.Mutable();
+        BlockPos bestFoot = null, bestTop = null;
+        double best = Double.MAX_VALUE;
+        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
+            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
+                double flat = dx * dx + dz * dz;
+                if (flat >= best) continue;
+                int x = spawner.getX() + dx, z = spawner.getZ() + dz;
+                if (!mod.getChunkTracker().isChunkLoaded(at.set(x, spawner.getY(), z))) continue;
+                for (int y = spawner.getY() - MAX_CLIMB; y <= spawner.getY() - MIN_CLIMB; y++) {
+                    if (!core(world, at, x, y, z)) continue;
+                    int up = y;
+                    while (up - y <= MAX_CLIMB && core(world, at, x, up, z)) up++;
+                    if (up - y < MIN_CLIMB || up - y > MAX_CLIMB) break;
+                    if (!world.isAir(at.set(x, up, z)) || !world.isAir(at.set(x, up + 1, z))) break;
+                    // A pier goes on down into the ground: the way in is where the ground ends.
+                    int in = y;
+                    while (in <= up - MIN_CLIMB && !groundBeside(world, at, x, in, z)) in++;
+                    if (in > up - MIN_CLIMB) break;
+                    best = flat;
+                    bestFoot = new BlockPos(x, in, z);
+                    bestTop = new BlockPos(x, up, z);
+                    break;
+                }
+            }
+        }
+        return bestFoot == null ? null : new ClimbFortressPierTask(bestFoot, bestTop);
+    }
+
+    /** A dry stand outside the walls, level with the cell. */
+    private static boolean groundBeside(World world, BlockPos.Mutable at, int x, int y, int z) {
+        for (Direction d : Direction.Type.HORIZONTAL) {
+            for (int out = 2; out <= 4; out++) {
+                at.set(x + d.getOffsetX() * out, y, z + d.getOffsetZ() * out);
+                if (kaptainwutax.tungsten.helpers.PlayerFit.standable(world, at.toImmutable())
+                        && !kaptainwutax.tungsten.path.RouteHazards.lethalColumn(world, at.getX(), y, at.getZ(),
+                                new BlockPos.Mutable())) return true;
+            }
+        }
+        return false;
     }
 
     /** Brick with a full block on all four sides: the bank a pier stands in is as good a wall. */
@@ -128,6 +177,8 @@ public class ClimbFortressPierTask extends Task {
     @Override
     protected Task onTick() {
         lastTickMs = System.currentTimeMillis();
+        if (!inside && lastTickMs - pickedMs < WALK_MS
+                && !foot.isWithinDistance(AltoClef.getInstance().getPlayer().getPos(), AT_FOOT)) startMs = lastTickMs;
         BlockPos feet = AltoClef.getInstance().getPlayer().getBlockPos();
         if (feet.getX() == foot.getX() && feet.getZ() == foot.getZ() && feet.getY() >= foot.getY()) inside = true;
         else if (feet.getY() < foot.getY() - 1) inside = false;
@@ -144,6 +195,9 @@ public class ClimbFortressPierTask extends Task {
         int underLid = top.getY() - STEP;
         if (feet.getY() < underLid) {
             if (stepY <= feet.getY() || stepY > underLid) stepY = Math.min(underLid, feet.getY() + STEP);
+        } else if (feet.getY() == underLid && fightUnderLid()) {
+            waitingMs = System.currentTimeMillis();
+            return lidTask;
         } else if (feet.getY() == underLid && waitUnderLid()) {
             setDebugState("Waiting under the last block of the pier");
             waitingMs = System.currentTimeMillis();
@@ -152,6 +206,61 @@ public class ClimbFortressPierTask extends Task {
             stepY = top.getY();
         }
         return new GetToBlockTask(new BlockPos(foot.getX(), stepY, foot.getZ()));
+    }
+
+    private static final double[] BODY = {0.1, 0.4, 0.8, 1.2, 1.6, 2.0};
+    private static final double LID_FIGHT = 4;
+    private static final float LID_FIGHT_HEALTH = 14;
+    private Task lidTask;
+    private int lidHits;
+
+    /**
+     * What stands at the exit is fought through it, from three below. Its reach does not go under its own
+     * feet (MobEntity.getAttackBox widens the box sideways only), and the sword's does. post19,
+     * 2026-12-24, waited its minute out, climbed into the wither skeleton with 20 health and was dead in
+     * ten seconds. Whoever drops in comes alone.
+     */
+    private boolean fightUnderLid() {
+        AltoClef mod = AltoClef.getInstance();
+        var player = mod.getPlayer();
+        BlockPos lid = top.down();
+        boolean shut = !mod.getWorld().getBlockState(lid).getCollisionShape(mod.getWorld(), lid).isEmpty();
+        if (lidTask instanceof CombatShelterTask && !lidTask.isFinished()) return true;   // closes it and heals
+        lidTask = null;
+        net.minecraft.entity.LivingEntity near = null;
+        double best = LID_FIGHT * LID_FIGHT;
+        for (var e : new java.util.ArrayList<>(mod.getEntityTracker().getTrackedHostiles())) {
+            if (!(e instanceof net.minecraft.entity.mob.WitherSkeletonEntity) || !e.isAlive()
+                    || e.getY() < foot.getY() || e.getY() > top.getY() + 1.5) continue;
+            double dx = e.getX() - top.getX() - 0.5, dz = e.getZ() - top.getZ() - 0.5;
+            if (dx * dx + dz * dz < best) {
+                best = dx * dx + dz * dz;
+                near = e;
+            }
+        }
+        if (shut) {
+            if (near == null || player.getHealth() < LID_HEALTH) return false;
+            setDebugState("Opening the lid on a wither skeleton");
+            lidTask = new adris.altoclef.tasks.construction.DestroyBlockTask(lid);
+            return true;
+        }
+        if (player.getHealth() < (near == null ? LID_HEALTH : LID_FIGHT_HEALTH)) {
+            setDebugState("Closing the lid to heal");
+            lidTask = new CombatShelterTask(null);
+            return true;
+        }
+        if (near == null) return false;
+        setDebugState("Fighting through the lid");
+        if (adris.altoclef.tasks.entity.AbstractKillEntityTask.equipWeapon(mod)) return true;
+        var aim = CombatShelterTask.visiblePoint(player, near, BODY);
+        adris.altoclef.util.helpers.LookHelper.lookAt(mod, aim != null ? aim
+                : new net.minecraft.util.math.Vec3d(near.getX(), near.getY() + 0.5, near.getZ()));
+        if (aim != null && player.getAttackCooldownProgress(0) >= 1
+                && mod.getControllerExtras().attackIfTargeted(near)) {
+            Debug.logMessage("Through the lid: blow " + ++lidHits + " on a wither skeleton with "
+                    + Math.round(near.getHealth()) + " health, mine " + Math.round(player.getHealth()));
+        }
+        return true;
     }
 
     private boolean waitUnderLid() {
