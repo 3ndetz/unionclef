@@ -137,8 +137,50 @@ public final class RouteHazards {
         return hazardAt(w, x, y, z, s, w.getBlockState(s.set(x, y, z)));
     }
 
+    /**
+     * Cells a harmful cloud lies over: dragon's breath, which is an entity and so was invisible to every
+     * planner. drill-post35 (2026-12-24) walked through it to the fountain, stood in it while planning and
+     * died of it. Replaced as a whole once a tick, never changed: the searches read it from their own threads.
+     */
+    private static volatile it.unimi.dsi.fastutil.longs.LongSet clouds = it.unimi.dsi.fastutil.longs.LongSets.EMPTY_SET;
+
+    /**
+     * Take the clouds of this tick. While the body is in one there is nothing to refuse: every way out starts
+     * in a hazard and {@link #segmentLethal} would hold it there.
+     */
+    public static void updateClouds(net.minecraft.entity.Entity body, Iterable<? extends net.minecraft.entity.Entity> found) {
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet cells = null;
+        for (var cloud : found) {
+            if (!cloud.isAlive()) continue;
+            var box = cloud.getBoundingBox();
+            boolean near = body.getBoundingBox().intersects(box.expand(CLOUD_MARGIN, 0, CLOUD_MARGIN));
+            if (near) {
+                clouds = it.unimi.dsi.fastutil.longs.LongSets.EMPTY_SET;
+                return;
+            }
+            if (cells == null) cells = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+            double cx = (box.minX + box.maxX) / 2, cz = (box.minZ + box.maxZ) / 2;
+            double r = (box.maxX - box.minX) / 2 + CLOUD_MARGIN;
+            int floor = MathHelper.floor(box.minY);
+            for (int x = MathHelper.floor(cx - r); x <= MathHelper.floor(cx + r); x++) {
+                for (int z = MathHelper.floor(cz - r); z <= MathHelper.floor(cz + r); z++) {
+                    double dx = x + 0.5 - cx, dz = z + 0.5 - cz;
+                    if (dx * dx + dz * dz > r * r) continue;
+                    // A body a block lower still has its head in it.
+                    for (int y = floor - 1; y <= floor; y++) cells.add(BlockPos.asLong(x, y, z));
+                }
+            }
+        }
+        clouds = cells == null ? it.unimi.dsi.fastutil.longs.LongSets.EMPTY_SET : cells;
+    }
+
+    /** Clouds grow while they lie there, and the body is 0.6 wide. */
+    private static final double CLOUD_MARGIN = 0.8;
+
     /** Same test for planners that already read the state from a cache. */
     public static boolean hazardAt(WorldView w, int x, int y, int z, BlockPos.Mutable s, BlockState state) {
+        var breath = clouds;
+        if (!breath.isEmpty() && breath.contains(BlockPos.asLong(x, y, z))) return true;
         if (!hazard(state)) return false;
         // MovementHelper.java:420-431,461-466. Keep these out of generic
         // routes. A selected End portal can be approached over its frame.

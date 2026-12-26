@@ -195,7 +195,8 @@ public class UnstuckChain extends SingleTaskChain {
                 || adris.altoclef.tasks.movement.ClimbFortressPierTask.waiting()
                 || adris.altoclef.tasks.entity.HoglinPerchTask.holding()
                 || adris.altoclef.tasks.entity.TunnelStandTask.holding()
-                || adris.altoclef.tasks.movement.NightShelterTask.holding()) {
+                || adris.altoclef.tasks.movement.NightShelterTask.holding()
+                || adris.altoclef.tasks.speedrun.KillEnderDragonWithBedsTask.holding()) {
             movementSamples = 0;
             return;
         }

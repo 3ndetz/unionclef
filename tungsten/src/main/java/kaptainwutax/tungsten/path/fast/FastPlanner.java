@@ -1357,7 +1357,8 @@ public final class FastPlanner {
                 cntClimb++;
                 continue;                                                // out of reach entirely
             }
-            if (!PlayerFit.bodyFits(world, nx + 0.5, top, nz + 0.5)) {
+            if (!PlayerFit.bodyFits(world, nx + 0.5, top, nz + 0.5)
+                    || ironDoor(world, nx, from.y + dy, nz, scratch)) {
                 cntClimb++;
                 continue;
             }
@@ -1392,6 +1393,16 @@ public final class FastPlanner {
 
         // nothing to step onto: try a parkour jump across the gap
         parkour(world, from, support, dx, dz, goal, map, open, scratch);
+    }
+
+    /**
+     * MovementHelper.java:167-170: an iron door is no way through, a wooden one is (BlockPathWalker opens it).
+     * The body fits the middle of the cell whatever the leaf does, because the leaf hangs on its edge: post36
+     * (2026-12-24) was sent through the closed iron door of the stronghold for a minute. The dig stays on offer.
+     */
+    private static boolean ironDoor(WorldView world, int x, int y, int z, BlockPos.Mutable scratch) {
+        return world.getBlockState(scratch.set(x, y, z)).isOf(net.minecraft.block.Blocks.IRON_DOOR)
+                || world.getBlockState(scratch.set(x, y + 1, z)).isOf(net.minecraft.block.Blocks.IRON_DOOR);
     }
 
     /**
@@ -1455,6 +1466,11 @@ public final class FastPlanner {
             if (!kaptainwutax.tungsten.path.RouteHazards.blocksBody(world.getBlockState(cell), world, cell)) continue;
             net.minecraft.block.BlockState st = world.getBlockState(cell);
             if (!kaptainwutax.tungsten.path.BreakRules.canBreak(world, cell, st)) return -1;
+            // A wooden door is opened, not cut. The price below is that of a walk for anything the walk rules
+            // call passable, so the cut came out free and won the tie: nav_door, 2026-12-24, three doors
+            // punched to pieces at five seconds each.
+            if (st.getBlock() instanceof net.minecraft.block.DoorBlock
+                    && !st.isOf(net.minecraft.block.Blocks.IRON_DOOR)) return -1;
             // ⛔ SUPERSEDED 2026-09-15 (docs/BARITONE-GAPS.md G8) — this comment used to say
             // strVsBlock prices only the currently EQUIPPED item, with no way to simulate a
             // hypothetical better tool because tungsten has no ToolSet. That was true through

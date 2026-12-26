@@ -1237,6 +1237,9 @@ public class MobDefenseChain extends SingleTaskChain {
             return Float.NEGATIVE_INFINITY;
         }
         AltoClef mod = AltoClef.getInstance();
+        kaptainwutax.tungsten.path.RouteHazards.updateClouds(mod.getPlayer(),
+                mod.getEntityTracker().getTrackedEntities(net.minecraft.entity.AreaEffectCloudEntity.class));
+        adris.altoclef.util.EndermanAnger.tick(mod);
 
         if (!mod.getModSettings().isMobDefense()) {
             return Float.NEGATIVE_INFINITY;

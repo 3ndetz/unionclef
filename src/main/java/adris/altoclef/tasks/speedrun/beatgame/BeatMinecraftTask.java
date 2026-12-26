@@ -11,7 +11,6 @@ import adris.altoclef.multiversion.versionedfields.Blocks;
 import adris.altoclef.tasks.*;
 import adris.altoclef.tasks.construction.DestroyBlockTask;
 import adris.altoclef.tasks.construction.PlaceBlockNearbyTask;
-import adris.altoclef.tasks.construction.PlaceObsidianBucketTask;
 import adris.altoclef.tasks.container.*;
 import adris.altoclef.tasks.misc.EquipArmorTask;
 import adris.altoclef.tasks.misc.PlaceBedAndSetSpawnTask;
@@ -246,7 +245,6 @@ public class BeatMinecraftTask extends Task {
     private final TimerGame changedTaskTimer = new TimerGame(3);
     private final TimerGame forcedTaskTimer = new TimerGame(10);
     private final List<BlockPos> blacklistedChests = new LinkedList<>();
-    private final TimerGame waterPlacedTimer = new TimerGame(1.5);
     private final TimerGame fortressTimer = new TimerGame(20);
     private final AltoClef mod;
     private PriorityTask lastGather = null;
@@ -261,7 +259,6 @@ public class BeatMinecraftTask extends Task {
     private boolean hasRods = false;
     private boolean gotToBiome = false;
     private GetRidOfExtraWaterBucketTask getRidOfExtraWaterBucketTask = null;
-    private int repeated = 0;
     private boolean gettingPearls = false;
     private SafeNetherPortalTask safeNetherPortalTask;
     private boolean escaped = false;
@@ -1983,7 +1980,10 @@ public class BeatMinecraftTask extends Task {
             // If we have bed, do bed strats, otherwise punk normally.
             updateCachedEndItems(mod);
             // Grab beds
-            if (mod.getEntityTracker().itemDropped(ItemHelper.BED) && (needsBeds(mod) || WorldHelper.getCurrentDimension() == Dimension.END))
+            // Not while the dragon is down with another bed in the pack: the landing breaks the placed bed, and the
+            // drop lies right under it.
+            if (mod.getEntityTracker().itemDropped(ItemHelper.BED)
+                    && !(itemStorage.hasItem(ItemHelper.BED) && KillEnderDragonWithBedsTask.dragonLanding(mod)))
                 return new PickupDroppedItemTask(new ItemTarget(ItemHelper.BED), true);
             // Grab tools
             if (!itemStorage.hasItem(Items.IRON_PICKAXE, Items.DIAMOND_PICKAXE)) {
@@ -2119,8 +2119,8 @@ public class BeatMinecraftTask extends Task {
             return nightShelterTask;
         }
 
-        // Sleep through night.
-        if (config.sleepThroughNight && !endPortalOpened && WorldHelper.getCurrentDimension() == Dimension.OVERWORLD) {
+        // Sleep through night. Not at the portal: it is underground, where the night changes nothing.
+        if (config.sleepThroughNight && !endPortalOpened && !endPortalFound(mod, endPortalCenterLocation) && WorldHelper.getCurrentDimension() == Dimension.OVERWORLD) {
             if (WorldHelper.canSleep()) {
                 if (timer2.elapsed()) {
                     timer2.reset();
@@ -2249,6 +2249,14 @@ public class BeatMinecraftTask extends Task {
                 return buildMaterialsTask;
             }
 
+            // The block the beds are clicked against in the End. It was cast in the portal room, before anything
+            // asked for the pickaxe that takes it out again: post42, 2026-12-24, broke its last iron one there
+            // and cast at a different pool on every try. The general task gets the pickaxe first.
+            if (!endPortalOpened(mod, endPortalCenterLocation) && !itemStorage.hasItem(Items.OBSIDIAN)) {
+                setDebugState("Getting obsidian for the dragon's beds");
+                return TaskCatalogue.getItemTask(Items.OBSIDIAN, 1);
+            }
+
             if (!endPortalFound(mod, endPortalCenterLocation)) {
                 // Portal Location
                 setDebugState("Locating End Portal...");
@@ -2285,39 +2293,15 @@ public class BeatMinecraftTask extends Task {
                 // supply trip. Verify the surface once the chunk loads.
                 return new GetToXZTask(endPortalCenterLocation.getX(), endPortalCenterLocation.getZ());
             } else {
-                if (!itemStorage.hasItem(Items.OBSIDIAN)) {
-                    if (mod.getBlockScanner().anyFoundWithinDistance(10, Blocks.OBSIDIAN) || mod.getEntityTracker().itemDropped(Items.OBSIDIAN)) {
-                        if (!itemStorage.hasItem(Items.WATER_BUCKET)) {
-                            return new CollectBucketLiquidTask.CollectWaterBucketTask(1);
-                        }
-                        if (!waterPlacedTimer.elapsed()) {
-                            setDebugState("waitin " + waterPlacedTimer.getDuration());
-                            return null;
-                        }
-                        return TaskCatalogue.getItemTask(Items.OBSIDIAN, 1);
-                    } else {
-                        if (repeated > 2 && !itemStorage.hasItem(Items.WATER_BUCKET)) {
-                            return new CollectBucketLiquidTask.CollectWaterBucketTask(1);
-                        }
-                        if (waterPlacedTimer.elapsed()) {
-                            if (!itemStorage.hasItem(Items.WATER_BUCKET)) {
-                                repeated++;
-                                waterPlacedTimer.reset();
-                                return null;
-                            } else {
-                                repeated = 0;
-                            }
-
-                            return new PlaceObsidianBucketTask(
-                                    mod.getBlockScanner().getNearestBlock(WorldHelper.toVec3d(endPortalCenterLocation), (blockPos) -> !blockPos.isWithinDistance(endPortalCenterLocation, 8), Blocks.LAVA).get());
-                        }
-                        setDebugState(waterPlacedTimer.getDuration() + "");
-                        return null;
-                    }
-                }
                 // Open the portal! (we have enough eyes, do it)
                 setDebugState("Opening End Portal");
                 openingEndPortal = true;
+                // Back from a supply trip the frames are known but not loaded, and the task below wanders until it
+                // stumbles on them: five minutes above ground in post44-a1, 2026-12-24.
+                if (!endPortalCenterLocation.isWithinDistance(mod.getPlayer().getPos(), 16)) {
+                    setDebugState("Returning to the End portal");
+                    return new GetWithinRangeOfBlockTask(endPortalCenterLocation, 8);
+                }
                 return new DoToClosestBlockTask(blockPos -> new InteractWithBlockTask(Items.ENDER_EYE, blockPos), blockPos -> !isEndPortalFrameFilled(mod, blockPos), Blocks.END_PORTAL_FRAME);
             }
         } else if (WorldHelper.getCurrentDimension() == Dimension.NETHER) {

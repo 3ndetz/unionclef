@@ -1934,6 +1934,46 @@ class NavTunnel(NavCourse):
         yield Criterion("dig timing (recorded, not gated)", True, str(ds) if ok else "unread")
 
 
+class NavDoor(NavCourse):
+    """Three barrier walls with an oak door each: closed towards the bot, closed away from it, and one
+    standing open ACROSS the corridor, which has to be shut to pass. post36 (2026-12-24) stood a minute
+    at a closed door of the stronghold: the planner takes a door for a way through and the walker did
+    not open it. No tools and no blocks, so the doors are the only way."""
+    id = "nav_door"
+    duration = 60
+    BLOCK = "oak_door"
+    KEPT = True
+    DOORS = ((10, "facing=east,open=false"), (15, "facing=west,open=false"), (20, "facing=north,open=true"))
+
+    def course(self, arena, ctx):
+        arena.floor(7, -1, 30, 1, "stone")
+        arena._fill(7, STAND_Y, -2, 30, STAND_Y + 3, -2, "barrier")
+        arena._fill(7, STAND_Y, 2, 30, STAND_Y + 3, 2, "barrier")
+        arena._fill(7, STAND_Y + 3, -1, 30, STAND_Y + 3, 1, "barrier")
+        for x, state in self.DOORS:
+            arena._fill(x, STAND_Y, -1, x, STAND_Y + 2, 1, "barrier")
+            for dy, half in ((0, "lower"), (1, "upper")):
+                ctx.rcon.cmd(f"setblock {x} {STAND_Y + dy} 0 {self.BLOCK}[{state},half={half}] strict")
+        return (24, STAND_Y, 0)
+
+    def judge(self, ctx):
+        yield from super().judge(ctx)
+        left = sum("passed" in str(ctx.rcon.cmd(f"execute if block {x} {STAND_Y} 0 {self.BLOCK}")) for x, _ in self.DOORS)
+        yield Criterion("doors left standing" if self.KEPT else "doors dug through",
+                        left == (len(self.DOORS) if self.KEPT else 0), f"{left}/{len(self.DOORS)} left")
+
+
+class NavIronDoor(NavDoor):
+    """The stronghold's closed iron doors, no button on this side: they have to be dug, and at once rather
+    than after walking into the leaf."""
+    id = "nav_iron_door"
+    duration = 45
+    BLOCK = "iron_door"
+    KEPT = False
+    bot_kit = ["item replace entity {name} weapon.mainhand with iron_pickaxe"]
+    DOORS = ((10, "facing=east,open=false"), (16, "facing=west,open=false"))
+
+
 SCENARIOS = [NavFlat, NavExploreChunks, NavExploreBend, NavBridgeGoal, NavNearCell, NavFollowLoaded, NavFollowRidges, NavFollowLava, NavStaircase, NavSteep, NavGaps, NavVineGap, NavDescend, NavCliff,
              NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavShaft, NavShaftOne, NavBridge, NavHazard,
-             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBendHigh, NavLavaBridge, NavOverhangBridge, NavSoulBridge, NavLipCancel, NavGhastBridge, NavBlazeBridge, NavLavaRestock, NavLavaAscent, NavLavaDescent, NavLavaTurn, NavLavaLip, NavLavaRejoin, NavPowder, NavPowderPit, NavGravelFloor, NavGravelSupported, NavTunnel]
+             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBendHigh, NavLavaBridge, NavOverhangBridge, NavSoulBridge, NavLipCancel, NavGhastBridge, NavBlazeBridge, NavLavaRestock, NavLavaAscent, NavLavaDescent, NavLavaTurn, NavLavaLip, NavLavaRejoin, NavPowder, NavPowderPit, NavGravelFloor, NavGravelSupported, NavTunnel, NavDoor, NavIronDoor]

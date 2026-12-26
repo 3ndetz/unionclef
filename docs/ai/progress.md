@@ -1,5 +1,36 @@
 # Progress
 
+## 2026-12-24/27 - Stronghold, the End portal and the first beds on the dragon
+
+### Investigate
+
+| Replay | Build | Result |
+| --- | --- | --- |
+| `repro-stronghold`, survival | post44 | Diamond pickaxe, obsidian and back to the portal room in 26 minutes at a median of 2 fps. Saved as `repro-portalroom`: 11 beds, 13 eyes, obsidian, full armour, 20 HP, twelve blocks from the frame. |
+| staged End | post43 | The anchor obsidian stands. Killed by the landing dragon at 238 s, no bed set off. |
+| staged End | post45 | Alive for 12.5 minutes, no bed set off. |
+| staged End | post46 | One landing took the dragon from 200 to 76 health. The beds ran out and the crystals healed it. |
+| staged End | post47 | **Dragon killed** in 13 s of one landing with ten beds, two minutes after the start. Left through the exit, `seenCredits` 1. |
+
+The staged End gives beds, food and the arrival platform. It is a drill for the fight, not survival evidence.
+
+Why post45 never set a bed off:
+
+- `GetToBlockTask` handed out after the arrival wanders off every ten seconds.
+- The stuck rescue shook the body off its spot with the bed down and the dragon two blocks short of it.
+- A pillar was built on the very cell the beds are clicked from. Digging it out took minutes.
+
+Of 23 angry endermen 21 turned with no stare from the bot, some of them 77 blocks away. Their quarrel is most likely with the
+dragon, which hits them in passing. Not measured on the server.
+
+### Implement
+
+- `KillEnderDragonWithBedsTask.standOn` / `holding`: stand still at the spot, no rescue there, no block placed there.
+- The beds are timed by the damage the explosion would do to the head, not by distances tuned by eye. One log line per bed.
+- A dropped bed is left alone while the dragon is down and another one is in the pack.
+- `BeatMinecraftTask`: walk back to the known End portal after a supply trip. post44 wandered above it for five minutes.
+- `loadgate.py`: see CHECKLIST 0b.
+
 ## 2026-12-22/23 - Fortress: the way in, the walls, the first blaze rod
 
 Branch `survival-fortress`. All replays are raw resumes on the seed 12345 world.

@@ -335,6 +335,10 @@ public interface WorldHelper {
                 || state.getBlock() == Blocks.LAVA) {
             return true;
         }
+        // BreakRules keeps every route out of blocks with a block entity, and the price below asks it.
+        // A bed is one and holds nothing: post36 (2026-12-24) set its spawn at the stronghold and then
+        // spent the rest of the run looking for the bed it stood on, "nothing to mine".
+        if (state.getBlock() instanceof net.minecraft.block.BedBlock) return true;
         ClientPlayerEntity player = AltoClef.getInstance().getPlayer();
         double ticks = MovementHelperB.getMiningDurationTicks(world, player, pos.getX(), pos.getY(),
                 pos.getZ(), state, true);

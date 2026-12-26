@@ -339,7 +339,9 @@ def restore(name):
         "-c", f"rm -rf {WORLD_IN_CONTAINER}"], 600, check=True)
     sh(["docker", "cp", str(src), f"{SERVER}:{WORLD_IN_CONTAINER}"], 1800, check=True)
     sh(["docker", "run", "--rm", "--volumes-from", SERVER, "--entrypoint", "sh", image,
-        "-c", f"chown -R 1000:1000 {WORLD_IN_CONTAINER}"], 600, check=True)
+        "-c", f"rm -f {WORLD_IN_CONTAINER}/data/chunks.dat; chown -R 1000:1000 {WORLD_IN_CONTAINER}"], 600, check=True)
+    # chunks.dat above: forced-chunk tickets. The survival saves carried 772 of them around 0,0, left by an old
+    # bench tool; loading their 2360 chunks took 95 s of every restore and they ticked through the whole run.
     sh(["docker", "start", SERVER], 60, check=True)
     if not wait_rcon():
         raise SystemExit("[checkpoint] the server did not come back after the restore")

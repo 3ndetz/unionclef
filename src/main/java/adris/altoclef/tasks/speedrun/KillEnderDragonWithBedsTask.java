@@ -3,9 +3,10 @@ package adris.altoclef.tasks.speedrun;
 import adris.altoclef.AltoClef;
 import adris.altoclef.Debug;
 import adris.altoclef.tasks.construction.DestroyBlockTask;
-import adris.altoclef.tasks.construction.PlaceBlockTask;
+import adris.altoclef.tasks.construction.PlaceFromSpotTask;
 import adris.altoclef.tasks.movement.GetToBlockTask;
 import adris.altoclef.tasks.movement.GetToXZTask;
+import adris.altoclef.tasks.movement.RunAwayFromPositionTask;
 import adris.altoclef.tasksystem.Task;
 import adris.altoclef.util.helpers.ItemHelper;
 import adris.altoclef.util.helpers.LookHelper;
@@ -22,6 +23,7 @@ import net.minecraft.entity.boss.dragon.phase.Phase;
 import net.minecraft.entity.boss.dragon.phase.PhaseType;
 import net.minecraft.item.Items;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 
@@ -29,19 +31,27 @@ import java.util.Arrays;
 import java.util.List;
 
 public class KillEnderDragonWithBedsTask extends Task {
-    private final WaitForDragonAndPearlTask whenNotPerchingTask;
-    TimerGame placeBedTimer = new TimerGame(0.6);
-    TimerGame waiTimer = new TimerGame(0.3);
+    TimerGame placeBedTimer = new TimerGame(0.3);
+    TimerGame waiTimer = new TimerGame(0.15);
     TimerGame waitBeforePlaceTimer = new TimerGame(0.5);
     boolean waited = false;
-    double prevDist = 100;
+    /** The dragon shrugs off a second hit within ten ticks of the last one. */
+    private final TimerGame hurtAgainTimer = new TimerGame(0.5);
+    private double lastHit = 0;
+    private boolean bedWasDown = false, bedClicked = false;
     private BlockPos endPortalTop;
     private Task freePortalTopTask = null;
-    private Task placeObsidianTask = null;
     private boolean dragonDead = false;
+    /** The landing dragon hurts by touch. Below the first number wait it out, back at the second. */
+    private static final float HURT = 12, HEALED = 18;
+    private static final double AWAY = 30;
+    private boolean recovering = false;
+    /** When the body last stood still on purpose, waiting for the dragon or for health. */
+    private static volatile long heldAt;
 
-    public KillEnderDragonWithBedsTask() {
-        whenNotPerchingTask = new WaitForDragonAndPearlTask();
+    /** True while standing still is the plan, so that no stuck rescue walks the body off. */
+    public static boolean holding() {
+        return System.currentTimeMillis() - heldAt < 1000;
     }
 
     public static BlockPos locateExitPortalTop(AltoClef mod) {
@@ -54,7 +64,28 @@ public class KillEnderDragonWithBedsTask extends Task {
     @Override
     protected void onStart() {
         // do not block our view
-        AltoClef.getInstance().getBehaviour().avoidBlockPlacing((pos) -> pos.getZ() == 0 && Math.abs(pos.getX()) < 5);
+        // The pillar itself is left out: the rule is asked about the block clicked as well, and the support for
+        // the obsidian is clicked against the pillar's side. drill-post41, 2026-12-24: forty seconds on the
+        // right spot, "no face".
+        AltoClef.getInstance().getBehaviour().avoidBlockPlacing((pos) -> pos.getZ() == 0 && Math.abs(pos.getX()) < 5
+                && !(pos.getX() == 0 && endPortalTop != null && pos.getY() <= endPortalTop.getY()));
+        // Nor on the spot the beds are clicked from: a pillar put a block there, and the rest of the fight went
+        // into digging it out (drill-post45, 2026-12-24).
+        AltoClef.getInstance().getBehaviour().avoidBlockPlacing(pos -> endPortalTop != null
+                && (pos.equals(waitingStand()) || pos.equals(waitingStand().up())));
+    }
+
+    private static boolean landing(Phase phase) {
+        return phase instanceof LandingPhase || phase instanceof LandingApproachPhase || phase.isSittingOrHovering();
+    }
+
+    public static boolean dragonLanding(AltoClef mod) {
+        return mod.getEntityTracker().getTrackedEntities(EnderDragonEntity.class).stream()
+                .anyMatch(dragon -> landing(dragon.getPhaseManager().getCurrent()));
+    }
+
+    private BlockPos waitingStand() {
+        return clickStand(endPortalTop.up(), Direction.SOUTH);
     }
 
     @Override
@@ -76,25 +107,32 @@ public class KillEnderDragonWithBedsTask extends Task {
          */
         if (endPortalTop == null) {
             endPortalTop = locateExitPortalTop(mod);
-            if (endPortalTop != null) {
-                whenNotPerchingTask.setExitPortalTop(endPortalTop);
-            }
         }
 
         if (endPortalTop == null) {
             setDebugState("Searching for end portal top.");
-            return new GetToXZTask(0, 0);
+            return new GetToXZTask(0, -5);   // beside the pillar, 0,0 is inside it
+        }
+
+        // drill-post43, 2026-12-24: walked back under the landing dragon with four health left, slain by its touch.
+        float health = mod.getPlayer().getHealth();
+        recovering = !dragonDead && health < (recovering ? HEALED : HURT);
+        if (recovering) {
+            mod.getFoodChain().shouldStop(false);
+            setDebugState("Hurt: healing away from the fountain");
+            if (WorldHelper.inRangeXZ(mod.getPlayer().getPos(), new Vec3d(0, 0, 0), AWAY - 2)) {
+                return new RunAwayFromPositionTask(AWAY, endPortalTop);
+            }
+            heldAt = System.currentTimeMillis();
+            return null;
         }
 
         BlockPos obsidianTarget = endPortalTop.up().offset(Direction.NORTH);
         if (!mod.getWorld().getBlockState(obsidianTarget).getBlock().equals(Blocks.OBSIDIAN)) {
             if (WorldHelper.inRangeXZ(mod.getPlayer().getPos(), new Vec3d(0, 0, 0), 10)) {
-                if (placeObsidianTask == null) {
-                    placeObsidianTask = new PlaceBlockTask(obsidianTarget, Blocks.OBSIDIAN);
-                }
-                return placeObsidianTask;
+                return placeAnchor(mod, obsidianTarget);
             } else {
-                return new GetToXZTask(0, 0);
+                return new GetToXZTask(0, -5);   // beside the pillar, 0,0 is inside it
             }
         }
         BlockState stateAtPortal = mod.getWorld().getBlockState(endPortalTop.up());
@@ -134,25 +172,63 @@ public class KillEnderDragonWithBedsTask extends Task {
                 return null;
             }
 
-            boolean perching = dragonPhase instanceof LandingPhase || dragonPhase instanceof LandingApproachPhase || dragonPhase.isSittingOrHovering();
+            boolean perching = landing(dragonPhase);
             if (dragon.getY() < endPortalTop.getY() + 2) {
                 // Dragon is already perched.
                 perching = false;
             }
 
-            whenNotPerchingTask.setPerchState(perching);
-            // When the dragon is not perching...
-            if (whenNotPerchingTask.isActive() && !whenNotPerchingTask.isFinished()) {
-                setDebugState("Dragon not perching, performing special behavior...");
-                return whenNotPerchingTask;
-            }
             if (perching) {
                 return performOneCycle(mod, dragon);
             }
         }
         mod.getFoodChain().shouldStop(false);
-        // Start our "Not perching task"
-        return whenNotPerchingTask;
+        // This built a 42-block tower at (0, 75) and threw a pearl in when the dragon came down. The dragon
+        // throws the body a hundred blocks on a pass (drill-post35, 2026-12-24), and off that tower a pass is
+        // the end. It lands on this fountain by itself, so wait where the bed is clicked from.
+        setDebugState("Waiting by the fountain for the dragon to land");
+        waited = false;
+        return standOn(mod, waitingStand());
+    }
+
+    /**
+     * Goes to the spot and then stands still. Handing out {@link GetToBlockTask} after the arrival made it wander
+     * off every ten seconds, and the stuck rescue shook the body off the spot with the bed down and the dragon
+     * two blocks short of it (drill-post45, 2026-12-24: twelve minutes, no bed set off).
+     */
+    private Task standOn(AltoClef mod, BlockPos stand) {
+        if (distanceIgnoreY(WorldHelper.toVec3d(stand), mod.getPlayer().getPos()) <= 0.7
+                && Math.abs(mod.getPlayer().getY() - stand.getY()) < 0.3) {
+            heldAt = System.currentTimeMillis();
+            return null;
+        }
+        for (BlockPos cell : new BlockPos[]{stand.up(), stand}) {
+            if (!mod.getWorld().getBlockState(cell).getCollisionShape(mod.getWorld(), cell).isEmpty()) {
+                return new DestroyBlockTask(cell);
+            }
+        }
+        return new GetToBlockTask(stand);
+    }
+
+    /**
+     * The obsidian the beds are clicked against hangs beside the top of the bedrock pillar, one above it, with
+     * nothing around to place it on. drill-post35, 2026-12-24: ninety seconds of tries from the floor, not one
+     * block. So: up beside the pillar until the feet are level with its top block, a block against its side,
+     * the obsidian on that. From up there both faces are in view.
+     */
+    private Task placeAnchor(AltoClef mod, BlockPos obsidianTarget) {
+        BlockPos support = obsidianTarget.down(), stand = support.offset(Direction.NORTH);
+        boolean supported = !mod.getWorld().getBlockState(support).getCollisionShape(mod.getWorld(), support).isEmpty();
+        setDebugState(supported ? "Placing the obsidian" : "Placing the support for the obsidian");
+        return supported ? new PlaceFromSpotTask(stand, obsidianTarget, Blocks.OBSIDIAN)
+                : new PlaceFromSpotTask(stand, support, Blocks.COBBLESTONE, Blocks.END_STONE, Blocks.NETHERRACK,
+                Blocks.DIRT, Blocks.COBBLED_DEEPSLATE);
+    }
+
+    /** Where the body stands to place and click the beds: outside the fountain, off the bed's corner. */
+    private static BlockPos clickStand(BlockPos bedCell, Direction awayFromAnchor) {
+        Direction side = awayFromAnchor.getAxis() == Direction.Axis.X ? Direction.SOUTH : Direction.WEST;
+        return bedCell.down(3).offset(side, 3).offset(awayFromAnchor);
     }
 
     private Task performOneCycle(AltoClef mod, EnderDragonEntity dragon) {
@@ -180,19 +256,17 @@ public class KillEnderDragonWithBedsTask extends Task {
             return null;
         }
 
-        Direction offsetDir = dir.getAxis() == Direction.Axis.X ? Direction.SOUTH : Direction.WEST;
-        BlockPos targetBlock = endPortalTop.down(3).offset(offsetDir, 3).offset(dir);
+        BlockPos targetBlock = clickStand(endPortalTop, dir);
 
-        double d = distanceIgnoreY(WorldHelper.toVec3d(targetBlock), mod.getPlayer().getPos());
-        if (d > 0.7 || mod.getPlayer().getBlockPos().down().getY() > endPortalTop.getY() - 4) {
-            mod.log(d + "");
-            return new GetToBlockTask(targetBlock);
+        Task walk = standOn(mod, targetBlock);
+        if (walk != null) {
+            setDebugState("The dragon is landing: getting to the bed");
+            return walk;
         } else if (!waited) {
             waited = true;
             waitBeforePlaceTimer.reset();
         }
         if (!waitBeforePlaceTimer.elapsed()) {
-            mod.log(waitBeforePlaceTimer.getDuration() + " waiting...");
             return null;
         }
 
@@ -202,43 +276,56 @@ public class KillEnderDragonWithBedsTask extends Task {
         mod.getSlotHandler().forceEquipItem(ItemHelper.BED);
 
         if (bedHead == null) {
+            if (bedWasDown && !bedClicked) {
+                Debug.logMessage(String.format(java.util.Locale.ROOT, "bed lost without a click, last hit %.0f", lastHit));
+            }
+            bedWasDown = false;
+            bedClicked = false;
+            lastHit = 0;
             if (placeBedTimer.elapsed() && Math.abs(dragon.getY() - endPortalTop.getY()) < 10) {
                 mod.getInputControls().tryPress(Input.CLICK_RIGHT);
                 waiTimer.reset();
             }
             return null;
         }
+        bedWasDown = true;
         if (!waiTimer.elapsed()) {
             return null;
         }
 
-        // most of these numbers were arbitrarily added through some testing, its possible not all of these cases need to be tested
-        // it seems to work fairly well tho, so I would rather not touch it :p
-        Vec3d dragonHeadPos = dragon.head.getBoundingBox().getCenter();
-        Vec3d bedHeadPos = WorldHelper.toVec3d(bedHead);
-
-        double dist = dragonHeadPos.distanceTo(bedHeadPos);
-        double distXZ = distanceIgnoreY(dragonHeadPos, bedHeadPos);
-
-        EnderDragonPart body = dragon.getBodyParts()[2];
-
-        double destroyDistance = Math.abs(body.getBoundingBox().getMin(Direction.Axis.Y) - bedHeadPos.getY());
-        boolean tooClose = destroyDistance < 1.1;
-        boolean skip = destroyDistance > 3 && dist > 4.5 && distXZ > 2.5;
-
-        mod.log(destroyDistance + " : " + dist + " : " + distXZ);
-
-        if ((dist < 1.5 || (prevDist < distXZ && destroyDistance < 4 && prevDist < 2.9)) || (destroyDistance < 2 && dist < 4)
-                || (destroyDistance < 1.7 && dist < 4.5) || tooClose || (destroyDistance < 2.4 && distXZ < 3.7) || (destroyDistance < 3.5 && distXZ < 2.4)) {
-
-            if (!skip) {
-                mod.getInputControls().tryPress(Input.CLICK_RIGHT);
-                placeBedTimer.reset();
-            }
+        // The thresholds here were tuned by eye. One landing took 124 health with about five explosions out of
+        // eleven beds (drill-post46, 2026-12-26), so the hit is worked out the way the explosion does it.
+        double hit = explosionDamage(dragon.head, bedHead);
+        boolean touching = false;   // whatever the dragon's front touches is gone without an explosion
+        Box bed = new Box(bedHead).union(new Box(endPortalTop)).expand(0.5);
+        for (EnderDragonPart part : new EnderDragonPart[]{dragon.head, dragon.getBodyParts()[1], dragon.getBodyParts()[2]}) {
+            touching |= part.getBoundingBox().intersects(bed);
         }
-
-        prevDist = distXZ;
+        int beds = mod.getItemStorage().getItemCount(ItemHelper.BED) + 1;
+        // The crystals give back two health a second and it stays for about twenty seconds: with beds to spare a
+        // fair hit now is worth more than a good one later.
+        double wanted = Math.clamp(1.3 * dragon.getHealth() / beds, 20, 34);
+        boolean leaving = hit < lastHit && lastHit >= 0.8 * wanted;
+        lastHit = hit;
+        if (touching || hurtAgainTimer.elapsed() && (hit >= wanted || leaving || hit >= dragon.getHealth())) {
+            Debug.logMessage(String.format(java.util.Locale.ROOT,
+                    "bed set off: head hit %.0f of %.0f wanted, dragon %.0f, %d beds, %s", hit, wanted,
+                    dragon.getHealth(), beds, touching ? "touching" : leaving ? "leaving" : "in range"));
+            mod.getInputControls().tryPress(Input.CLICK_RIGHT);
+            bedClicked = true;
+            lastHit = 0;
+            hurtAgainTimer.reset();
+            placeBedTimer.reset();
+        }
         return null;
+    }
+
+    /** Damage of a bed (power 5) to the dragon's head: full there, a quarter on any other part. */
+    private static double explosionDamage(EnderDragonPart part, BlockPos bedHead) {
+        Box box = part.getBoundingBox();
+        Vec3d feet = new Vec3d(box.getCenter().x, box.minY, box.getCenter().z);
+        double impact = 1 - feet.distanceTo(WorldHelper.toVec3d(bedHead)) / 10;
+        return impact <= 0 ? 0 : (impact * impact + impact) / 2 * 70 + 1;
     }
 
     public double distanceIgnoreY(Vec3d vec, Vec3d vec1) {

@@ -756,6 +756,7 @@ public class BlockPathWalker {
         Vec3d wpPos = Vec3d.ofBottomCenter(wp);
         Vec3d playerPos = player.getEntityPos();
         double dist = horizontalDist(playerPos, wpPos);
+        if (openDoorAhead(player, wpPos)) return;
 
         // advance waypoint. WHILE ON A LADDER, HORIZONTAL DISTANCE MEANS NOTHING: every cell
         // of the column shares one x/z, so this test is true from the first tick and would
@@ -1282,6 +1283,62 @@ public class BlockPathWalker {
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
+
+    /** Doors and gates clicked open (or shut) because their leaf stood in the walker's way. */
+    public static volatile int doorClicks;
+    /** Ticks after a click in which the leaf is left alone: the world answers a round trip later. */
+    private static final int DOOR_WAIT_TICKS = 10;
+    private static int doorWait;
+
+    /**
+     * MovementTraverse.java:215-250. The planners take a wooden door for a way through
+     * (MovementHelper.java:156-171), and there the movement clicks it open. This walker only pressed
+     * forward: post36, 2026-12-24, stood a minute at a closed door of the stronghold and marked the portal
+     * room behind it unreachable. The leaf itself is asked, not the state: an open door blocks sideways.
+     */
+    private static boolean openDoorAhead(ClientPlayerEntity player, Vec3d wpPos) {
+        if (doorWait > 0) doorWait--;
+        if (!player.isOnGround()) return false;
+        WorldView world = player.getEntityWorld();
+        Vec3d body = player.getEntityPos();
+        double dx = wpPos.x - body.x, dz = wpPos.z - body.z;
+        if (Math.max(Math.abs(dx), Math.abs(dz)) < 0.2) return false;
+        Direction ahead = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? Direction.EAST : Direction.WEST)
+                : (dz > 0 ? Direction.SOUTH : Direction.NORTH);
+        BlockPos feet = player.getBlockPos();
+        // Narrower than the body, so a leaf standing open along the side is not taken for one in front.
+        var front = player.getBoundingBox().contract(0.15, 0, 0.15)
+                .offset(ahead.getOffsetX() * 0.5, 0, ahead.getOffsetZ() * 0.5);
+        for (BlockPos cell : new BlockPos[]{feet.offset(ahead).up(), feet.offset(ahead), feet.up(), feet}) {
+            var state = world.getBlockState(cell);
+            boolean opens = state.getBlock() instanceof net.minecraft.block.FenceGateBlock
+                    || state.getBlock() instanceof net.minecraft.block.DoorBlock
+                    && !state.isOf(net.minecraft.block.Blocks.IRON_DOOR);
+            if (!opens) continue;
+            var shape = state.getCollisionShape(world, cell);
+            if (shape.isEmpty()) continue;
+            var leaf = shape.getBoundingBox().offset(cell);
+            if (!leaf.intersects(front)) continue;
+            var options = MinecraftClient.getInstance().options;
+            options.forwardKey.setPressed(false);
+            options.sprintKey.setPressed(false);
+            options.jumpKey.setPressed(false);
+            options.sneakKey.setPressed(false);
+            if (doorWait > 0) return true;
+            var aim = kaptainwutax.tungsten.path.movements.RotationHelper.calcRotationFromVec3d(player.getEyePos(),
+                    leaf.getCenter(), new kaptainwutax.tungsten.path.movements.Rotation(player.getYaw(), player.getPitch()));
+            WindMouseRotation.INSTANCE.setTarget(aim.getYaw(), aim.getPitch(), true);
+            if (player.raycast(4.5, 1.0F, false) instanceof net.minecraft.util.hit.BlockHitResult hit
+                    && hit.getBlockPos().equals(cell)
+                    && kaptainwutax.tungsten.helpers.BlockPlaceHelper.tryPlace(hit)) {
+                doorClicks++;
+                doorWait = DOOR_WAIT_TICKS;
+                Debug.logMessage("Walker: opening the door at " + cell.toShortString());
+            }
+            return true;
+        }
+        return false;
+    }
 
     private static double horizontalDist(Vec3d a, Vec3d b) {
         double dx = a.x - b.x;
