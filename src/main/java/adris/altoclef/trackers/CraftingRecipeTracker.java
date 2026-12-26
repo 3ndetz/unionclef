@@ -19,8 +19,12 @@ import java.util.List;
 public class CraftingRecipeTracker extends Tracker{
 
 
-    private final HashMap<Item, List<adris.altoclef.util.CraftingRecipe>> itemRecipeMap = new HashMap<>();
-    private final HashMap<adris.altoclef.util.CraftingRecipe, ItemStack> recipeResultMap = new HashMap<>();
+    private volatile HashMap<Item, List<adris.altoclef.util.CraftingRecipe>> itemRecipeMap = new HashMap<>();
+    private volatile HashMap<adris.altoclef.util.CraftingRecipe, ItemStack> recipeResultMap = new HashMap<>();
+    //#if MC >= 12111
+    //$$ /** The recipe book list the maps were built from; the book makes a new list whenever it changes. */
+    //$$ private Object builtFrom;
+    //#endif
 
     private boolean shouldRebuild;
 
@@ -101,7 +105,9 @@ public class CraftingRecipeTracker extends Tracker{
 
     @Override
     protected void updateState() {
+        //#if MC < 12111
         if (!shouldRebuild) return;
+        //#endif
 
         // rebuild once we are in game
         if (!AltoClef.inGame()) return;
@@ -131,10 +137,19 @@ public class CraftingRecipeTracker extends Tracker{
         //$$ // the claim.
         //$$ net.minecraft.client.network.ClientPlayerEntity player = MinecraftClient.getInstance().player;
         //$$ if (player == null || mod.getWorld() == null) return;
+        //$$ // THE BOOK GROWS DURING THE GAME, SO ONE BUILD IS NOT ENOUGH. A new player knows a
+        //$$ // handful of recipes and the server unlocks the rest as materials are picked up. Built
+        //$$ // once, the map kept the first handful for the whole session: in the first playthrough
+        //$$ // from an empty inventory (2026-12-27) stone tools and the shield stayed "unknown".
+        //$$ // refresh() replaces the list on every change, so comparing the reference is the check.
+        //$$ java.util.List<net.minecraft.client.gui.screen.recipebook.RecipeResultCollection> book =
+        //$$         player.getRecipeBook().getOrderedResults();
+        //$$ if (!shouldRebuild && book == builtFrom) return;
+        //$$ HashMap<Item, List<adris.altoclef.util.CraftingRecipe>> byItem = new HashMap<>();
+        //$$ HashMap<adris.altoclef.util.CraftingRecipe, ItemStack> results = new HashMap<>();
         //$$ net.minecraft.util.context.ContextParameterMap ctx =
         //$$         net.minecraft.recipe.display.SlotDisplayContexts.createParameters(mod.getWorld());
-        //$$ for (net.minecraft.client.gui.screen.recipebook.RecipeResultCollection col
-        //$$         : player.getRecipeBook().getOrderedResults()) {
+        //$$ for (net.minecraft.client.gui.screen.recipebook.RecipeResultCollection col : book) {
         //$$     for (net.minecraft.recipe.RecipeDisplayEntry entry : col.getAllRecipes()) {
         //$$         java.util.List<net.minecraft.recipe.display.SlotDisplay> ingredients;
         //$$         int width, height;
@@ -175,16 +190,20 @@ public class CraftingRecipeTracker extends Tracker{
         //$$         adris.altoclef.util.CraftingRecipe altoclefRecipe =
         //$$                 adris.altoclef.util.CraftingRecipe.newShapedRecipe(cells, result.getCount());
         //$$         if (altoclefRecipe == null) continue;
-        //$$         itemRecipeMap.computeIfAbsent(result.getItem(), k -> new ArrayList<>()).add(altoclefRecipe);
-        //$$         recipeResultMap.put(altoclefRecipe, result);
+        //$$         byItem.computeIfAbsent(result.getItem(), k -> new ArrayList<>()).add(altoclefRecipe);
+        //$$         results.put(altoclefRecipe, result);
         //$$     }
         //$$ }
         //$$ // NOTHING LEARNED IS NOT A REBUILD. The book arrives over the network a moment after the
         //$$ // world does, so an empty pass here means "too early", not "there are none" -- and
         //$$ // latching shouldRebuild = false on it would freeze the tracker empty forever, which is
         //$$ // exactly the bug being removed.
-        //$$ if (itemRecipeMap.isEmpty()) return;
-        //$$ itemRecipeMap.replaceAll((k, v) -> Collections.unmodifiableList(v));
+        //$$ if (byItem.isEmpty()) return;
+        //$$ byItem.replaceAll((k, v) -> Collections.unmodifiableList(v));
+        //$$ // Results first: a reader that already sees the new recipes must find their results.
+        //$$ recipeResultMap = results;
+        //$$ itemRecipeMap = byItem;
+        //$$ builtFrom = book;
         //$$ recipesKnown = itemRecipeMap.size();
         //$$ shouldRebuild = false;
         //#else
@@ -265,8 +284,10 @@ public class CraftingRecipeTracker extends Tracker{
        recipeResultMap.clear();
     }
 
+    //#if MC < 12111
     @Override
     protected boolean isDirty() {
         return shouldRebuild;
     }
+    //#endif
 }

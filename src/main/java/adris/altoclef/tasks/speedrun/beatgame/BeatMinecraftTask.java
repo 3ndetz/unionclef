@@ -426,7 +426,10 @@ public class BeatMinecraftTask extends Task {
                 a -> itemStorage.hasItem(Items.IRON_INGOT)
         ));
 
-        gatherResources.add(new CraftItemPriorityTask(300, mod.getCraftingRecipeTracker().getFirstRecipeTarget(Items.BUCKET, 2),
+        // From the catalogue, not the recipe book: a new player has not unlocked the bucket when this list
+        // is built, so the book gave a null recipe and the client crashed once six ingots were ready
+        // (first playthrough from an empty inventory, 2026-12-27).
+        gatherResources.add(new CraftItemPriorityTask(300, getRecipeTarget(Items.BUCKET, 2),
                 a -> itemStorage.getItemCount(Items.IRON_INGOT) >= 6)
         );
 
@@ -730,7 +733,11 @@ public class BeatMinecraftTask extends Task {
 
     // FIXME again, this is stupid.. but without a rewrite I cant use CraftingRecipeTracker due to the fact some recipes arent catalogued :')
     private RecipeTarget getRecipeTarget(Item item) {
-        ResourceTask task = TaskCatalogue.getItemTask(item, 1);
+        return getRecipeTarget(item, 1);
+    }
+
+    private RecipeTarget getRecipeTarget(Item item, int count) {
+        ResourceTask task = TaskCatalogue.getItemTask(item, count);
         if (task instanceof CraftInTableTask craftInTableTask) {
             return craftInTableTask.getRecipeTargets()[0];
         } else if (task instanceof CraftInInventoryTask craftInInventoryTask) {

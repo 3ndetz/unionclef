@@ -45,7 +45,10 @@ public class CraftingHelper {
     }
 
     private static boolean canCraftItemNow(AltoClef mod, List<ItemStack> inventoryStacks, CraftingRecipe recipe, HashSet<Item> alreadyChecked) {
-        Item recipeResult = mod.getCraftingRecipeTracker().getRecipeResult(recipe).getItem();
+        // The tracker rebuilds when the recipe book grows; a recipe taken just before that has no result now.
+        ItemStack known = mod.getCraftingRecipeTracker().getRecipeResult(recipe);
+        if (known == null) return false;
+        Item recipeResult = known.getItem();
 
         if (alreadyChecked.contains(recipeResult)) return false;
         alreadyChecked.add(recipeResult);

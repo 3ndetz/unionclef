@@ -1371,7 +1371,7 @@ def _run():
     # A CLIENT THAT LEFT THE GAME IS NOT A RUN (2026-10-26): the client crashed at t=448 s of a
     # 30-minute run (NPE in InventorySubTracker), sat offline for 25 minutes, and the verdict still
     # read PASS on the rung it had reached before the crash. Count consecutive offline polls.
-    offline_run=0; offline_max=0
+    offline_run=0; offline_max=0; _client_gone=False
     fps_samples = []
     _cp_last = time.time(); _cp_prefix = time.strftime("cp%m%d-%H%M") + LANE; _cp_series = []
 
@@ -1655,6 +1655,10 @@ def _run():
         except Exception as e:
             positions.observe(0, None, None)
             print(f"  poll error (client may be busy): {str(e)[:80]}")
+            # A crashed client takes its container with it. The first run from an empty inventory polled a
+            # stopped one for 24 minutes and kept saving the same spot (2026-12-27).
+            if "is not running" in str(e):
+                _client_gone = True
             # A frozen client leaves no crash report: on 2026-12-22 the render thread went silent for
             # 50 s and the process ended with status 0. SIGQUIT makes the JVM print every thread's
             # stack to its log and go on running.
@@ -1668,6 +1672,9 @@ def _run():
         # The normal logout, end snapshot and failed verdict still run.
         # The verdict is already FAIL at three offline polls, and a reconnect takes seconds. The
         # post16 run watched a title screen for an hour (2026-12-23).
+        if _client_gone:
+            print(f"  window ended: CLIENT CRASHED, container {CLIENT} is not running (docker logs {CLIENT})")
+            break
         if offline_run >= OFFLINE_POLLS_END:
             print(f"  window ended: the client has been out of the game for {offline_run} polls")
             break
