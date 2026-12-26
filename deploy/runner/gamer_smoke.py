@@ -20,6 +20,7 @@ from uctest.survival import (GATEWAY_SOURCE, INVENTORY_SOURCE, NetherEntry, Deat
                              ObjectiveSnapshots, PositionSamples, save_in_series,
                              ladder_advances, ladder_credit)
 import checkpoint as _cp
+import loadgate
 from uctest.saved_progress import saved_change, saved_progress
 print = functools.partial(print, flush=True)
 SPAWN_FILE=pathlib.Path(__file__).with_name("gamer_spawn.txt")
@@ -1422,6 +1423,7 @@ def _run():
     _objectives_seen = ObjectiveSnapshots(inv0, _initial_dimension)
     if entry.seen_nether:
         print("  run starts in the nether -- preserving the entry checkpoint")
+    _load, _overloaded = loadgate.Overload(), ""
     while time.time()-t0 < MINUTES*60:
         time.sleep(20)
         try:
@@ -1666,6 +1668,12 @@ def _run():
         if STOP_ON_DEATH and _lava_died[0]:
             print("  window ended after a confirmed death (--stop-on-death)")
             break
+        # The PC is shared. A saturated one stutters for its owner and gives 2 to 4 fps here, which
+        # measures nothing, so give it back; the end save below is the place to resume from.
+        _overloaded = _load.poll()
+        if _overloaded:
+            print(f"  window ended: the PC is overloaded ({_overloaded})")
+            break
         # Check for death before copying the next periodic save. The
         # objective capture above already resets this clock on success.
         if CP_EVERY and time.time() - _cp_last >= CP_EVERY * 60:
@@ -1828,6 +1836,8 @@ def _run():
     if fps_samples:
         ordered = sorted(fps_samples)
         med_fps = ordered[len(ordered) // 2]
+    if not ok and not died and _overloaded:
+        raise StandDown(f"the PC was overloaded: {_overloaded}")
     if not ok and not died and med_fps is not None and med_fps < HEALTHY_FPS_MIN:
         print(f"  client fps (median): {med_fps:.1f} over {len(fps_samples)} samples")
         raise StandDown(f"client starved: median {med_fps:.1f} fps < {HEALTHY_FPS_MIN}"
@@ -1840,6 +1850,8 @@ def _run():
 
 def main():
     """Own the gamer and recorder lifetime, including failed/terminated runs."""
+    if not loadgate.wait():
+        raise StandDown("the PC had no room for a run")
     try:
         return _run()
     finally:

@@ -12,12 +12,13 @@ recording (SIGINT to its ffmpeg) and copies it to reports/footage/<footage-name>
 from __future__ import annotations
 
 from uctest import process as subprocess
+import os
 import sys
 import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CLIENT = "uctest-mc-tester1"
+CLIENT = os.environ.get("UC_GAMER_CLIENT", "uctest-mc-tester1")
 
 
 def stop_runners() -> list[str]:

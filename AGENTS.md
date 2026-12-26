@@ -55,6 +55,10 @@ wrong, and this section exists so it never is again.
 > receive an exit event" and still exit. Never touch other projects' containers (`uberpersona-lab-*`
 > and the rest are live). The bench was once left running for two days after the work was done.
 >
+> ⛔⛔ **DO NOT CHOKE THE PC (operator 2026-12-27).** One heavy thing at a time (a lane, a build or a
+> render), only when `deploy/runner/loadgate.py` finds room, and stop idle containers at once. Limits and
+> what to do while waiting: **[docs/CHECKLIST.md, section 0b](docs/CHECKLIST.md)**.
+>
 > ⛔⛔ **PORT BARITONE'S LOGIC, DO NOT RE-INVENT IT (operator 2026-09-24).** baritone already hit the same
 > problems (hazards, powder snow, lava, falls, mining under yourself, mob danger). Before writing a
 > fix, find how baritone handles that case (`baritone/src/main/java`, source reference) and port that

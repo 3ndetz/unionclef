@@ -190,6 +190,7 @@ VIZ_OFF = {k: "false" for k in VIZ_SETTINGS}
 from uctest.recording import finish_recording
 from uctest.survival import disconnect_and_stop
 from uctest import bench_lock
+import loadgate
 
 
 def _rec_start(scn_id, dur, persp=0, bot=None):
@@ -915,6 +916,9 @@ def _main():
     results = []
     for cls in scenarios:
         for rep in range(args.repeat):
+            if not loadgate.wait():
+                print("  RUN_SUITE: INVALID — the PC had no room for a course")
+                raise SystemExit(2)
             # INTERLEAVED ARMS (rule 4r): odd runs carry the alternate pins, even runs do not, so
             # session drift lands on both arms equally instead of on whichever ran second.
             # SCN_ALT alternates too, or a --scn-alt-only series runs six arm-A runs and

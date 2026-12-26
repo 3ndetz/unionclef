@@ -72,12 +72,34 @@ where the trouble is. So:
    they need not wait for each other. A lane is a client container plus its server, picked by environment:
    `UC_GAMER_CLIENT`, `UC_GAMER_SERVER`, `UC_GAMER_HOST` (the server's network alias) and `UC_LANE` (a suffix
    for the recording and the periodic saves). `bench_lock.py` locks per client. Check `avg_fps` in every lane
-   and drop a lane when it falls under 24. Each lane needs its own `/mc-data` volume.
+   and drop a lane when it falls under 24. Section 0b decides whether a second lane may start at all. Each lane needs its own `/mc-data` volume.
 7. **Build from docker volumes, not from the Windows mount.** The same build took 16m28s on the bind mount and
    2m49s with the source, the Gradle home and the JDK in volumes. The mounted disk was the bottleneck.
 
 Machinery: `deploy/runner/checkpoint.py` (save / restore / list / budget / drop), `gamer_smoke.py --from`.
 Full history of the rule: section 4 item 7 ("Freeze the run where the trouble starts").
+
+---
+
+## 0b. ⛔⛔ LOAD: DO NOT CHOKE THE PC (operator, 2026-12-27)
+
+The bench shares one PC with its owner and with other projects. On 2026-12-24 two survival lanes, a
+build and two recordings ran together: both replays came out at 2 and 4 fps, so an hour of load measured
+nothing. On 2026-12-26 other programs alone held the CPU at 71 to 82% with the bench stopped.
+
+1. **Look first.** `python deploy/runner/loadgate.py` prints CPU, free RAM and free disk. A run or a build
+   starts only under 70% CPU with 16 GB of RAM and 40 GB of disk free. `gamer_smoke.py` and `run_suite.py`
+   wait for that themselves; start a build with `loadgate.py wait && ...`.
+2. **One heavy thing at a time**: one lane OR one build OR one render. A second lane only when the first one
+   runs at 24 fps or more and `loadgate.py` still finds room. Builds get `--cpus 4`.
+3. **Give the PC back.** `gamer_smoke.py` ends a run by itself, with its end save, after about two minutes above
+   95% CPU or under 8 GB of RAM. Wait for room and go on from that save. Never raise the limits to get a
+   run through.
+4. **While waiting, do light work**: read logs and recordings, read and write code, update the docs.
+5. **Stop idle containers at once.** Three idle clients still draw frames and took 3.3 cores for two days. Stop
+   a lane when its run ends unless the next run on it starts within minutes.
+6. Only your own load may be stopped. Other projects' processes and containers stay as they are.
+7. A run that reports under 13 fps is INVALID for behaviour; do not draw conclusions from its deaths.
 
 ---
 
