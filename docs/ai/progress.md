@@ -42,6 +42,10 @@ dragon, which hits them in passing. Not measured on the server.
 - `BeatMinecraftTask`: walk back to the known End portal after a supply trip. post44 wandered above it for five minutes.
 - `loadgate.py`: see CHECKLIST 0b.
 
+Courses on post49: `nav_door` 2/2 (0/2 on post42), `nav_iron_door`, `nav_flat`, `nav_shaft`, `nav_break`, `nav_staircase` passed once
+each. `nav_steep` 3/4: in one run the physics search ran out of its 500 ms, the best partial route was walked and the body went off
+the edge into the void. **Open.** The combat, craft and mob courses were not run on this build.
+
 ## 2026-12-22/23 - Fortress: the way in, the walls, the first blaze rod
 
 Branch `survival-fortress`. All replays are raw resumes on the seed 12345 world.
