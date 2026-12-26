@@ -653,7 +653,13 @@ def _run():
     grcon(f"kill {BOT}")
     time.sleep(3)
     py4j("cmd", c="@stop")          # a task surviving the death would fight the next run
-    wait_for("bot respawned", lambda: (py4j("gs").get("self") or {}).get("hp", 0) > 0, 120, 4)
+    def _respawned():
+        if (py4j("gs").get("self") or {}).get("hp", 0) > 0:
+            return True
+        # In a brand new world the mod left the death screen up for the whole two minutes (2026-12-27).
+        py4j("respawn")
+        return False
+    wait_for("bot respawned", _respawned, 120, 4)
     grcon(f"clear {BOT}")
     grcon(f"effect clear {BOT}")
     grcon("time set day")
