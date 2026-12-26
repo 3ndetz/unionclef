@@ -81,6 +81,14 @@ public class MovementProgressChecker {
             if (lastBreakingBlock == null || !lastBreakingBlock.equals(breakBlock)) {
                 lastMiningFraction = 0;
             }
+            // DIGGING IS NOT A STALL. A body mining its way to a cell stands still for longer than the
+            // grace: four stone blocks take three to five seconds. Counted as "in place", every attempt
+            // at a nether portal's last mould block was cut off one or two seconds into the dig, for six
+            // minutes (playthrough from an empty inventory, 2026-12-27). Only work on a block counts, so
+            // a body frozen or shimmying without mining is still caught.
+            if (fraction > lastMiningFraction && breakBlock != null && !WorldHelper.isAir(breakBlock)) {
+                ticksSinceMoved = 0;
+            }
             miningWork += Math.max(0, fraction - lastMiningFraction);
             lastMiningFraction = fraction;
             lastBreakingBlock = breakBlock == null ? null : breakBlock.toImmutable();

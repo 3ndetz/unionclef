@@ -413,7 +413,9 @@ public class TimeoutWanderTask extends Task implements ITaskRequiresGrounded {
                     setDebugState("Enclosed — escaping via FastPlanner (dig/build allowed)");
                     return null;
                 }
-                if (PlannedEscape.enclosed(mod) && PlannedEscape.tryStart(mod, "wander enclosed")) {
+                if (PlannedEscape.enclosed(mod) && PlannedEscape.tryStart(mod, "wander enclosed",
+                        // One block past the finish line of isFinished().
+                        distanceToWander + _wanderDistanceExtension + 1)) {
                     wanderEscapes++;
                     setDebugState("Enclosed — escaping via FastPlanner (dig/build allowed)");
                     return null;

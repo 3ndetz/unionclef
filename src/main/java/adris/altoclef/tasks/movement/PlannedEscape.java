@@ -46,11 +46,20 @@ public final class PlannedEscape {
      * driving an escape (freshly armed or still going), false when nothing could be armed.
      */
     public static boolean tryStart(AltoClef mod, String why) {
+        return tryStart(mod, why, Double.POSITIVE_INFINITY);
+    }
+
+    /**
+     * The same, climbing at most {@code maxClimb} blocks. A wander of five blocks wants five blocks: aimed
+     * at the surface from a mine at y=29 it dug and pillared to y=70 and back, again and again, beside
+     * the unfinished portal (2026-12-27).
+     */
+    public static boolean tryStart(AltoClef mod, String why, double maxClimb) {
         if (kaptainwutax.tungsten.task.FastNavigator.isActive()) return true;
         long now = System.currentTimeMillis();
         if (now - lastArmMs < 3000) return false;
         if (mod == null || mod.getPlayer() == null || mod.getWorld() == null) return false;
-        Vec3d goal = pickGoal(mod);
+        Vec3d goal = pickGoal(mod, maxClimb);
         if (goal == null) {
             escapeNoWhere++;
             return false;
@@ -70,7 +79,7 @@ public final class PlannedEscape {
         return true;
     }
 
-    private static Vec3d pickGoal(AltoClef mod) {
+    private static Vec3d pickGoal(AltoClef mod, double maxClimb) {
         Vec3d me = mod.getPlayer().getPos();
         net.minecraft.world.World w = mod.getWorld();
         lastPickWasLiveGoal = false;
@@ -94,7 +103,8 @@ public final class PlannedEscape {
             int top = w.getTopY(net.minecraft.world.Heightmap.Type.MOTION_BLOCKING, feet.getX(), feet.getZ());
             if (top > feet.getY() + 1) {
                 escapeToSurface++;
-                return new Vec3d(feet.getX() + 0.5, top, feet.getZ() + 0.5);
+                double y = Math.min(top, feet.getY() + Math.ceil(maxClimb));
+                return new Vec3d(feet.getX() + 0.5, y, feet.getZ() + 0.5);
             }
         }
         // 3. the nearest standable cell at least three blocks away
