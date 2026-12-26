@@ -4,8 +4,10 @@ import adris.altoclef.AltoClef;
 import adris.altoclef.tasks.movement.GetToBlockTask;
 import adris.altoclef.tasksystem.Task;
 import adris.altoclef.util.helpers.ItemHelper;
+import adris.altoclef.util.helpers.WorldHelper;
 import kaptainwutax.tungsten.helpers.BlockPlaceHelper;
 import kaptainwutax.tungsten.path.movements.Input;
+import kaptainwutax.tungsten.task.PillarTask;
 import net.minecraft.block.Block;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.item.BlockItem;
@@ -29,6 +31,7 @@ public class PlaceFromSpotTask extends Task {
 
     private final BlockPos stand, target;
     private final Block[] blocks;
+    private boolean climbing;
 
     public PlaceFromSpotTask(BlockPos stand, BlockPos target, Block... blocks) {
         this.stand = stand;
@@ -51,9 +54,23 @@ public class PlaceFromSpotTask extends Task {
         if (!there) {
             release(mod);
             BlockPlaceHelper.setWalkToBuild(true);
-            setDebugState("Getting to " + stand.toShortString());
-            return new GetToBlockTask(stand);
+            // A stand in the air is the top of a column. Asked for the top, the planner ran out of nodes at the
+            // foot of it and walked circles, two minutes of them (post47-a1, 2026-12-27). So: to the foot, and up.
+            BlockPos foot = foot(mod);
+            boolean inColumn = player.getBlockX() == stand.getX() && player.getBlockZ() == stand.getZ()
+                    && player.getY() > foot.getY() - 0.3 && player.getY() < stand.getY() - 0.3;
+            if (inColumn || PillarTask.isActive() && climbing) {
+                setDebugState("Building up to " + stand.toShortString());
+                if (!PillarTask.isActive() && player.isOnGround()) {
+                    climbing = PillarTask.startTo(stand.getY(), null, stand.getX(), stand.getZ());
+                }
+                return null;
+            }
+            climbing = false;
+            setDebugState("Getting to " + foot.toShortString());
+            return new GetToBlockTask(foot);
         }
+        stopClimb();
         BlockPlaceHelper.setWalkToBuild(false);
         release(mod);
         // Down at the edge too: everything around the stand is a drop.
@@ -73,6 +90,18 @@ public class PlaceFromSpotTask extends Task {
             BlockPlaceHelper.beginBatch(List.of(target), Registries.BLOCK.getId(held.getBlock()).toString());
         }
         return null;
+    }
+
+    /** The lowest free cell of the stand's column, down to six under it. */
+    private BlockPos foot(AltoClef mod) {
+        BlockPos foot = stand;
+        for (int i = 0; i < 6 && !WorldHelper.isSolidBlock(foot.down()); i++) foot = foot.down();
+        return WorldHelper.isSolidBlock(foot.down()) ? foot : stand;
+    }
+
+    private void stopClimb() {
+        if (climbing && PillarTask.isActive()) PillarTask.stop();
+        climbing = false;
     }
 
     private static void step(AltoClef mod, ClientPlayerEntity player, double dx, double dz) {
@@ -95,6 +124,7 @@ public class PlaceFromSpotTask extends Task {
 
     @Override
     protected void onStop(Task interruptTask) {
+        stopClimb();
         BlockPlaceHelper.clearQueue();
         BlockPlaceHelper.setWalkToBuild(true);
         release(AltoClef.getInstance());

@@ -1,6 +1,6 @@
 # Survival roadmap
 
-**Resumed on 22 December 2026** on branch `survival-fortress`. Current save: `repro-portalroom` (stronghold portal room, 20 HP, 13 eyes, 11 beds, obsidian, full armour). Goal of the stage: open the portal, kill the dragon with the beds and leave through the exit. [Measurements](ai/progress.md) · [General backlog](../TODOS.md) · [Bench rules](CHECKLIST.md) · [Navigation](NAVIGATION.md)
+**Resumed on 22 December 2026** on branch `survival-fortress`. **The game was beaten on 27 December 2026** (`dec27-beaten`, credits seen), as a chain of resumed saves. Goal of the stage: the same in one unaided run from an empty inventory. [Measurements](ai/progress.md) · [General backlog](../TODOS.md) · [Bench rules](CHECKLIST.md) · [Navigation](NAVIGATION.md)
 
 ## Where the run stopped on 17 December
 

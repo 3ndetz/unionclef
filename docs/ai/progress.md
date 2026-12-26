@@ -11,6 +11,14 @@
 | staged End | post45 | Alive for 12.5 minutes, no bed set off. |
 | staged End | post46 | One landing took the dragon from 200 to 76 health. The beds ran out and the crystals healed it. |
 | staged End | post47 | **Dragon killed** in 13 s of one landing with ten beds, two minutes after the start. Left through the exit, `seenCredits` 1. |
+| `repro-portalroom`, survival | post47 | Portal opened and entered in 46 s. Four minutes on the anchor column, half a minute in and out of breath, slain by the dragon at 339 s. Saved the arrival as `repro-endentry`. |
+| `repro-endentry`, survival | post48 | Ten beds, the dragon left with 52 health. Four of them went off while it was still immune from the one before. |
+| `repro-endentry`, survival | post49 | **Dragon killed with eight beds in ten seconds, out through the fountain, credits.** 2 min 15 s from the arrival, no death, 20 HP. `seenCredits` 0 before, 1 after. Saved as `dec27-beaten`. |
+
+**What this win is and is not.** It is the end of a chain of raw resumes. Every link from `dec23-rod1` on records no extra
+commands, no day lock and no forced weather. Failed attempts were replayed from the save before them, nights were skipped with
+`tick sprint` in some links, and saves older than the first rod have assistance in their ancestry (see the roadmap). One fight
+won out of three. A single unaided run from an empty inventory is still open.
 
 The staged End gives beds, food and the arrival platform. It is a drill for the fight, not survival evidence.
 
@@ -27,6 +35,9 @@ dragon, which hits them in passing. Not measured on the server.
 
 - `KillEnderDragonWithBedsTask.standOn` / `holding`: stand still at the spot, no rescue there, no block placed there.
 - The beds are timed by the damage the explosion would do to the head, not by distances tuned by eye. One log line per bed.
+- Beds at least 0.8 s apart, none placed into the dragon. A head hit takes about three quarters of the open-air sum.
+- `PlaceFromSpotTask`: walk to the foot of the column and pillar up in it. The planner, asked for the top, circled for minutes.
+- Breath on the waiting spot: wait 14 blocks aside. The landing approach is seen 20 to 37 s ahead.
 - A dropped bed is left alone while the dragon is down and another one is in the pack.
 - `BeatMinecraftTask`: walk back to the known End portal after a supply trip. post44 wandered above it for five minutes.
 - `loadgate.py`: see CHECKLIST 0b.
