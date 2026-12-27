@@ -55,6 +55,17 @@ before it, one death included. It does not count as the clean completion.
   own tunnel from 1332 s until it was stopped at 2200 s (`repro-pigwall`). Every new chain was dropped as a teleport, because the
   feet of the last one were never forgotten (post73; the false alarm is in most logs since post6). The loop went on: water was
   weighed by the nearest water block, no good for a bucket, and fetched from another one the other way (post74, out in 20 s).
+- post74 from `repro-pigwall`: portal, the Nether by 2100 s, three endermen killed, 2 of 14 pearls, 20 HP all the way, then slain by
+  an Enderman at 2415 s. Two causes. The iron gear was all or nothing (21 ingots): with 18 at hand and no more ore in sight the
+  raw iron went to the Nether in the pack, and the hunt was done with a stone sword and no armour. And the roof was left after
+  20 s without a target while two endermen provoked from it were still angry on another floor; they met the bot in the open.
+  post75: gear is made from the iron held once nothing is left to gather, and an angry enderman close by sends the bot back under
+  the last roof if it is within 16 blocks.
+- post75 from `repro-pigwall`: chestplate and leggings made from the 15 ingots in the pack and worn. In the Nether at 3135 s, burned
+  at 3186 s. The chunk had just loaded and its springs were let go: 72 open lava cells above y=32 in the save before, 818 after.
+  The route was dry when planned and led into a pit the flow was heading for (`repro-lavafall`).
+- post76: `LavaFront` runs the flow of lava seen to appear 15 s ahead and `RouteHazards` refuses those cells. From `repro-lavafall`
+  236 cells were seen coming, the bot went round them at 20 HP and had two pearls after 127 s. One run so far.
 - `nav_ghast_bridge` loses 3.1 HP to a fireball in one run of three, on post61 and post63 alike. Open.
 - `mob_endermen_alcove` fails on post49 and post52 alike ("two blocks deep with the roof intact"). The course needs a look.
 - Lava touched twice in three hours, for 4 and 1 HP. Left for later.

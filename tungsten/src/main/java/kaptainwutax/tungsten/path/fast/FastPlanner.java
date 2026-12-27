@@ -2251,6 +2251,10 @@ public final class FastPlanner {
         WorldView w = SEARCH_WORLD.get();
         if (w == null) return 0.0;
         BlockPos.Mutable s = new BlockPos.Mutable();
+        // Reached only while the body itself stands in the way of the flow (LavaFront.refuses).
+        if (kaptainwutax.tungsten.path.LavaFront.contains(x, y, z)) {
+            return ActionCosts.WALK_ONE_BLOCK_COST * LAVA_MARGIN_MULT;
+        }
         // ⛔ LAVA IS PRICED FOR WHAT A DRIFT INTO IT COSTS, NOT LIKE MAGMA (G108 nether, 2026-09-24).
         // One margin price for every hazard assumed the drift it prices costs the same everywhere.
         // It does not: a foot into magma is 1-2 health, a foot into lava in the nether is the run.

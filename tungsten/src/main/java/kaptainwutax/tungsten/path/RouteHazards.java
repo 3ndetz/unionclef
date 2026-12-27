@@ -197,6 +197,7 @@ public final class RouteHazards {
     public static boolean hazardAt(WorldView w, int x, int y, int z, BlockPos.Mutable s, BlockState state) {
         var breath = clouds;
         if (!breath.isEmpty() && breath.contains(BlockPos.asLong(x, y, z))) return true;
+        if (LavaFront.refuses(x, y, z)) return true;
         if (!hazard(state)) return false;
         // MovementHelper.java:420-431,461-466. Keep these out of generic
         // routes. A selected End portal can be approached over its frame.

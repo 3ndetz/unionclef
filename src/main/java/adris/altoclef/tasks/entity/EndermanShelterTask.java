@@ -88,6 +88,14 @@ public class EndermanShelterTask extends Task {
     private BlockPos base;
     private boolean braced;
     private BlockPos roof;
+    /**
+     * The last roof stood under. Left unused while endermen provoked from it were still angry two floors
+     * away, it was twelve blocks behind when they came, and the bot fought two of them in the open
+     * instead: 20 health gone in five seconds (2026-12-27).
+     */
+    private static volatile BlockPos lastRoof;
+    private static final int RETREAT_RANGE = 16, RETREAT_TRIGGER = 12;
+    private boolean retreating;
     private BlockPos awning;
     private BlockPos post;
     private Alcove alcove;
@@ -205,6 +213,7 @@ public class EndermanShelterTask extends Task {
             }
         }
         lastBase = base;
+        retreating = false;
         pillarStarts = 0;
         lastSearch = null;
         huntingGround = null;
@@ -367,6 +376,15 @@ public class EndermanShelterTask extends Task {
         }
         boolean searched = false;
         EndermanEntity near = base == null ? nearestTarget(mod) : null;
+        if (base == null && searchFrom == null && near != null && near.isAngry() && lastRoof != null
+                && near.squaredDistanceTo(mod.getPlayer()) < RETREAT_TRIGGER * RETREAT_TRIGGER
+                && lastRoof.isWithinDistance(feet, RETREAT_RANGE) && covered(world, lastRoof)) {
+            Debug.logMessage("Enderman shelter: angry one close, back under " + lastRoof.toShortString());
+            roof = lastRoof;
+            retreating = true;
+            lastInRangeMs = lastReachableMs = System.currentTimeMillis();
+            return useRoof(mod, feet);
+        }
         if (base == null && (System.currentTimeMillis() >= noSiteUntilMs
                 || (near != null && !searchedWithTarget)
                 || lastSearch == null || lastSearch.getSquaredDistance(feet) > 25)) {
@@ -656,8 +674,12 @@ public class EndermanShelterTask extends Task {
         var player = mod.getPlayer();
         if (feet.equals(roof) && player.isOnGround()) {
             holding = true;
+            retreating = false;
+            lastRoof = roof;
             return fight(mod);
         }
+        // Turning to fight on the way back is the fight in the open the roof is there to avoid.
+        if (retreating && underAttack(mod)) returningUnderRoof = fighting = true;
         // Baritone PathingBehavior.java:153-157 checks the current movement
         // before handing off. A solid floor alone (MovementTraverse.java:365-369)
         // is not a safe handoff in combat. In latchReturn tick 493 the feet

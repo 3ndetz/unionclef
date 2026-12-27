@@ -135,6 +135,12 @@ public class BeatMinecraftTask extends Task {
     private static final long IRON_GEAR_BUDGET_MS = 900_000L;
     private long ironGearSpentMs, ironGearLastMs;
     private boolean ironGearGivenUp;
+    /**
+     * Nothing left to gather: make what the iron at hand allows. The full set was all or nothing, and
+     * with no more ore in sight the bot took 15 raw iron, coal and cobblestone into the Nether and was
+     * killed there with a stone sword and no armour (2026-12-27).
+     */
+    private boolean gearFromHeldIron;
 
     private static boolean hasGearPiece(AltoClef mod, int piece) {
         return hasItem(mod, IRON_GEAR[piece]) || hasItem(mod, IRON_GEAR_BETTER[piece]);
@@ -145,6 +151,19 @@ public class BeatMinecraftTask extends Task {
         int iron = 0;
         for (int i = 0; i < IRON_GEAR.length; i++) {
             if (!hasGearPiece(mod, i)) iron += IRON_GEAR_COST[i];
+        }
+        return iron;
+    }
+
+    /** Ingots for the missing pieces the held iron covers, best first, after the tools have had theirs. */
+    private static int affordableIronGear(AltoClef mod) {
+        ItemStorageTracker items = mod.getItemStorage();
+        int left = items.getItemCount(Items.RAW_IRON) + items.getItemCount(Items.IRON_INGOT)
+                - Math.max(0, missingCoreIron(mod));
+        int iron = 0;
+        for (int i = 0; i < IRON_GEAR.length; i++) {
+            if (hasGearPiece(mod, i) || iron + IRON_GEAR_COST[i] > left) continue;
+            iron += IRON_GEAR_COST[i];
         }
         return iron;
     }
@@ -443,8 +462,8 @@ public class BeatMinecraftTask extends Task {
         for (int i = 0; i < IRON_GEAR.length; i++) {
             final int piece = i;
             gatherResources.add(new CraftItemPriorityTask(345 - i, getRecipeTarget(IRON_GEAR[i]),
-                    a -> !hasGearPiece(a, piece) && missingCoreIron(a) <= 1
-                            && itemStorage.getItemCount(Items.IRON_INGOT) >= IRON_GEAR_COST[piece]));
+                    a -> !hasGearPiece(a, piece) && itemStorage.getItemCount(Items.IRON_INGOT)
+                            >= IRON_GEAR_COST[piece] + (missingCoreIron(a) <= 1 ? 0 : missingCoreIron(a))));
         }
         gatherResources.add(new CraftItemPriorityTask(400, getRecipeTarget(Items.GOLDEN_HELMET), a -> itemStorage.getItemCount(Items.GOLD_INGOT) >= 5));
 
@@ -848,12 +867,16 @@ public class BeatMinecraftTask extends Task {
             boolean hasSufficientPickaxe = itemStorage.hasItem(Items.IRON_PICKAXE, Items.DIAMOND_PICKAXE);
 
             int neededIron = missingCoreIron(mod);
-            // The tools are made; the gear is smelted in one go, or as far as it got when time is up.
-            if (neededIron <= 1) {
+            if (gearFromHeldIron || ironGearGivenUp) {
+                int gear = affordableIronGear(mod);
+                if (gear > 0) neededIron = Math.max(0, neededIron) + gear;
+                else gearFromHeldIron = false;
+            }
+            // The tools are made; the gear is smelted in one go once there is iron for all of it.
+            else if (neededIron <= 1) {
                 int gear = missingIronGear(mod);
                 int raw = itemStorage.getItemCount(Items.RAW_IRON) + itemStorage.getItemCount(Items.IRON_INGOT);
-                if (gear > 0 && (raw >= gear + neededIron || ironGearGivenUp && raw >= 8)) neededIron += gear;
-                if (gear > 0 && ironGearGivenUp) neededIron = Math.min(neededIron, raw);
+                if (gear > 0 && raw >= gear + neededIron) neededIron += gear;
             }
 
             int count = itemStorage.getItemCount(Items.RAW_IRON);
@@ -2886,6 +2909,13 @@ public class BeatMinecraftTask extends Task {
                 if (needsBuildingMaterials(mod)) {
                     setDebugState("Collecting building materials.");
                     return buildMaterialsTask;
+                }
+                if (!gearFromHeldIron && !goToNetherTask.isActive() && affordableIronGear(mod) > 0
+                        && mod.getItemStorage().hasItem(Items.RAW_IRON)) {
+                    gearFromHeldIron = true;
+                    Debug.logMessage("No more iron to gather: making gear from what is held, "
+                            + affordableIronGear(mod) + " ingots' worth");
+                    return null;
                 }
                 // Then go to the nether.
                 setDebugState("Going to Nether");
