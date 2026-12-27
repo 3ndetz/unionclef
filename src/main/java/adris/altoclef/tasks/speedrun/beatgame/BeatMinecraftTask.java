@@ -1657,6 +1657,51 @@ public class BeatMinecraftTask extends Task {
         return tunnelPicks;
     }
 
+    /**
+     * Logs taken into the Nether. A stone pick lasts 65 blocks of tunnel, cobblestone is everywhere and
+     * wood is not: post82 (2026-12-27) wore out four picks on the way to the fortress and stood 19 blocks
+     * short of it with eight stacks of stone, no table and the nearest stem on the far side of a lava sea.
+     * Eight logs are three tables and the handles for ten picks.
+     */
+    private static final int NETHER_LOGS = 8;
+    private static final long WOOD_BUDGET_MS = 180_000, NO_PICK_PATIENCE_MS = 120_000;
+    private long woodSpentMs, woodLastMs, noPickSinceMs, noPickLastMs;
+    private Task netherWoodTask;
+    private Task backForWoodTask;
+
+    /** Wood for the trip while the budget lasts (cf. GOLD_BUDGET_S), or null. */
+    private Task woodForTheNether(AltoClef mod) {
+        if (goToNetherTask.isActive() || mod.getItemStorage().getItemCount(ItemHelper.LOG) >= NETHER_LOGS
+                || woodSpentMs > WOOD_BUDGET_MS) return null;
+        long now = System.currentTimeMillis();
+        if (now - woodLastMs < 5_000) woodSpentMs += now - woodLastMs;
+        woodLastMs = now;
+        if (woodSpentMs > WOOD_BUDGET_MS) {
+            Debug.logMessage("No " + NETHER_LOGS + " logs within " + WOOD_BUDGET_MS / 1000
+                    + " s; going to the nether with what there is");
+            return null;
+        }
+        if (netherWoodTask == null) netherWoodTask = TaskCatalogue.getItemTask("log", NETHER_LOGS);
+        return netherWoodTask;
+    }
+
+    /** No pick, nothing to make one of, and none come by in two minutes: back to where the trees are. */
+    private Task backForWood(AltoClef mod) {
+        if (backForWoodTask != null && isTaskRunning(mod, backForWoodTask)) return backForWoodTask;
+        backForWoodTask = null;
+        long now = System.currentTimeMillis();
+        boolean stranded = !mod.getItemStorage().hasItem(Items.STONE_PICKAXE, Items.IRON_PICKAXE,
+                Items.DIAMOND_PICKAXE, Items.NETHERITE_PICKAXE, Items.GOLDEN_PICKAXE, Items.WOODEN_PICKAXE)
+                && CraftInTableTask.missingLogsForSticks(mod, 2) > 0;
+        if (!stranded || now - noPickLastMs > 5_000) noPickSinceMs = now;
+        noPickLastMs = now;
+        if (!stranded || now - noPickSinceMs < NO_PICK_PATIENCE_MS) return null;
+        Debug.logMessage("Nether: no pickaxe and no wood for one, back to the Overworld for it");
+        woodSpentMs = 0;
+        backForWoodTask = new DefaultGoToDimensionTask(Dimension.OVERWORLD);
+        return backForWoodTask;
+    }
+
     private static int tunnelCuts(BlockPos here, BlockPos there) {
         return TunnelSupplies.cuts(there.getX() - here.getX(), there.getY() - here.getY(), there.getZ() - here.getZ());
     }
@@ -2934,6 +2979,12 @@ public class BeatMinecraftTask extends Task {
                     return TaskCatalogue.getItemTask(Items.WOODEN_PICKAXE, 1);
                 }
 
+                Task wood = woodForTheNether(mod);
+                if (wood != null) {
+                    setDebugState("Getting wood for the tools of the trip");
+                    return wood;
+                }
+
                 // ⛔ PIGLINS ATTACK A PLAYER WITH NO GOLD ON (2026-10-22). Measured from nether-fresh:
                 // "slain by Piglin", and a piglin fight that ended "fell from a high place", in runs
                 // that otherwise survived; the gold helmet was only ever made from gold that happened
@@ -3017,6 +3068,11 @@ public class BeatMinecraftTask extends Task {
                         setDebugState("Restocking food in the Nether");
                         return netherFoodTask;
                     }
+                }
+                Task trees = backForWood(mod);
+                if (trees != null) {
+                    setDebugState("Back to the Overworld for wood");
+                    return trees;
                 }
                 int stock = StorageHelper.calculateInventoryFoodScore();
                 boolean emergency = CollectFoodPriorityCalculator.needsEmergencyFood(mod);

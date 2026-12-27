@@ -82,7 +82,11 @@ before it, one death included. It does not count as the clean completion.
   its pickaxes, and ended swimming a flooded chamber between two air pockets (`repro-twopockets`).
 - post81: a dig begun under water counts against the breath even when it comes out dry. Same save: no more swimming to and fro, it
   dug up from y=35 to 58 instead.
-- post82: a portal more than 12 below and more than 24 away is approached over the ground. Running from `repro-overland`.
+- post82: a portal more than 12 below and more than 24 away is approached over the ground. From `repro-overland` the way back took five
+  minutes instead of over thirty. Fortress seen at 1534 s, 20 HP; the last pick broke 19 blocks short of its pier, under the lava
+  sea, with eight stacks of cobblestone, no table and no wood in reach (`repro-nopick`, ten minutes standing).
+- post83: 8 logs before the trip (three minutes at most), and with neither a pick nor wood for one for two minutes in the Nether the
+  bot goes back for it. From `repro-nopick` it left at 225 s and was 140 blocks nearer the portal 90 s later. Running.
 - `nav_ghast_bridge` loses 3.1 HP to a fireball in one run of three, on post61 and post63 alike. Open.
 - `mob_endermen_alcove` fails on post49 and post52 alike ("two blocks deep with the roof intact"). The course needs a look.
 - Lava touched twice in three hours, for 4 and 1 HP. Left for later.
