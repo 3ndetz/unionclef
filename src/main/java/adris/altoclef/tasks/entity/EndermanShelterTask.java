@@ -98,6 +98,15 @@ public class EndermanShelterTask extends Task {
     private boolean retreating;
     private BlockPos awning;
     private BlockPos post;
+    /**
+     * The roof block being placed. Its task walks to a stand of its own, and off the centre the roof asked
+     * for the centre again: the two took turns for ten minutes over one block, at 10 of 14 pearls (2026-12-27).
+     * So a placement once begun is kept, and a block that takes too long gives the site up.
+     */
+    private BlockPos roofBlock;
+    private Task roofPlacement;
+    private long roofBlockSinceMs, roofBlockTickMs;
+    private static final long ROOF_BLOCK_MS = 25_000;
     private Alcove alcove;
     private BlockPos excavated;
     private BlockPos lastSearch;
@@ -274,7 +283,21 @@ public class EndermanShelterTask extends Task {
                 lastInRangeMs = lastReachableMs = System.currentTimeMillis();
             } else {
                 BlockPos next = nextRoofBlock(mod, awning, post);
-                if (next != null && !underAttack(mod)) {
+                long now = System.currentTimeMillis();
+                if (next != null && (!next.equals(roofBlock) || now - roofBlockTickMs > 5_000)) {
+                    roofBlock = next;
+                    roofPlacement = null;
+                    roofBlockSinceMs = now;
+                }
+                roofBlockTickMs = now;
+                boolean late = next != null && now - roofBlockSinceMs > ROOF_BLOCK_MS;
+                if (late) Debug.logMessage("Enderman shelter: roof block " + next.toShortString()
+                        + " will not go in, giving " + awning.toShortString() + " up");
+                if (next != null && !late && !underAttack(mod)) {
+                    if (roofPlacement != null) {
+                        setDebugState("Building overhead cover");
+                        return roofPlacement;
+                    }
                     BlockPos stand = post != null && next.getX() == post.getX() && next.getZ() == post.getZ()
                             ? awning : next.down(2);
                     // BuilderProcess.java:511-525 tries a visible face before requesting
@@ -285,7 +308,8 @@ public class EndermanShelterTask extends Task {
                         return new GetToBlockTask(stand);
                     }
                     setDebugState("Building overhead cover");
-                    return new PlaceBlockTask(next, Blocks.NETHERRACK, Blocks.COBBLESTONE, Blocks.DIRT);
+                    roofPlacement = new PlaceBlockTask(next, Blocks.NETHERRACK, Blocks.COBBLESTONE, Blocks.DIRT);
+                    return roofPlacement;
                 }
                 rejected.add(awning);
             }

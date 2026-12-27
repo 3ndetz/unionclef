@@ -711,8 +711,12 @@ public final class FastPlanner {
         // A leg ashore is nearly all bridge. Priced as walking, the distance left says too little and
         // the search spreads over the sea: 9000 nodes in 250 ms did not cross twenty blocks of it.
         if (toShore) map.weight = bridgeBlockCost();
-        // A condition search may be the one for air itself; it takes what there is.
-        if (condition == null) map.airLimit = AIR_TICKS;
+        // A condition search with no heuristic is the one for air itself (GetToAirTask); it takes what
+        // there is. The others are ordinary routes to a region. They were let off as well, and the way
+        // back to a portal ("within 5 blocks of") dived 33 to 44 strokes from the only air pocket of a
+        // flooded cave, was turned round for air after eight, and dived again for ten minutes
+        // (post77, 2026-12-27).
+        if (condition == null || CELL_HEURISTIC.get() != null) map.airLimit = AIR_TICKS;
         Heap open = new Heap();
 
         Node startNode = map.get(start.getX(), start.getY(), start.getZ(), goal);

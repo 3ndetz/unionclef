@@ -548,12 +548,17 @@ public class PlaceBedAndSetSpawnTask extends Task {
     private BlockPos locateBedRegion(AltoClef mod, BlockPos origin) {
         final int SCAN_RANGE = 10;
 
+        // From the water only a site the water leads to. Any other is behind rock, and the hole that
+        // reaches it lets the water in: post77 (2026-12-27) kept choosing an air pocket sealed in the
+        // floor of a flooded cave.
+        java.util.Set<BlockPos> open = mod.getPlayer().isTouchingWater() ? openCells(origin, SCAN_RANGE) : null;
         BlockPos best = null;
         double bestScore = Double.POSITIVE_INFINITY;
         for (int x = origin.getX() - SCAN_RANGE; x < origin.getX() + SCAN_RANGE; ++x) {
             for (int z = origin.getZ() - SCAN_RANGE; z < origin.getZ() + SCAN_RANGE; ++z) {
                 for (int y = origin.getY() - SCAN_RANGE; y < origin.getY() + SCAN_RANGE; ++y) {
                     BlockPos attemptPos = new BlockPos(x, y, z);
+                    if (open != null && !open.contains(attemptPos.add(BED_PLACE_STAND_POS))) continue;
                     int work = stripWork(mod, attemptPos);
                     if (work < 0) continue;
                     double score = Math.sqrt(BlockPosVer.getSquaredDistance(attemptPos, mod.getPlayer().getPos()))
@@ -566,6 +571,36 @@ public class PlaceBedAndSetSpawnTask extends Task {
             }
         }
         return best;
+    }
+
+    /** The cells within {@code range} that air and water connect to {@code from}, digging nothing. */
+    private static java.util.Set<BlockPos> openCells(BlockPos from, int range) {
+        java.util.Set<BlockPos> seen = new java.util.HashSet<>();
+        java.util.ArrayDeque<BlockPos> queue = new java.util.ArrayDeque<>();
+        seen.add(from);
+        queue.add(from);
+        while (!queue.isEmpty()) {
+            BlockPos c = queue.poll();
+            for (Direction d : Direction.values()) {
+                BlockPos n = c.offset(d);
+                if (Math.abs(n.getX() - from.getX()) > range || Math.abs(n.getY() - from.getY()) > range
+                        || Math.abs(n.getZ() - from.getZ()) > range
+                        || WorldHelper.isSolidBlock(n) || !seen.add(n)) continue;
+                queue.add(n);
+            }
+        }
+        return seen;
+    }
+
+    /**
+     * Whether breaking {@code pos} lets a fluid in: one beside it or above it (baritone
+     * MovementHelper.java:110-114, avoidAdjacentBreaking).
+     */
+    private static boolean holdsBackFluid(AltoClef mod, BlockPos pos) {
+        for (Direction d : Direction.values()) {
+            if (d != Direction.DOWN && !mod.getWorld().getFluidState(pos.offset(d)).isEmpty()) return true;
+        }
+        return false;
     }
 
     /** One block of digging or filling costs as much as this many blocks of walking. */
@@ -595,7 +630,7 @@ public class PlaceBedAndSetSpawnTask extends Task {
                 BlockPos c = region.add(dx, dy, 1);
                 if (!mod.getWorld().getFluidState(c).isEmpty()) return -1;
                 if (WorldHelper.isSolidBlock(c)) {
-                    if (!WorldHelper.canBreak(c)) return -1;
+                    if (!WorldHelper.canBreak(c) || holdsBackFluid(mod, c)) return -1;
                     work++;
                 } else if (!WorldHelper.isAir(c) && !mod.getWorld().getBlockState(c).isReplaceable()) {
                     return -1;
