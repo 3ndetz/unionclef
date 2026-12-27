@@ -190,7 +190,10 @@ public final class MovementQueue {
                         && kaptainwutax.tungsten.path.PlaceRules.canPlace(w, d.below())) {
                     if (i > index) return false;
                     var src = traverse.getSrc();
-                    BlockPos feet = player.getBlockPos();
+                    // The feet as the route counts them, 0.1251 up (IPlayerContext.java playerFeet). On soul
+                    // sand getBlockPos is the sand itself: post63 (2026-12-27) refused the first plank of
+                    // its bridge from there 70 times in 20 s and stood on that corner until stopped.
+                    BlockPos feet = traverse.ctx.playerFeet();
                     return !(feet.equals(src) || feet.equals(d))
                             || !kaptainwutax.tungsten.helpers.RealPlacement.canPlaceAgainst(w, src.below());
                 }

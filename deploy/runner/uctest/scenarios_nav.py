@@ -1386,6 +1386,22 @@ class NavSoulBridge(NavLavaBridge):
         yield from NavLava.judge(self, ctx)
 
 
+class NavSoulCorner(NavLavaBridge):
+    """Off soul sand with a wall to place against: no pillar, the first plank goes on the wall (post63)."""
+    id = "nav_soul_corner"
+    duration = 60
+
+    def course(self, arena, ctx):
+        arena._fill(-4, FLOOR_Y, -5, 14, FLOOR_Y, 5, "lava")
+        arena._fill(0, STAND_Y, 0, 0, self.start_y - 1, 0, "soul_sand")
+        arena._fill(0, self.start_y - 1, 1, 1, self.start_y + 3, 1, "netherrack")
+        arena._fill(7, self.start_y - 1, -2, 14, self.start_y - 1, 2, "netherrack")
+        return (12, self.start_y, 0)
+
+    def judge(self, ctx):
+        yield from NavLava.judge(self, ctx)
+
+
 class NavLipCancel(NavLavaBridge):
     """The route is taken away while the body leans over the lava, up to six times on one bridge.
 
@@ -1996,4 +2012,4 @@ class NavIronDoor(NavDoor):
 
 SCENARIOS = [NavFlat, NavExploreChunks, NavExploreBend, NavBridgeGoal, NavNearCell, NavFollowLoaded, NavFollowRidges, NavFollowLava, NavStaircase, NavSteep, NavGaps, NavVineGap, NavDescend, NavCliff,
              NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavShaft, NavShaftOne, NavBridge, NavHazard,
-             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBendHigh, NavLavaBridge, NavOverhangBridge, NavSoulBridge, NavLipCancel, NavGhastBridge, NavBlazeBridge, NavLavaRestock, NavLavaCoast, NavLavaAscent, NavLavaDescent, NavLavaTurn, NavLavaLip, NavLavaRejoin, NavPowder, NavPowderPit, NavGravelFloor, NavGravelSupported, NavTunnel, NavDoor, NavIronDoor]
+             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBendHigh, NavLavaBridge, NavOverhangBridge, NavSoulBridge, NavLipCancel, NavGhastBridge, NavBlazeBridge, NavLavaRestock, NavLavaCoast, NavSoulCorner, NavLavaAscent, NavLavaDescent, NavLavaTurn, NavLavaLip, NavLavaRejoin, NavPowder, NavPowderPit, NavGravelFloor, NavGravelSupported, NavTunnel, NavDoor, NavIronDoor]
