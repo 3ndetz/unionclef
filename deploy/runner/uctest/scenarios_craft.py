@@ -3228,18 +3228,18 @@ class LavaBoxedSource(LavaFarLake):
 class CraftTunnelPack(CraftTable):
     """tunnelJunk. A table out of a full pack while standing in a one-wide tunnel.
 
-    post52-b1 stood ten minutes here: a piece of junk thrown to make room lands at the bot's own
-    feet, and the next piece lying there takes the freed cell before the table does. The arena is
+    post52-b1 stood ten minutes here, throwing the planks out of the recipe to make room for the
+    table. Stone is kept as building blocks below 64, so the picker went on to the next cells. The arena is
     a dead-end pocket, so nothing thrown can roll out of pickup range, and litter already lies
     there: the two cells the planks leave are taken before the table is out of the grid.
     """
     id = "craft_tunnel_pack"
     duration = 45
     bot_kit = []
-    stock = {"granite": 2, "stone_axe": 1, "birch_planks": 2, "dark_oak_planks": 2, "ender_pearl": 16,
+    stock = {"granite": 2, "stone_axe": 1, "birch_planks": 2, "dark_oak_planks": 4, "ender_pearl": 16,
              "chicken": 1, "warped_fungus": 1, "white_wool": 1, "iron_sword": 1,
              "cooked_porkchop": 5, "coal": 12, "raw_iron": 5, "red_mushroom": 2,
-             "cobblestone": 128, "golden_helmet": 1, "bucket": 1, "flint_and_steel": 1,
+             "cobblestone": 65, "golden_helmet": 1, "bucket": 1, "flint_and_steel": 1,
              "big_dripleaf": 7, "porkchop": 3, "fire_charge": 2, "raw_gold": 1, "gravel": 1,
              "blaze_rod": 4, "clay_ball": 96, "cooked_chicken": 5, "water_bucket": 1,
              "andesite": 3, "stick": 3, "pale_moss_carpet": 4, "azalea": 4,
@@ -3262,7 +3262,7 @@ class CraftTunnelPack(CraftTable):
             raise RuntimeError("expected 36 occupied slots")
         for item in ("gravel", "tuff", "sand", "calcite", "leaf_litter", "clay"):
             r.cmd(f'summon item 0.5 {STAND_Y} 0.5 {{Item:{{id:"minecraft:{item}",count:1}},PickupDelay:0s}}')
-        ctx.bot.cmd("@get crafting_table")
+        ctx.bot.cmd("@get stone_pickaxe")   # the table is made on the way, as in the run
 
     def drive_tick(self, ctx, elapsed):
         if "table_at" not in ctx.geo and _has(ctx, "crafting_table"):

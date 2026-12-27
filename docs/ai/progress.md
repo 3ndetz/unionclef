@@ -15,9 +15,9 @@ before it, one death included. It does not count as the clean completion.
 | `post52-b1` | post52 | 16 pearls, 30 min looking for the fortress, 4 of 7 rods, home for food, jammed crafting a table in a tunnel. |
 
 - The fortress search went to the nearest unseen chunk and turned away 180 blocks short of the fortress.
-- A full pack in a one-wide tunnel: junk thrown out lay underfoot and took the freed cell before the table did, for ten minutes.
-  `craft_tunnel_pack` passes on the old build too, so it guards the swap and does not reproduce the jam. Its save is
-  `cp1227-0359b-t5521`.
+- A full pack: the junk picker walked every cell on screen, crafting grid included, and threw the planks out of the recipe to
+  make room for the table. Ten minutes in place (`cp1227-0359b-t5521`). The first guess, junk underfoot taking the freed cell,
+  was not enough: post53 still jammed there. `craft_tunnel_pack` fails 2/2 on post52 and passes 2/2 on post54 in 2.6 s.
 - `mob_endermen_alcove` fails on post49 and post52 alike ("two blocks deep with the roof intact"). The course needs a look.
 - Lava touched twice in three hours, for 4 and 1 HP. Left for later.
 
@@ -29,7 +29,8 @@ before it, one death included. It does not count as the clean completion.
 - The pick stays in hand on the way to a placement. Endermen are not chased, and a hidden angry one still counts for 12 s.
 - `StructureGrid`: the nether is searched by the 27x27-chunk cells its structures are placed in. Simulated over 300 worlds:
   1111 blocks on average against 1498.
-- `ReceiveCraftingOutputSlotTask`: with a full pack the result swaps places with a junk stack.
+- `StorageHelper.getGarbageSlot` offers cells of the player's own pack only. With a full pack the crafted item swaps places
+  with a junk stack.
 - [Load discipline](../CHECKLIST.md): one heavy job at a time, behind `loadgate.py`.
 
 ## 2026-12-24/27 - Stronghold, the End portal and the first beds on the dragon

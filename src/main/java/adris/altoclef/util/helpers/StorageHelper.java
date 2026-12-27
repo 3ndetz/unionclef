@@ -291,7 +291,24 @@ public class StorageHelper {
         return canDrop ? Optional.of(Slot.UNDEFINED) : Optional.empty();
     }
 
-    // Gets a slot with an item we can throw away
+    /**
+     * A cell of the player's own pack: not the crafting grid, not the chest on screen, not the cursor.
+     */
+    public static boolean isPackCell(AltoClef mod, Slot slot) {
+        var player = mod.getPlayer();
+        if (player == null) return false;
+        var handler = player.currentScreenHandler;
+        int index = slot.getWindowSlot();
+        return index >= 0 && index < handler.slots.size()
+                && handler.getSlot(index).inventory == player.getInventory();
+    }
+
+    /**
+     * Gets a slot with an item we can throw away, always one of our own pack. Baritone
+     * InventoryBehavior.java:94-130 only ever looks at the pack. This walked every cell on screen,
+     * the crafting grid among them: with a full pack post52-b1 threw the plank out of the recipe to
+     * make room for the table it made, which frees nothing, and did it for ten minutes.
+     */
     public static Optional<Slot> getGarbageSlot(AltoClef mod) {
         // Throwaway items, but keep a few for building.
         Slot throwawayStackSlot = null;
@@ -300,8 +317,7 @@ public class StorageHelper {
         int totalBlockCount = 0;
         if (!mod.getItemStorage().getSlotsWithItemPlayerInventory(false, mod.getModSettings().getThrowawayItems(mod)).isEmpty()) {
             for (Slot slot : mod.getItemStorage().getSlotsWithItemPlayerInventory(false, mod.getModSettings().getThrowawayItems(mod))) {
-                // Our cursor slot is NOT a garbage slot
-                if (Slot.isCursor(slot))
+                if (!isPackCell(mod, slot))
                     continue;
                 ItemStack stack = StorageHelper.getItemStackInSlot(slot);
                 if (!ItemHelper.canThrowAwayStack(mod, stack))
@@ -335,6 +351,8 @@ public class StorageHelper {
         //#endif
 
         for (Slot slot : PlayerSlot.getCurrentScreenSlots()) {
+            if (!isPackCell(mod, slot))
+                continue;
             ItemStack stack = StorageHelper.getItemStackInSlot(slot);
             if (!ItemHelper.canThrowAwayStack(mod, stack))
                 continue;
@@ -401,7 +419,7 @@ public class StorageHelper {
                     }
                 }
                 // Throw away-able slots are good!
-                if (ItemHelper.canThrowAwayStack(mod, stack)) {
+                if (isPackCell(mod, slot) && ItemHelper.canThrowAwayStack(mod, stack)) {
                     possibleSlots.add(slot);
                 }
                 if (ItemVer.isFood(stack)) {

@@ -46,10 +46,9 @@ public class ReceiveCraftingOutputSlotTask extends Task implements ITaskUsesCraf
     private static boolean canHold(AltoClef mod, Slot slot, ItemStack result) {
         var player = mod.getPlayer();
         var handler = player.currentScreenHandler;
-        int index = slot.getWindowSlot();
-        if (index < 0 || index >= handler.slots.size()) return false;
-        var cell = handler.getSlot(index);
-        return cell.inventory == player.getInventory() && cell.canTakeItems(player)
+        if (!StorageHelper.isPackCell(mod, slot)) return false;
+        var cell = handler.getSlot(slot.getWindowSlot());
+        return cell.canTakeItems(player)
                 && cell.canInsert(result) && result.getCount() <= cell.getMaxItemCount(result);
     }
 
