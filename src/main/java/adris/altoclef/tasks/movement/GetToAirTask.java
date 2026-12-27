@@ -5,6 +5,7 @@ import adris.altoclef.control.Nav;
 import adris.altoclef.tasks.construction.DestroyBlockTask;
 import adris.altoclef.tasksystem.Task;
 import kaptainwutax.tungsten.helpers.PlayerFit;
+import kaptainwutax.tungsten.path.movements.Input;
 import kaptainwutax.tungsten.path.movements.MovementSwim;
 import kaptainwutax.tungsten.task.FastNavigator;
 import net.minecraft.entity.EntityPose;
@@ -98,10 +99,13 @@ public final class GetToAirTask extends Task {
             // Keep the recovered air pocket until oxygen is full. The survival
             // chain's existing float input holds the head above the surface.
             if (FastNavigator.isActive()) FastNavigator.stop();
+            releaseForward(mod);
             setDebugState("Replenishing air");
             return null;
         }
         var world = mod.getWorld();
+        if (riseInOwnColumn(mod, world)) return null;
+        releaseForward(mod);
         // Port baritone/behavior/PathingBehavior.java:196-224: keep a live
         // route to its goal until execution ends, rather than reprice it each
         // tick. In both retained dry-entry tunnel traces, ground bobbing makes
@@ -238,8 +242,58 @@ public final class GetToAirTask extends Task {
         return null;                                                      // all water for 12: swim up
     }
 
+    /** How far up its own column the body looks for air to rise into. */
+    private static final int RISE_SCAN = 3;
+    /** Off the column's centre by more than this, the 0.6 wide box may still be under a neighbour. */
+    private static final double COLUMN_SLACK = 0.15;
+    private boolean pushingForward;
+
+    /**
+     * Air right above in the body's own column: get under it and float up. A route has nothing to say
+     * here, it ends in the column the body is in: post78 (2026-12-27) drowned a tenth of a block below the
+     * surface, its box half under the block beside the shaft, while the navigator answered "arrived"
+     * once a second. JUMP in a liquid is baritone's Movement.java:124-127.
+     */
+    private boolean riseInOwnColumn(AltoClef mod, WorldView world) {
+        var player = mod.getPlayer();
+        double eyes = player.getEyeHeight(EntityPose.STANDING);
+        BlockPos feet = player.getBlockPos();
+        boolean air = false;
+        for (int i = 0; i <= RISE_SCAN && !air; i++) {
+            BlockPos c = feet.up(i);
+            if (!world.getBlockState(c).getCollisionShape(world, c).isEmpty()) break;
+            air = canBreatheAt(world, c, eyes);
+        }
+        if (!air) return false;
+        if (FastNavigator.isActive()) FastNavigator.stop();
+        mod.getInputControls().hold(Input.JUMP);
+        double dx = feet.getX() + 0.5 - player.getX(), dz = feet.getZ() + 0.5 - player.getZ();
+        if (Math.max(Math.abs(dx), Math.abs(dz)) > COLUMN_SLACK) {
+            float yaw = (float) Math.toDegrees(-Math.atan2(dx, dz));
+            kaptainwutax.tungsten.util.WindMouseRotation.INSTANCE.setTarget(yaw, 0);
+            if (Math.abs(net.minecraft.util.math.MathHelper.wrapDegrees(player.getYaw() - yaw)) < 45) {
+                mod.getInputControls().hold(Input.MOVE_FORWARD);
+                pushingForward = true;
+            } else {
+                releaseForward(mod);
+            }
+        } else {
+            releaseForward(mod);
+        }
+        setDebugState("Rising into the air above");
+        return true;
+    }
+
+    private void releaseForward(AltoClef mod) {
+        if (!pushingForward) return;
+        pushingForward = false;
+        mod.getInputControls().release(Input.MOVE_FORWARD);
+    }
+
     @Override
     protected void onStop(Task interruptTask) {
+        releaseForward(AltoClef.getInstance());
+        AltoClef.getInstance().getInputControls().release(Input.JUMP);
         Nav.cancelAll();
     }
 

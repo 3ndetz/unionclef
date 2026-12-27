@@ -71,7 +71,13 @@ before it, one death included. It does not count as the clean completion.
 - post77: a roof placement once begun is kept, and a block not in after 25 s gives the site up. From `repro-rooftug` all 14 pearls
   at 891 s, 20 HP, back in the Overworld; the give-up itself never fired. Then it dug into a flooded cave at y=31 and dived out of
   the only air pocket again and again for ten minutes (`repro-floodpocket`): condition searches had no breath limit.
-- post78: every search but the one for air keeps the breath limit, and a bed site must be one the water leads to. Running.
+- post78: every search but the one for air keeps the breath limit, and a bed site must be one the water leads to.
+  From `repro-floodpocket` it drowned after 50 s inside the pocket: box half under the block beside the shaft, eyes a tenth below
+  the surface, the navigator answering "arrived" once a second.
+- post79: `GetToAirTask` centres the body in its own column and floats up when there is air above it. Same save: 20 HP, breathing,
+  still no way out, because from deep water the planner offered no dig.
+- post80: afloat with the head out the planner may cut the bank to a step, and digging without footing costs five times as much.
+  Same save: out of the shaft within 45 s, bed placed in the dry tunnel, digging up at 20 HP. One run; water courses not rerun yet.
 - `nav_ghast_bridge` loses 3.1 HP to a fireball in one run of three, on post61 and post63 alike. Open.
 - `mob_endermen_alcove` fails on post49 and post52 alike ("two blocks deep with the roof intact"). The course needs a look.
 - Lava touched twice in three hours, for 4 and 1 HP. Left for later.

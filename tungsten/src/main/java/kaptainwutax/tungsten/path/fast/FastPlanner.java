@@ -862,6 +862,16 @@ public final class FastPlanner {
                     // ahead of this branch sent a swimming start through ground expansion
                     // and cost nav_water, 14/14 -> 13/14. The gate caught it.
                     special(world, current, goal, map, open, scratch);
+                    // Afloat with the head out, the bank may still be cut down to a step. Without it a
+                    // flooded shaft with its lip two above the water had no way out but the way under
+                    // it (post77, 2026-12-27).
+                    if (isWater(world, current.x, current.y, current.z, scratch)
+                            && !isWater(world, current.x, current.y + 1, current.z, scratch)) {
+                        for (int[] d : CARDINALS) {
+                            breakStair(world, current, d[0], d[1], 1, goal, map, open, scratch);
+                            breakThrough(world, current, d[0], d[1], goal, map, open, scratch);
+                        }
+                    }
                     continue;
                 }
                 // THE START CELL IS WHERE THE BOT IS STANDING -- DO NOT REFUSE TO PLAN FROM IT.
@@ -1572,9 +1582,10 @@ public final class FastPlanner {
      * tunnel into one, ran short of air at the first block and came back, every thirty seconds.
      */
     private static double wetDig(WorldView world, Node from, BlockPos.Mutable scratch) {
-        if (!isWater(world, from.x, from.y + 1, from.z, scratch)) return 1;
+        double times = isWater(world, from.x, from.y + 1, from.z, scratch) ? 5 : 1;
+        if (!isWater(world, from.x, from.y, from.z, scratch)) return times;
         scratch.set(from.x, from.y, from.z);
-        return Double.isNaN(PlayerFit.supportTop(world, scratch)) ? 25 : 5;
+        return Double.isNaN(PlayerFit.supportTop(world, scratch)) ? times * 5 : times;
     }
 
     /** Mining time for the two body cells at (nx, y, nz), added to {@code plan}; negative when one cannot go. */
