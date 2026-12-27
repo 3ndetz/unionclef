@@ -146,6 +146,10 @@ public class DefaultGoToDimensionTask extends Task {
         return preparePortal;
     }
 
+    /** A portal deeper than this under the body and farther than this away is approached over the ground. */
+    private static final int OVERLAND_DEPTH = 12, OVERLAND_RANGE = 24;
+    private boolean overland;
+
     private Task approachKnownPortal(AltoClef mod, Dimension source, Dimension destination) {
         // GetToBlockProcess.java:198-208 retains known positions and gives
         // portal entry its own goal. groveA travelled 153 blocks for food,
@@ -159,6 +163,19 @@ public class DefaultGoToDimensionTask extends Task {
             if (last.isEmpty()) return null;
             BlockPos portal = last.get();
             if (!mod.getChunkTracker().isChunkLoaded(portal)) {
+                // Over the ground first, down at the portal. A block of depth is worth as much to the
+                // search as a block of distance, so from the surface it dug down at once and tunnelled
+                // 300 blocks at the portal's level: post80 (2026-12-27) spent half an hour in it on worn
+                // out pickaxes and flooded caves.
+                BlockPos at = mod.getPlayer().getBlockPos();
+                double dx = portal.getX() - at.getX(), dz = portal.getZ() - at.getZ();
+                boolean far = dx * dx + dz * dz > OVERLAND_RANGE * OVERLAND_RANGE;
+                overland = far && source == Dimension.OVERWORLD
+                        && (overland || at.getY() > portal.getY() + OVERLAND_DEPTH);
+                if (overland) {
+                    setDebugState("Overland to above the last portal");
+                    return new GetToXZTask(portal.getX(), portal.getZ());
+                }
                 setDebugState("Returning to last portal in " + source);
                 return new GetWithinRangeOfBlockTask(portal, 5);
             }

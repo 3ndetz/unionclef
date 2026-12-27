@@ -2336,6 +2336,13 @@ public final class FastPlanner {
                     ? kaptainwutax.tungsten.path.movements.MovementSwim.STEP_COST_TICKS : edgeCost);
             if (airless > map.airLimit) { planAirless++; return; }
         }
+        // A dig from under the water that comes out dry is still held on the breath it began with. post80
+        // (2026-12-27) swam a flooded chamber to cut a stair out of its far wall, had to turn back for air
+        // before the first block gave, and did so every fifteen seconds for ten minutes.
+        else if (from.airless > 0 && toBreak != null && from.airless + edgeCost > map.airLimit) {
+            planAirless++;
+            return;
+        }
         next.airless = airless;
         next.cost = tentative;
         next.combined = tentative + next.heuristic * map.weight;

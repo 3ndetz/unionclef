@@ -78,6 +78,11 @@ before it, one death included. It does not count as the clean completion.
   still no way out, because from deep water the planner offered no dig.
 - post80: afloat with the head out the planner may cut the bank to a step, and digging without footing costs five times as much.
   Same save: out of the shaft within 45 s, bed placed in the dry tunnel, digging up at 20 HP. One run; water courses not rerun yet.
+  Then an hour for the way back to the portal: from the surface it dug down at once and tunnelled at the portal's level, wore out
+  its pickaxes, and ended swimming a flooded chamber between two air pockets (`repro-twopockets`).
+- post81: a dig begun under water counts against the breath even when it comes out dry. Same save: no more swimming to and fro, it
+  dug up from y=35 to 58 instead.
+- post82: a portal more than 12 below and more than 24 away is approached over the ground. Running from `repro-overland`.
 - `nav_ghast_bridge` loses 3.1 HP to a fireball in one run of three, on post61 and post63 alike. Open.
 - `mob_endermen_alcove` fails on post49 and post52 alike ("two blocks deep with the roof intact"). The course needs a look.
 - Lava touched twice in three hours, for 4 and 1 HP. Left for later.
