@@ -41,6 +41,16 @@ before it, one death included. It does not count as the clean completion.
 - `post65-b1` had 13 eyes and turned back to the nether at 11: thrown eyes were picked up only below twelve, and the resume had
   cost two more throws. There it took a pillar on its own bridge for a shore, dug the bridge away and burned at 1089 s. post66
   tells a shore by the rock around it (5 to 14 blocks on a bridge, 25 and up on a shore) and crosses from `repro-bridgeend`.
+- post66 went for the stronghold and lost two stretches of eight and ten minutes afloat in a pond at (-101, 61, -921): the clear
+  of a block in the way resets the stuck check every tick, so it never ended while the waves kept the aim off. It also spent the
+  night's 90 s of sleep circling the same pond with eleven beds. post67 left the pond in ten minutes and slept (`repro-waterdig`).
+- 110 blocks from the portal the bot stood ten minutes in a flooded tunnel (`repro-swimstuck`). Four causes, one under the other:
+  a stream held the box against a corner (post68); the search did not know that digging under water is five times slower, nor
+  that a breath ends (post69 to post71); and it was not allowed to break a block beside the stream round its own feet, so the
+  straight way on did not exist (post72). A printed plan showed the last one; three builds before it were guesses.
+- **post72 finished the chain**: portal lit with nine eyes, dragon killed by ten beds in one landing (200 to 0 in 15 s), out through
+  the fountain at 20 HP, `seenCredits` 1 (`dec27-beaten-chain`). From an empty inventory, but across resumed saves and fixed
+  builds; the save counts one death. A run in one go is still to be shown.
 - `nav_ghast_bridge` loses 3.1 HP to a fireball in one run of three, on post61 and post63 alike. Open.
 - `mob_endermen_alcove` fails on post49 and post52 alike ("two blocks deep with the roof intact"). The course needs a look.
 - Lava touched twice in three hours, for 4 and 1 HP. Left for later.
