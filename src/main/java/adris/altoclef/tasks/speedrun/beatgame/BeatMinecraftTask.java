@@ -456,7 +456,9 @@ public class BeatMinecraftTask extends Task {
             if (itemStorage.hasItem(Items.WATER_BUCKET) || hasItem(mod, Items.WATER_BUCKET))
                 return pair;
 
-            Optional<BlockPos> optionalPos = mod.getBlockScanner().getNearestBlock(Blocks.WATER);
+            Optional<BlockPos> optionalPos = mod.getBlockScanner().getNearestBlock(
+                    pos -> adris.altoclef.tasks.resources.CollectBucketLiquidTask.isSafeSource(mod, Blocks.WATER, pos),
+                    Blocks.WATER);
             if (optionalPos.isEmpty()) return pair;
 
             double distance = Math.sqrt(BlockPosVer.getSquaredDistance(optionalPos.get(),mod.getPlayer().getPos()));

@@ -1072,6 +1072,13 @@ public final class MovementQueue {
         ticksAway = 0;
         costEstimateIndex = -1;
         currentCostEstimate = MAX_COST_ESTIMATE;
+        // The feet of the last chain's last tick say nothing about this one. fresh-post72 (2026-12-27): the
+        // walker had carried the body fifteen blocks since then, every new chain read that as a teleport and
+        // was dropped on its first tick, and the way round a wall was given up fifty times in a quarter of an hour.
+        BetterBlockPos startFeet = movements.get(0).ctx.playerFeet();
+        if (lastTickFeet != null && Math.sqrt(startFeet.distanceSq(lastTickFeet)) > TELEPORT_JUMP) {
+            lastTickFeet = startFeet;
+        }
         running = true;
         qStarted++;
         // Latch where the body is as this chain begins; qBurnedInPlace is measured against it.

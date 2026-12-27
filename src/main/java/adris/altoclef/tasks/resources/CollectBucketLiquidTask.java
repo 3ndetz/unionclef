@@ -87,6 +87,46 @@ public class CollectBucketLiquidTask extends ResourceTask {
         return result;
     }
 
+    /**
+     * Whether a bucket can be filled from this block. Shared with whoever weighs the trip: post72 (2026-12-27)
+     * weighed water by the nearest block of it, eighteen blocks one way and no good, and walked to the
+     * nearest good one the other way, until the first looked too far and a pig won. Then back, for a quarter of an hour.
+     */
+    public static boolean isSafeSource(AltoClef mod, Block toCollect, BlockPos blockPos) {
+        if (!WorldHelper.canReach(blockPos)) return false;
+        if (!WorldHelper.canReach(blockPos.up())) return false; // We may try reaching the block above.
+        assert MinecraftClient.getInstance().world != null;
+
+        Block above = mod.getWorld().getBlockState(blockPos.up()).getBlock();
+        // We break the block above. If it's bedrock, ignore.
+        if (above == Blocks.BEDROCK || above == Blocks.WATER) {
+            return false;
+        }
+        // ⛔ A SUBMERGED SOURCE CANNOT BE SCOOPED (2026-10-15). With the same liquid above it,
+        // the SOURCE_ONLY ray always meets the upper source first, so getReach(blockPos) is
+        // never true; the fallback then asks to get within 1 of blockPos.up() -- a lava cell --
+        // which every route refuses as lethal. Measured: three of three 15-minute runs from
+        // full59-before-portal stuck in "Collecting lava"; one stood 1.5 blocks from its pool
+        // for 3.5 minutes on "Getting within 1 blocks of (-110,45,1072)" -> "next movements are
+        // lethal" -> replan, the target being the source UNDER that cell. A lake always has a
+        // surface source; take those. Flowing liquid above is transparent to SOURCE_ONLY, so
+        // only a SOURCE above disqualifies.
+        if (above == toCollect && WorldHelper.isSourceBlock(blockPos.up(), false)) {
+            return false;
+        }
+
+        // check if surrounding blocks are not water, so it doesn't spill everywhere
+        for (Direction direction : Direction.values()) {
+            if (direction.getAxis().isVertical()) continue;
+
+            if (mod.getWorld().getBlockState(blockPos.up().offset(direction)).getBlock() == Blocks.WATER) {
+                return false;
+            }
+        }
+
+        return WorldHelper.isSourceBlock(blockPos, false);
+    }
+
     @Override
     protected Task onResourceTick(AltoClef mod) {
         // TODOS.md, the stall-detector-wipe pattern already fixed in TimeoutWanderTask/
@@ -126,41 +166,8 @@ public class CollectBucketLiquidTask extends ResourceTask {
             return TaskCatalogue.getItemTask(Items.BUCKET, bucketsNeeded);
         }
 
-        Predicate<BlockPos> isSafeSourceLiquid = blockPos -> {
-            if (blacklist.contains(blockPos)) return false;
-            if (!WorldHelper.canReach(blockPos)) return false;
-            if (!WorldHelper.canReach(blockPos.up())) return false; // We may try reaching the block above.
-            assert MinecraftClient.getInstance().world != null;
-
-            Block above = mod.getWorld().getBlockState(blockPos.up()).getBlock();
-            // We break the block above. If it's bedrock, ignore.
-            if (above == Blocks.BEDROCK || above == Blocks.WATER) {
-                return false;
-            }
-            // ⛔ A SUBMERGED SOURCE CANNOT BE SCOOPED (2026-10-15). With the same liquid above it,
-            // the SOURCE_ONLY ray always meets the upper source first, so getReach(blockPos) is
-            // never true; the fallback then asks to get within 1 of blockPos.up() -- a lava cell --
-            // which every route refuses as lethal. Measured: three of three 15-minute runs from
-            // full59-before-portal stuck in "Collecting lava"; one stood 1.5 blocks from its pool
-            // for 3.5 minutes on "Getting within 1 blocks of (-110,45,1072)" -> "next movements are
-            // lethal" -> replan, the target being the source UNDER that cell. A lake always has a
-            // surface source; take those. Flowing liquid above is transparent to SOURCE_ONLY, so
-            // only a SOURCE above disqualifies.
-            if (above == toCollect && WorldHelper.isSourceBlock(blockPos.up(), false)) {
-                return false;
-            }
-
-            // check if surrounding blocks are not water, so it doesn't spill everywhere
-            for (Direction direction : Direction.values()) {
-                if (direction.getAxis().isVertical()) continue;
-
-                if (mod.getWorld().getBlockState(blockPos.up().offset(direction)).getBlock() == Blocks.WATER) {
-                    return false;
-                }
-            }
-
-            return WorldHelper.isSourceBlock(blockPos, false);
-        };
+        Predicate<BlockPos> isSafeSourceLiquid = blockPos ->
+                !blacklist.contains(blockPos) && isSafeSource(mod, toCollect, blockPos);
 
         // Find nearest water and right click it
         if (mod.getBlockScanner().anyFound(isSafeSourceLiquid, toCollect)) {
