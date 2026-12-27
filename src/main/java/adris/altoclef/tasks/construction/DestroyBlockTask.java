@@ -641,8 +641,11 @@ public class DestroyBlockTask extends Task implements ITaskRequiresGrounded {
         }
 
         // Check if the block above the position is not solid, the player is above the position,
-        // and the player is within a distance of 0.89 blocks from the position
-        if (!WorldHelper.isSolidBlock(pos.up()) && mod.getPlayer().getPos().y > pos.getY() && pos.isWithinDistance(mod.getPlayer().isOnGround() ? mod.getPlayer().getPos() : mod.getPlayer().getPos().add(0, -1, 0), 0.89)) {
+        // and the block is part of what holds the player up. The old test was a distance of 0.89 to
+        // the block's centre, and a body on the edge of a bridge is 0.94 from the block it stands on:
+        // post59 (2026-12-27) dug that block away over a lava sea.
+        if (!WorldHelper.isSolidBlock(pos.up()) && mod.getPlayer().getPos().y > pos.getY() && (holdsUp(mod.getPlayer(), pos)
+                || pos.isWithinDistance(mod.getPlayer().isOnGround() ? mod.getPlayer().getPos() : mod.getPlayer().getPos().add(0, -1, 0), 0.89))) {
             if (WorldHelper.dangerousToBreakIfRightAbove(pos)) {
                 setDebugState("It's dangerous to break as we're right above it, moving away and trying again.");
                 return new RunAwayFromPositionTask(3, pos.getY(), pos);
@@ -997,6 +1000,14 @@ public class DestroyBlockTask extends Task implements ITaskRequiresGrounded {
      * @param other The other task to compare against.
      * @return True if the tasks are equal, false otherwise.
      */
+    /** Is this block, less than two below the feet, under any part of the body? */
+    private static boolean holdsUp(net.minecraft.entity.player.PlayerEntity player, BlockPos block) {
+        var box = player.getBoundingBox();
+        return box.minY - block.getY() < 2
+                && box.maxX > block.getX() && box.minX < block.getX() + 1
+                && box.maxZ > block.getZ() && box.minZ < block.getZ() + 1;
+    }
+
     @Override
     protected boolean isEqual(Task other) {
         boolean isSame = false;

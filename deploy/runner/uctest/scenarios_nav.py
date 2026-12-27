@@ -1577,6 +1577,25 @@ class NavLavaRestock(NavLavaBridge):
                         f"before={ctx.geo.get('initial_stacks')} after={stacks}")
 
 
+class NavLavaCoast(NavLava):
+    """A coast to the side of a lava sea, and too few blocks to bridge straight on (post58, post60)."""
+    id = "nav_lava_coast"
+    start_y = STAND_Y + 6
+    duration = 180
+    goal_tolerance = 2.5
+    arena_half = 68
+    bot_kit = ["give {name} netherrack 44"]
+
+    def course(self, arena, ctx):
+        y = self.start_y - 1
+        arena._fill(-6, FLOOR_Y, -30, 66, FLOOR_Y, 12, "lava")
+        arena._fill(-3, y, -3, 2, y, 3, "stone")
+        # Thirteen blocks of lava between either pad and the coast, fifty-six from pad to pad.
+        arena._fill(6, y - 2, -24, 64, y, -17, "stone")
+        arena._fill(59, y, -3, 62, y, 3, "stone")
+        return (60, self.start_y, 0)
+
+
 class NavLavaAscent(NavLava):
     """Turn around on a single step and climb without walking off the back."""
     id = "nav_lava_ascent"
@@ -1976,4 +1995,4 @@ class NavIronDoor(NavDoor):
 
 SCENARIOS = [NavFlat, NavExploreChunks, NavExploreBend, NavBridgeGoal, NavNearCell, NavFollowLoaded, NavFollowRidges, NavFollowLava, NavStaircase, NavSteep, NavGaps, NavVineGap, NavDescend, NavCliff,
              NavWater, NavWaterPillar, NavGridWaterRoof, NavLadder, NavSlime, NavBreak, NavWall2, NavShaft, NavShaftOne, NavBridge, NavHazard,
-             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBendHigh, NavLavaBridge, NavOverhangBridge, NavSoulBridge, NavLipCancel, NavGhastBridge, NavBlazeBridge, NavLavaRestock, NavLavaAscent, NavLavaDescent, NavLavaTurn, NavLavaLip, NavLavaRejoin, NavPowder, NavPowderPit, NavGravelFloor, NavGravelSupported, NavTunnel, NavDoor, NavIronDoor]
+             NavNotch, NavLava, NavLavaStep, NavLavaBend, NavLavaBendHigh, NavLavaBridge, NavOverhangBridge, NavSoulBridge, NavLipCancel, NavGhastBridge, NavBlazeBridge, NavLavaRestock, NavLavaCoast, NavLavaAscent, NavLavaDescent, NavLavaTurn, NavLavaLip, NavLavaRejoin, NavPowder, NavPowderPit, NavGravelFloor, NavGravelSupported, NavTunnel, NavDoor, NavIronDoor]

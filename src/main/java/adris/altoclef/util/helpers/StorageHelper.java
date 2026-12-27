@@ -614,10 +614,18 @@ public class StorageHelper {
     }
 
     public static int getBuildingMaterialCount() {
-        return AltoClef.getInstance().getItemStorage().getItemCount(
-                Arrays.stream(AltoClef.getInstance().getModSettings().getThrowawayItems(true))
-                .filter(item -> item instanceof BlockItem && !item.equals(Items.GRAVEL) && !item.equals(Items.SAND)).toArray(Item[]::new)
-        );
+        return AltoClef.getInstance().getItemStorage().getItemCount(getBuildingMaterials());
+    }
+
+    /**
+     * The throwaways a bridge can be laid with here. The same test the placer uses: post60
+     * (2026-12-27) counted eleven magma blocks towards its bridge and could place none of them.
+     */
+    public static Item[] getBuildingMaterials() {
+        return Arrays.stream(AltoClef.getInstance().getModSettings().getThrowawayItems(true))
+                .filter(item -> item instanceof BlockItem block
+                        && kaptainwutax.tungsten.helpers.BlockPlaceHelper.isScaffoldBlock(block.getBlock()))
+                .toArray(Item[]::new);
     }
 
     private static boolean isScreenOpenInner(Predicate<ScreenHandler> pNotNull) {

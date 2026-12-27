@@ -91,6 +91,77 @@ public final class FastPlanner {
         }
     }
     private static final ThreadLocal<PartialTracker> PARTIAL = ThreadLocal.withInitial(PartialTracker::new);
+    /**
+     * Where a bridge over lava comes ashore. A partial route is judged by progress alone, so over a
+     * lava sea every leg ended on a block of its own bridge and the next one went on from there:
+     * post58 and post60 (2026-12-27) laid 130 blocks due north along a coast 15 to 23 blocks to the
+     * west, and ran out. Searching on for longer did not find it either: from the end of the bridge
+     * every direction costs the same per block, so the search fills a disc that a second cannot
+     * push out to twenty blocks. So the coast is looked up in the world, and the leg is aimed at it.
+     */
+    private static final class Landfall {
+        /** How far to look, and how far above and below the feet. */
+        private static final int RADIUS = 32, UP = 6, DOWN = 10;
+        /** A block of bridge is worth this many blocks of progress. */
+        private static final double DETOUR = 2.0;
+        private static final int TRIES = 3;
+        private static final double APART = 6;
+
+        /** Does this leg stop on a block of its own with lava below? */
+        static boolean stranded(WorldView w, Node tail) {
+            return tail != null && tail.toPlace != null && !tail.toPlace.isEmpty()
+                    && kaptainwutax.tungsten.path.RouteHazards.lavaBelow(w, tail.x, tail.y, tail.z,
+                            new BlockPos.Mutable());
+        }
+
+        /**
+         * Ground closer to the goal than the start is, cheapest way first. Always closer, so a leg
+         * ashore can never be answered by a leg back.
+         */
+        static List<BlockPos> shores(WorldView w, BlockPos from, double fromH,
+                                     java.util.function.ToDoubleFunction<BlockPos> toGoal) {
+            record Shore(BlockPos cell, double score) {}
+            List<Shore> found = new ArrayList<>();
+            BlockPos.Mutable s = new BlockPos.Mutable();
+            BlockPos.Mutable cell = new BlockPos.Mutable();
+            for (int dx = -RADIUS; dx <= RADIUS; dx++) {
+                for (int dz = -RADIUS; dz <= RADIUS; dz++) {
+                    double flat = Math.sqrt(dx * dx + dz * dz);
+                    if (flat < MIN_DIST_PATH || flat > RADIUS) continue;
+                    for (int dy = UP; dy >= -DOWN; dy--) {
+                        cell.set(from.getX() + dx, from.getY() + dy, from.getZ() + dz);
+                        if (!PlayerFit.standable(w, cell)) continue;
+                        double h = toGoal.applyAsDouble(cell);
+                        if (h >= fromH - 2 || !ground(w, cell, s)
+                                || kaptainwutax.tungsten.path.RouteHazards.hazardAt(w, cell.getX(),
+                                        cell.getY() - 1, cell.getZ(), s)) continue;
+                        found.add(new Shore(cell.toImmutable(), h + DETOUR * (flat + Math.abs(dy))));
+                    }
+                }
+            }
+            found.sort(java.util.Comparator.comparingDouble(Shore::score));
+            List<BlockPos> out = new ArrayList<>();
+            for (Shore shore : found) {
+                if (out.stream().anyMatch(o -> o.isWithinDistance(shore.cell(), APART))) continue;
+                out.add(shore.cell());
+                if (out.size() == TRIES) break;
+            }
+            return out;
+        }
+
+        /** Two blocks thick, which a bridge is not. */
+        private static boolean ground(WorldView w, BlockPos feet, BlockPos.Mutable s) {
+            for (int down = 1; down <= 2; down++) {
+                s.set(feet.getX(), feet.getY() - down, feet.getZ());
+                if (!w.getBlockState(s).isFullCube(w, s)) return false;
+            }
+            return true;
+        }
+    }
+    /** Legs over lava that were aimed ashore, and those with no shore in reach. */
+    /** Legs over lava that ended ashore instead of on their own bridge; and those that found no shore. */
+    public static volatile int planLandfall, planNoLandfall;
+
     /** Partials chosen by the coefficient rule instead of the lowest popped heuristic. */
     public static volatile int planPartialByCoef;
     /** Steps that mine a wall and lay the floor under it at once. */
@@ -527,7 +598,7 @@ public final class FastPlanner {
     public static Result plan(WorldView world, BlockPos start, BlockPos goal, long budgetMs, long failureMs,
                               BlockPos reachBlock, boolean exactGoal, StartState startState) {
         return planInternal(world, start, goal, budgetMs, failureMs, reachBlock, exactGoal, null,
-                java.util.Objects.requireNonNull(startState, "startState"));
+                java.util.Objects.requireNonNull(startState, "startState"), false);
     }
 
     /** Find the cheapest reachable cell satisfying a condition, using the ordinary move graph.
@@ -575,7 +646,7 @@ public final class FastPlanner {
         java.util.Objects.requireNonNull(startState, "startState");
         CELL_HEURISTIC.set(heuristic);
         try {
-            return planInternal(world, start, null, budgetMs, failureMs, null, false, condition, startState);
+            return planInternal(world, start, null, budgetMs, failureMs, null, false, condition, startState, false);
         } finally {
             CELL_HEURISTIC.remove();
         }
@@ -584,7 +655,7 @@ public final class FastPlanner {
     private static Result planInternal(WorldView world, BlockPos start, BlockPos goal, long budgetMs, long failureMs,
                                        BlockPos reachBlock, boolean exactGoal,
                                        java.util.function.Predicate<BlockPos> condition,
-                                       StartState startState) {
+                                       StartState startState, boolean toShore) {
         long t0 = System.currentTimeMillis();
         // Port request ownership from baritone/pathing/movement/CalculationContext.java:97-106:
         // hasThrowaway belongs to one calculation. A client-captured count is not private when
@@ -813,6 +884,11 @@ public final class FastPlanner {
             Node byCoef = partial.pick(startNode);
             if (byCoef != null && byCoef != best) planPartialByCoef++;
             tail = byCoef != null ? byCoef : best;
+            if (!toShore && Landfall.stranded(world, tail)) {
+                Result ashore = planAshore(world, start, startNode.heuristic, goal, map, budgetMs, startState);
+                if (ashore != null) { planLandfall++; return ashore; }
+                planNoLandfall++;
+            }
         } else {
             tail = best;
         }
@@ -841,6 +917,25 @@ public final class FastPlanner {
         else if (expanded == 1) planExpand1++;
         if (expanded <= 1) planZeroExpand++;
         return new Result(path, complete, expanded, ms);
+    }
+
+    /** The leg from here to the nearest shore on the way (see {@link Landfall}), or null. */
+    private static Result planAshore(WorldView world, BlockPos start, double startH, BlockPos goal, NodeMap map,
+                                     long budgetMs, StartState startState) {
+        List<BlockPos> shores = Landfall.shores(world, start, startH,
+                c -> map.get(c.getX(), c.getY(), c.getZ(), goal).heuristic);
+        CellHeuristic outer = CELL_HEURISTIC.get();
+        CELL_HEURISTIC.remove();   // these legs steer by their own shore, not by the outer goal
+        try {
+            for (BlockPos shore : shores) {
+                Result leg = planInternal(world, start, shore, budgetMs, budgetMs, null, false, null, startState, true);
+                // Reaches the shore, not the goal: a partial route to whoever asked.
+                if (leg.complete) return new Result(leg.path, false, leg.expanded, leg.millis);
+            }
+            return null;
+        } finally {
+            if (outer != null) CELL_HEURISTIC.set(outer);
+        }
     }
 
     /** Last time a childless start was named in chat -- one line per two seconds, not per plan. */

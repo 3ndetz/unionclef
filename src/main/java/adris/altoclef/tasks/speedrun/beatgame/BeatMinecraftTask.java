@@ -95,6 +95,7 @@ public class BeatMinecraftTask extends Task {
     // For some reason, after death there's a frame where the game thinks there are NO items in the end.
     private final TimerGame cachedEndItemNothingWaitTime = new TimerGame(10);
     private final Task buildMaterialsTask;
+    private final RestockForBridgeTask bridgeRestockTask = new RestockForBridgeTask();
     private final PlaceBedAndSetSpawnTask setBedSpawnTask = new PlaceBedAndSetSpawnTask();
     private final Task getOneBedTask = TaskCatalogue.getItemTask("bed", 1);
     private final Task sleepThroughNightTask = new SleepThroughNightTask();
@@ -2195,6 +2196,13 @@ public class BeatMinecraftTask extends Task {
             if (!itemStorage.hasItem(ItemHelper.BED) && bedToTakeAlong(mod)) {
                 setDebugState("Getting one bed to sleep in at night.");
                 return getOneBedTask;
+            }
+        }
+
+        if (WorldHelper.getCurrentDimension() == Dimension.NETHER) {
+            if (bridgeRestockTask.needed(mod)) {
+                setDebugState("Getting blocks for the bridge");
+                return bridgeRestockTask;
             }
         }
 

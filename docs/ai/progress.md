@@ -13,6 +13,8 @@ before it, one death included. It does not count as the clean completion.
 | `fresh-post50-1` | post50 | Stone tools 49 s, iron 339 s, bucket 1075 s. Then six minutes at the portal frame: digging counted as a stall. |
 | `post51-b1` | post51 | Portal finished, Nether at 1825 s, 13 of 14 pearls. Slain by an enderman at 4955 s after leaving cover. |
 | `post52-b1` | post52 | 16 pearls, 30 min looking for the fortress, 4 of 7 rods, home for food, jammed crafting a table in a tunnel. |
+| `post55-b1` | post55 | Back at the fortress in 11 min, 7 rods, 14 eyes at 1000 s. Died at 1114 s: the bridge over the lava sea burned under it. |
+| `post56`-`post60` | | Same bridge, saves `repro-lavabridge` and `repro-bridgeend`. One more death (post59), otherwise stuck without blocks. |
 
 - The fortress search went to the nearest unseen chunk and turned away 180 blocks short of the fortress.
 - A full pack: the junk picker walked every cell on screen, crafting grid included, and threw the planks out of the recipe to
@@ -20,6 +22,11 @@ before it, one death included. It does not count as the clean completion.
   was not enough: post53 still jammed there. `craft_tunnel_pack` fails 2/2 on post52 and passes 2/2 on post54 in 2.6 s.
 - post54 came out of a portal with a one-block drop on both sides and shimmied on the sill for five minutes: the shimmy
   sneaks, and a sneaking body does not step off an edge. Save `repro-portalstep`; post55 walks out of it at once.
+- The lava bridge failed five ways in a row: planks and pale moss burn; the restock went for stone on the far shore; it dug 190
+  blocks because the stock count skips protected stacks; magma laid in the bridge blocks the way back; it wanted cobblestone
+  for a pick in the Nether and dug the block it stood on.
+- Under all of that the bridge ran 130 blocks along a coast 15 to 23 blocks to the west. A longer search (post58 to post60) did
+  not see the coast. `nav_lava_coast` is that geometry with too few blocks for the straight way.
 - `mob_endermen_alcove` fails on post49 and post52 alike ("two blocks deep with the roof intact"). The course needs a look.
 - Lava touched twice in three hours, for 4 and 1 HP. Left for later.
 
@@ -34,6 +41,10 @@ before it, one death included. It does not count as the clean completion.
 - `StorageHelper.getGarbageSlot` offers cells of the player's own pack only. With a full pack the crafted item swaps places
   with a junk stack.
 - `LeavePortalTask` replaces the shimmy in a portal: walk to the nearest dry cell beside it.
+- Bridges: no burnable blocks in the Nether, never magma. A leg that would end on its own block over lava is aimed at the
+  nearest ground that is closer to the goal (`FastPlanner.Landfall`).
+- `RestockForBridgeTask`: out of blocks over lava, walk back to ground, dig 64, go on. The bridge is left alone.
+- Stone tools in the Nether are made of blackstone. The block underfoot is not dug when it is all that holds the body.
 - [Load discipline](../CHECKLIST.md): one heavy job at a time, behind `loadgate.py`.
 
 ## 2026-12-24/27 - Stronghold, the End portal and the first beds on the dragon

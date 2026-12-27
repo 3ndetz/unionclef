@@ -125,6 +125,22 @@ public final class RouteHazards {
         return false;
     }
 
+    /** How far down {@link #lavaBelow} looks: from a nether ceiling route to the sea. */
+    private static final int LAVA_BELOW_DEPTH = 48;
+
+    /**
+     * Would a body whose floor block at (x, y - 1, z) went away fall into lava? The floor itself is
+     * looked past, so this says the same of a bridge before and after it is built.
+     */
+    public static boolean lavaBelow(WorldView w, int x, int y, int z, BlockPos.Mutable s) {
+        for (int down = 2; down <= LAVA_BELOW_DEPTH && y - down >= w.getBottomY(); down++) {
+            BlockState st = w.getBlockState(s.set(x, y - down, z));
+            if (st.getFluidState().isIn(FluidTags.LAVA)) return true;
+            if (!st.isAir()) return false;
+        }
+        return false;
+    }
+
     /** Is (x, y, z) lava that the escape may swim through right now? */
     public static boolean swimmableLava(WorldView w, int x, int y, int z, BlockPos.Mutable s) {
         if (!lavaSwim) return false;

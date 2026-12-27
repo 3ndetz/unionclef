@@ -21,7 +21,7 @@ public class GetBuildingMaterialsTask extends Task {
 
     @Override
     protected Task onTick() {
-        Item[] throwaways = AltoClef.getInstance().getModSettings().getThrowawayItems(true);
+        Item[] throwaways = StorageHelper.getBuildingMaterials();
         return new MineAndCollectTask(new ItemTarget[]{new ItemTarget(throwaways, _count)}, MiningRequirement.WOOD);
     }
 

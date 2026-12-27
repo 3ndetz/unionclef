@@ -1147,8 +1147,21 @@ public final class BlockPlaceHelper {
         // can reserve cobblestone or planks even while another stack remains usable for a bridge.
         // Sharing this gate keeps the planner budget, hotbar selection and restock consistent.
         var policy = kaptainwutax.tungsten.TungstenModDataContainer.canUseScaffoldHook;
-        if (policy != null && !policy.test(st)) return false;
-        net.minecraft.block.Block b = bi.getBlock();
+        return (policy == null || policy.test(st)) && isScaffoldBlock(bi.getBlock());
+    }
+
+    /** The material half of {@link #isScaffold}: would this block do, whoever has a claim on the stack. */
+    public static boolean isScaffoldBlock(net.minecraft.block.Block b) {
+        // Magma burns whoever walks on it and no planner here routes over it: post58 could not walk
+        // back over the 23 blocks of it in its own bridge.
+        if (b == net.minecraft.block.Blocks.MAGMA_BLOCK) return false;
+        // Nothing that lava sets alight in the nether. post55 (2026-12-27) finished a bridge over a
+        // lava sea with planks and pale moss, and it burned away under the player ten seconds later.
+        // Baritone's Settings.java:209 acceptableThrowawayItems are dirt, cobblestone, netherrack and
+        // stone: not one of them burns.
+        var world = net.minecraft.client.MinecraftClient.getInstance().world;
+        if (world != null && world.getRegistryKey() == net.minecraft.world.World.NETHER
+                && b.getDefaultState().isBurnable()) return false;
         if (b instanceof net.minecraft.block.BlockEntityProvider
                 || b instanceof net.minecraft.block.FallingBlock
                 || b instanceof net.minecraft.block.CraftingTableBlock
