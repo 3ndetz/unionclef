@@ -1,5 +1,37 @@
 # Progress
 
+## 2026-12-27 - A run from an empty inventory (in progress)
+
+### Investigate
+
+World seed 12345, lane b. One world, but not one uninterrupted run: every blocker was fixed and the run resumed from the save
+before it, one death included. It does not count as the clean completion.
+
+| Replay | Build | Result |
+| --- | --- | --- |
+| `fresh-post49-1` | post49 | Client crash at 10 min: a new player has not unlocked the bucket recipe, null dereferenced. |
+| `fresh-post50-1` | post50 | Stone tools 49 s, iron 339 s, bucket 1075 s. Then six minutes at the portal frame: digging counted as a stall. |
+| `post51-b1` | post51 | Portal finished, Nether at 1825 s, 13 of 14 pearls. Slain by an enderman at 4955 s after leaving cover. |
+| `post52-b1` | post52 | 16 pearls, 30 min looking for the fortress, 4 of 7 rods, home for food, jammed crafting a table in a tunnel. |
+
+- The fortress search went to the nearest unseen chunk and turned away 180 blocks short of the fortress.
+- A full pack in a one-wide tunnel: junk thrown out lay underfoot and took the freed cell before the table did, for ten minutes.
+  `craft_tunnel_pack` passes on the old build too, so it guards the swap and does not reproduce the jam. Its save is
+  `cp1227-0359b-t5521`.
+- `mob_endermen_alcove` fails on post49 and post52 alike ("two blocks deep with the roof intact"). The course needs a look.
+- Lava touched twice in three hours, for 4 and 1 HP. Left for later.
+
+### Implement
+
+- Recipe tracker rebuilds when the 1.21.11 recipe book changes; an unknown recipe means "cannot craft".
+- A dead client ends the run at once instead of being polled for 24 minutes.
+- Mining a block is progress. A short wander does not climb out of the cave.
+- The pick stays in hand on the way to a placement. Endermen are not chased, and a hidden angry one still counts for 12 s.
+- `StructureGrid`: the nether is searched by the 27x27-chunk cells its structures are placed in. Simulated over 300 worlds:
+  1111 blocks on average against 1498.
+- `ReceiveCraftingOutputSlotTask`: with a full pack the result swaps places with a junk stack.
+- [Load discipline](../CHECKLIST.md): one heavy job at a time, behind `loadgate.py`.
+
 ## 2026-12-24/27 - Stronghold, the End portal and the first beds on the dragon
 
 ### Investigate
