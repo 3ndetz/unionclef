@@ -227,6 +227,14 @@ public final class MovementHelperB {
             if (level == 0) {
                 return true; // source blocks like to flow horizontally
             }
+            // A stream along the floor with air over it only wets the feet of whoever digs on beside it.
+            // Baritone keeps out of water and can refuse it; here the refusal walled the body into its own
+            // tunnel: post71 (2026-12-27) had a thin stream round its feet, no block ahead it was allowed
+            // to break, and the only way on through a flooded cave (repro-swimstuck).
+            if (state.getFluidState().isIn(net.minecraft.registry.tag.FluidTags.WATER)
+                    && get(world, x, y + 1, z).getFluidState().isEmpty()) {
+                return false;
+            }
             // everything else will prefer flowing down
             return !(get(world, x, y - 1, z).getBlock() instanceof FluidBlock); // assume everything is in a static state
         }

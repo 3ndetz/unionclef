@@ -736,6 +736,18 @@ public class DestroyBlockTask extends Task implements ITaskRequiresGrounded {
                     dbBlockedNoReach++;
                 }
                 if (clearReach.isPresent()) {
+                    if (clearingLeadsNowhere(mod, blocking)) {
+                        Debug.logMessage("Nothing broken in front of " + pos.toShortString() + " for "
+                                + CLEAR_BUDGET_MS / 1000 + "s, giving it up: "
+                                + mod.getWorld().getBlockState(blocking).getBlock() + " at "
+                                + blocking.toShortString() + (LookHelper.isLookingAt(mod, blocking)
+                                        ? ", aim on it" : ", aim off it"));
+                        clearing = null;
+                        mod.getInputControls().release(Input.CLICK_LEFT);
+                        // Its neighbours are behind the same obstruction and would take a budget each.
+                        mod.getBlockScanner().requestAreaUnreachableNow(pos, 4);
+                        return null;
+                    }
                     dbLeafCleared++;
                     _moveChecker.reset();   // clearing a path IS progress
                     LookHelper.lookAt(clearReach.get());
@@ -1060,6 +1072,30 @@ public class DestroyBlockTask extends Task implements ITaskRequiresGrounded {
     public static volatile int dbNoRetreat;
     /** Ticks the task stepped TOWARD a below-target so its own floor left the sight line. */
     public static volatile int dbStepOver;
+
+    /** Longer than any single block the clear has a use for, short of one mined while afloat. */
+    private static final long CLEAR_BUDGET_MS = 30_000;
+    private net.minecraft.util.math.BlockPos clearing;
+    private long clearingSinceMs;
+    private long clearingSeenMs;
+
+    /**
+     * Has the clear gone its whole budget without a block coming down? It resets the stuck check every
+     * tick, so nothing else can end it: post66 (2026-12-27) bobbed in a pond for eight minutes, swinging
+     * at a block whose aim every wave took away.
+     */
+    private boolean clearingLeadsNowhere(AltoClef mod, net.minecraft.util.math.BlockPos blocking) {
+        long now = System.currentTimeMillis();
+        // A clear left off and taken up again later starts a budget of its own.
+        boolean resumed = now - clearingSeenMs > 5_000;
+        clearingSeenMs = now;
+        if (clearing == null || resumed || mod.getWorld().getBlockState(clearing).isAir()
+                || !mod.getWorld().getBlockState(clearing).getFluidState().isEmpty()) {
+            clearing = blocking.toImmutable();
+            clearingSinceMs = now;
+        }
+        return now - clearingSinceMs > CLEAR_BUDGET_MS;
+    }
 
     private boolean canClear(AltoClef mod, net.minecraft.util.math.BlockPos blocking) {
         net.minecraft.block.BlockState st = mod.getWorld().getBlockState(blocking);

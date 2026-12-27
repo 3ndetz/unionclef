@@ -127,6 +127,28 @@ public class MovementSwim extends Movement {
         state.setInput(Input.SNEAK, constrained && player.getEntityPos().y > targetY + 0.1);
     }
 
+    /**
+     * Where to swim to get clear of the corner beside the lane, or null when nothing is in the way.
+     *
+     * <p>A level stroke aims at the centre of the next cell, which from a body three tenths off the lane
+     * is mostly forward, into the corner block, with a little sideways -- and a current is stronger than
+     * that little. post67 (2026-12-27) stood ten minutes on the way to the End portal at
+     * (-488.8,15,-1609.3), its box over the edge of (-490,15,-1609), the stream holding it there and the
+     * same stroke failing every four seconds. All of the push goes sideways until the body fits.
+     */
+    private net.minecraft.util.math.Vec3d intoLane(PlayerEntity player) {
+        if (dest.getY() != src.getY() || (dest.getX() == src.getX()) == (dest.getZ() == src.getZ())) return null;
+        boolean alongX = dest.getX() != src.getX();
+        net.minecraft.util.math.Vec3d p = player.getEntityPos();
+        double x = dest.getX() + 0.5;
+        double z = dest.getZ() + 0.5;
+        if (Math.abs(alongX ? p.z - z : p.x - x) <= 0.2) return null;
+        if (kaptainwutax.tungsten.helpers.PlayerFit.bodyFits(ctx.world(), alongX ? x : p.x, p.y,
+                alongX ? p.z : z)) return null;
+        return alongX ? new net.minecraft.util.math.Vec3d(p.x, p.y, z)
+                : new net.minecraft.util.math.Vec3d(x, p.y, p.z);
+    }
+
     @Override
     public MovementState updateState(MovementState state) {
         super.updateState(state);
@@ -207,6 +229,8 @@ public class MovementSwim extends Movement {
                     ? centre
                     : new net.minecraft.util.math.Vec3d(centre.x, dest.getY() + eyeLift, centre.z);
             if (dest.getY() >= src.getY()) swimLevelAimTicks++;
+            net.minecraft.util.math.Vec3d intoLane = intoLane(player);
+            if (intoLane != null) aimAt = new net.minecraft.util.math.Vec3d(intoLane.x, head.y, intoLane.z);
             Rotation aim = RotationHelper.calcRotationFromVec3d(head, aimAt, cur);
             state.setTarget(new MovementState.MovementTarget(aim, false))
                  .setInput(Input.MOVE_FORWARD, true);

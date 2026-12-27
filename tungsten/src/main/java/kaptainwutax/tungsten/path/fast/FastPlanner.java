@@ -74,6 +74,7 @@ public final class FastPlanner {
             }
         }
         void offer(Node n, double cost) {
+            if (n.airless > 0) return;   // a leg may pass under water, not end there
             double h = n.heuristic * HEURISTIC;
             for (int i = 0; i < PARTIAL_COEFS.length; i++) {
                 double s = h + cost / PARTIAL_COEFS[i];
@@ -387,6 +388,8 @@ public final class FastPlanner {
         int placedDepth;
         /** Explicit removals inherited by this branch, like placedDepth. */
         int brokenDepth;
+        /** Ticks since the head was last out of the water on the way here (see {@link #AIR_TICKS}). */
+        double airless;
         int heapPosition = -1;
 
         Node(int x, int y, int z, double heuristic) {
@@ -468,7 +471,7 @@ public final class FastPlanner {
      */
     public record StartState(boolean onGround, boolean touchingWater, boolean climbing,
                              net.minecraft.util.math.Vec3d position,
-                             net.minecraft.util.math.Box boundingBox, int placeable) {}
+                             net.minecraft.util.math.Box boundingBox, int placeable, int airSpent) {}
 
     /** Capture on the client thread, including callers entering from a gateway or PathFinder.
      * FastNavigator captures explicitly before dispatch, so its worker never waits for a tick.
@@ -476,7 +479,7 @@ public final class FastPlanner {
     public static StartState captureStartState() {
         var client = TungstenMod.mc;
         if (client == null) return new StartState(false, false, false,
-                net.minecraft.util.math.Vec3d.ZERO, null, 0);
+                net.minecraft.util.math.Vec3d.ZERO, null, 0, 0);
         if (!client.isOnThread()) {
             try {
                 return client.submit(FastPlanner::captureStartState).get();
@@ -489,11 +492,12 @@ public final class FastPlanner {
         }
         var player = client.player;
         if (player == null) return new StartState(false, false, false,
-                net.minecraft.util.math.Vec3d.ZERO, null, 0);
+                net.minecraft.util.math.Vec3d.ZERO, null, 0, 0);
         // isClimbing reads the entity's cached BlockState. Off-thread it can become null
         // between the cache update and use (retained Flee audit, 2026-10-02).
         return new StartState(player.isOnGround(), player.isTouchingWater(), player.isClimbing(),
-                player.getEntityPos(), player.getBoundingBox(), countPlaceable(player));
+                player.getEntityPos(), player.getBoundingBox(), countPlaceable(player),
+                player.getMaxAir() - player.getAir());
     }
 
     /**
@@ -707,11 +711,15 @@ public final class FastPlanner {
         // A leg ashore is nearly all bridge. Priced as walking, the distance left says too little and
         // the search spreads over the sea: 9000 nodes in 250 ms did not cross twenty blocks of it.
         if (toShore) map.weight = bridgeBlockCost();
+        // A condition search may be the one for air itself; it takes what there is.
+        if (condition == null) map.airLimit = AIR_TICKS;
         Heap open = new Heap();
 
         Node startNode = map.get(start.getX(), start.getY(), start.getZ(), goal);
         startNode.cost = 0;
         startNode.combined = startNode.heuristic;
+        startNode.airless = headUnderWater(world, start.getX(), start.getY(), start.getZ(), new BlockPos.Mutable())
+                ? Math.max(1, startState.airSpent()) : 0;
         open.insert(startNode);
 
         Node best = startNode;
@@ -787,7 +795,7 @@ public final class FastPlanner {
                 complete = true;
                 break;
             }
-            if (current.heuristic < bestScore) {
+            if (current.heuristic < bestScore && current.airless == 0) {
                 bestScore = current.heuristic;
                 best = current;
             }
@@ -1542,6 +1550,7 @@ public final class FastPlanner {
         List<BlockPos> plan = new ArrayList<>();
         double ticks = wallTicks(world, player, nx, from.y, nz, plan, scratch);
         if (ticks < 0 || plan.isEmpty()) return;                        // cannot be cut, or nothing in the way
+        ticks *= wetDig(world, from, scratch);
 
         double cost = ActionCosts.WALK_ONE_BLOCK_COST
                 + ticks * TungstenConfig.get().breakCostMultiplier;
@@ -1550,6 +1559,18 @@ public final class FastPlanner {
         // guide carries toBreak into PathFinder.truncateAtBreaks -> PathExecutor.tickBreaking.
         cntBreak++;
         relax(map, open, from, nx, from.y, nz, cost, goal, true, plan);
+    }
+
+    /**
+     * Vanilla's penalties for digging from this cell (PlayerEntity.getBlockBreakingSpeed): five times as
+     * long with the head under water, five more with nothing under the feet. The price left them out, so a
+     * dead end full of water looked as good as the dry tunnel beside it: post68 (2026-12-27) swam from its
+     * tunnel into one, ran short of air at the first block and came back, every thirty seconds.
+     */
+    private static double wetDig(WorldView world, Node from, BlockPos.Mutable scratch) {
+        if (!isWater(world, from.x, from.y + 1, from.z, scratch)) return 1;
+        scratch.set(from.x, from.y, from.z);
+        return Double.isNaN(PlayerFit.supportTop(world, scratch)) ? 25 : 5;
     }
 
     /** Mining time for the two body cells at (nx, y, nz), added to {@code plan}; negative when one cannot go. */
@@ -1628,7 +1649,7 @@ public final class FastPlanner {
                 .getMiningDurationTicks(world, player, fx, fy - 1, fz, st, false);
         if (ticks >= 1_000_000) return;                                 // unbreakable (bedrock, etc.)
         double cost = ActionCosts.FALL_ONE_BLOCK_COST
-                + ticks * TungstenConfig.get().breakCostMultiplier;
+                + ticks * wetDig(world, from, scratch) * TungstenConfig.get().breakCostMultiplier;
         List<BlockPos> plan = new ArrayList<>();
         plan.add(floorCell);
         cntBreak++;
@@ -1702,7 +1723,7 @@ public final class FastPlanner {
         double cost = ActionCosts.WALK_ONE_BLOCK_COST
                 + (dyStep > 0 ? ActionCosts.JUMP_PENALTY
                         : ActionCosts.FALL_ONE_BLOCK_COST * (departure - landing))
-                + ticks * TungstenConfig.get().breakCostMultiplier;
+                + ticks * wetDig(world, from, scratch) * TungstenConfig.get().breakCostMultiplier;
         cntBreak++;
         relax(map, open, from, nx, ny, nz, cost, goal, true, plan);
     }
@@ -2124,6 +2145,23 @@ public final class FastPlanner {
         relax(map, open, from, x, y, z, edgeCost, goal, viaJump, toBreak, null);
     }
 
+    /**
+     * How long a route may keep the head under water. Baritone does not go under at all
+     * (MovementHelper.canWalkThrough: nothing with fluid above the feet); here a dive is a move, so it has
+     * to fit in one breath. A breath is 300 ticks and GetToAirTask turns the body round when what is left
+     * no longer covers the way to air, which leaves twelve strokes. Without this the planner sent post69
+     * (2026-12-27) into a flooded cave with no way out within reach, and the search for air brought it
+     * back to the tunnel it came from, over and over.
+     */
+    private static final double AIR_TICKS = 240;
+    /** Moves refused because the breath would not last. */
+    public static volatile int planAirless;
+
+    private static boolean headUnderWater(WorldView w, int x, int y, int z, BlockPos.Mutable s) {
+        return w != null && kaptainwutax.tungsten.helpers.BlockStateChecker.isAnyWater(
+                cachedState(w, x, y + 1, z, s));
+    }
+
     // ── G75 (2026-09-12): routes keep clear of creepers -- baritone's Avoidance, creeper grade ──
     //
     // ⛔ A FLEE THAT ENDS IS A WALK BACK INTO THE CREEPER. creeper_avoid, round 35: the chain fled
@@ -2271,6 +2309,15 @@ public final class FastPlanner {
         Node next = map.get(x, y, z, goal);
         double tentative = from.cost + edgeCost + hazardProximityPenalty(x, y, z) + creeper;
         if (tentative >= next.cost) return;
+        double airless = 0;
+        // The water follows a dig sideways and down; it does not rise into a stair cut upwards.
+        boolean floods = from.airless > 0 && toBreak != null && y <= from.y;
+        if (floods || headUnderWater(SEARCH_WORLD.get(), x, y, z, new BlockPos.Mutable())) {
+            airless = from.airless + (toBreak == null
+                    ? kaptainwutax.tungsten.path.movements.MovementSwim.STEP_COST_TICKS : edgeCost);
+            if (airless > map.airLimit) { planAirless++; return; }
+        }
+        next.airless = airless;
         next.cost = tentative;
         next.combined = tentative + next.heuristic * map.weight;
         next.parent = from;
@@ -2290,6 +2337,7 @@ public final class FastPlanner {
     /** Open-addressing long->Node map; one node object per cell per search. */
     private static final class NodeMap {
         double weight = HEURISTIC;
+        double airLimit = Double.POSITIVE_INFINITY;
         private long[] keys = new long[1 << 14];
         private Node[] vals = new Node[1 << 14];
         private int size;

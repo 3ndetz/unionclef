@@ -294,10 +294,24 @@ public class PlaceBedAndSetSpawnTask extends Task {
             }, ItemHelper.itemsToBlocks(ItemHelper.BED));
         }
 
+        // A bed site is dry by its own rules (stripWork), so out of the water means to the site. This
+        // wandered instead, and dropped the site it had: post66 (2026-12-27) circled a pond until the
+        // night's ninety seconds were gone, eleven beds in the pack and the shore four blocks away.
         if (mod.getPlayer().isTouchingWater() && mod.getItemStorage().hasItem(ItemHelper.BED)) {
-            setDebugState("We are in water. Wandering");
-            currentBedRegion = null;
-            return new TimeoutWanderTask();
+            if (currentBedRegion == null && regionScanTimer.elapsed()) {
+                regionScanTimer.reset();
+                currentBedRegion = locateBedRegion(mod, mod.getPlayer().getBlockPos());
+            }
+            if (currentBedRegion == null) {
+                setDebugState("We are in water. Wandering");
+                return new TimeoutWanderTask();
+            }
+            BlockPos ashore = currentBedRegion.add(BED_PLACE_STAND_POS);
+            if (WorldHelper.isSolidBlock(ashore.down()) && !WorldHelper.isSolidBlock(ashore)
+                    && !WorldHelper.isSolidBlock(ashore.up())) {
+                setDebugState("Out of the water, to the bed site");
+                return new GetToBlockTask(ashore);
+            }
         }
 
         if (currentBedRegion != null) {
