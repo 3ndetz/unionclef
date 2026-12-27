@@ -2211,6 +2211,9 @@ public class BeatMinecraftTask extends Task {
 
         int filledPortalFrames = getFilledPortalFrames(mod, endPortalCenterLocation);
         int eyesNeededMin = needsEyes ? config.minimumEyes - filledPortalFrames : 0;
+        // One short with the portal not seen yet: go and look first. A frame comes filled one time in
+        // ten, so seven portals in ten have one, and the other way is a trip to the nether and back.
+        if (endPortalCenterLocation == null) eyesNeededMin--;
         int eyesNeeded = needsEyes ? config.targetEyes - filledPortalFrames : 0;
 
         int eyes = itemStorage.getItemCount(Items.ENDER_EYE);

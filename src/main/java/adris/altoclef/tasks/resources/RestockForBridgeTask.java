@@ -33,6 +33,7 @@ public class RestockForBridgeTask extends Task {
     /** How far round the shore cell the digging goes. */
     private static final int DIG_RADIUS = 20;
     private static final int NEAR = 3;
+    private static final int SHORE_ROCK = 25;
     private static final long RETRY_MS = 120_000;
 
     private final Task dig = new GetBuildingMaterialsTask(TARGET);
@@ -100,19 +101,23 @@ public class RestockForBridgeTask extends Task {
     }
 
     /**
-     * Three full blocks under the feet, or a wall beside them: ground to dig in, not the bridge. The
-     * wall is for a shore already dug: post61 left itself a pit with a thin floor and no cell passed.
+     * Is there rock around this cell, or only what the bot laid itself? A bridge is a line with at
+     * most a pillar on it, 5 to 14 blocks in this box on the saved worlds; two cells in from the edge
+     * even a thin shore already dug has 25. Asking for three blocks under the feet missed a shore already dug (post61), and asking for a wall beside
+     * them took a pillar on the bridge for one: post65 dug its bridge away there and fell in.
      */
     private static boolean solidGround(World world, BlockPos feet) {
-        for (Direction side : Direction.Type.HORIZONTAL) {
-            BlockPos wall = feet.offset(side);
-            if (world.getBlockState(wall).isFullCube(world, wall)) return true;
+        int rock = 0;
+        BlockPos.Mutable at = new BlockPos.Mutable();
+        for (int dy = 0; dy >= -3; dy--) {
+            for (int dx = -2; dx <= 2; dx++) {
+                for (int dz = -2; dz <= 2; dz++) {
+                    at.set(feet.getX() + dx, feet.getY() + dy, feet.getZ() + dz);
+                    if (!world.getBlockState(at).getCollisionShape(world, at).isEmpty() && ++rock >= SHORE_ROCK) return true;
+                }
+            }
         }
-        for (int down = 1; down <= 3; down++) {
-            BlockPos below = feet.down(down);
-            if (!world.getBlockState(below).isFullCube(world, below)) return false;
-        }
-        return true;
+        return false;
     }
 
     @Override
@@ -129,7 +134,7 @@ public class RestockForBridgeTask extends Task {
             Debug.logMessage("Bridge: out of blocks, going back to " + shore.toShortString());
         }
         mod.getBehaviour().avoidBlockBreaking(pos -> !pos.isWithinDistance(shore, DIG_RADIUS)
-                || overLava(mod.getWorld(), pos.up()));
+                || overLava(mod.getWorld(), pos.up()) || !solidGround(mod.getWorld(), pos.up()));
     }
 
     @Override

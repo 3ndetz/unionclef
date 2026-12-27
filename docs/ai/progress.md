@@ -38,6 +38,9 @@ before it, one death included. It does not count as the clean completion.
   places the stronghold near (-560, -1647).
 - At dusk it stood on the surface for 90 s between a shelter and a bed 109 blocks below. A known bed now counts within 48 blocks
   and 16 of height; not seen in the game yet.
+- `post65-b1` had 13 eyes and turned back to the nether at 11: thrown eyes were picked up only below twelve, and the resume had
+  cost two more throws. There it took a pillar on its own bridge for a shore, dug the bridge away and burned at 1089 s. post66
+  tells a shore by the rock around it (5 to 14 blocks on a bridge, 25 and up on a shore) and crosses from `repro-bridgeend`.
 - `nav_ghast_bridge` loses 3.1 HP to a fireball in one run of three, on post61 and post63 alike. Open.
 - `mob_endermen_alcove` fails on post49 and post52 alike ("two blocks deep with the roof intact"). The course needs a look.
 - Lava touched twice in three hours, for 4 and 1 HP. Left for later.

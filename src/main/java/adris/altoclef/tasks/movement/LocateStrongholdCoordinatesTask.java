@@ -77,7 +77,9 @@ public class LocateStrongholdCoordinatesTask extends Task {
         }
 
         // Pick up eye if we need to/want to.
-        if (mod.getItemStorage().getItemCount(Items.ENDER_EYE) < _minimumEyes && mod.getEntityTracker().itemDropped(Items.ENDER_EYE) &&
+        // Any eye that came down whole, not only when the pack is short of twelve: post65 (2026-12-27)
+        // left three of fourteen on the grass and went back to the nether for more.
+        if (mod.getItemStorage().getItemCount(Items.ENDER_EYE) < Math.max(_minimumEyes, _targetEyes) && mod.getEntityTracker().itemDropped(Items.ENDER_EYE) &&
                 !mod.getEntityTracker().entityFound(EyeOfEnderEntity.class)) {
             setDebugState("Picking up dropped ender eye.");
             return new PickupDroppedItemTask(Items.ENDER_EYE, _targetEyes);
