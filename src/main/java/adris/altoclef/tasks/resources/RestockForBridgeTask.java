@@ -90,7 +90,7 @@ public class RestockForBridgeTask extends Task {
                 }
                 for (int dy = 1; dy >= -3; dy--) {
                     BlockPos next = cell.offset(side).up(dy);
-                    if (!PlayerFit.standable(world, next)) continue;
+                    if (!PlayerFit.standable(world, next) || !world.getFluidState(next).isEmpty()) continue;
                     if (seen.add(next)) queue.add(next);
                     break;
                 }
@@ -99,8 +99,15 @@ public class RestockForBridgeTask extends Task {
         return null;
     }
 
-    /** Three full blocks under the feet: ground to dig in, not the end of the bridge. */
+    /**
+     * Three full blocks under the feet, or a wall beside them: ground to dig in, not the bridge. The
+     * wall is for a shore already dug: post61 left itself a pit with a thin floor and no cell passed.
+     */
     private static boolean solidGround(World world, BlockPos feet) {
+        for (Direction side : Direction.Type.HORIZONTAL) {
+            BlockPos wall = feet.offset(side);
+            if (world.getBlockState(wall).isFullCube(world, wall)) return true;
+        }
         for (int down = 1; down <= 3; down++) {
             BlockPos below = feet.down(down);
             if (!world.getBlockState(below).isFullCube(world, below)) return false;

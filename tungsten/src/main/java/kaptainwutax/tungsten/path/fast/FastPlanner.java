@@ -132,9 +132,7 @@ public final class FastPlanner {
                         cell.set(from.getX() + dx, from.getY() + dy, from.getZ() + dz);
                         if (!PlayerFit.standable(w, cell)) continue;
                         double h = toGoal.applyAsDouble(cell);
-                        if (h >= fromH - 2 || !ground(w, cell, s)
-                                || kaptainwutax.tungsten.path.RouteHazards.hazardAt(w, cell.getX(),
-                                        cell.getY() - 1, cell.getZ(), s)) continue;
+                        if (h >= fromH - 2 || !ground(w, cell, s)) continue;
                         found.add(new Shore(cell.toImmutable(), h + DETOUR * (flat + Math.abs(dy))));
                     }
                 }
@@ -149,8 +147,15 @@ public final class FastPlanner {
             return out;
         }
 
-        /** Two blocks thick, which a bridge is not. */
+        /**
+         * Two blocks thick, which a bridge is not, and dry: lava has no shape, so standable is true
+         * of the bed of the sea. post61 aimed all its tries at the bed and took the straight leg.
+         */
         private static boolean ground(WorldView w, BlockPos feet, BlockPos.Mutable s) {
+            for (int up = -1; up <= 1; up++) {
+                if (kaptainwutax.tungsten.path.RouteHazards.hazardAt(w, feet.getX(), feet.getY() + up,
+                        feet.getZ(), s)) return false;
+            }
             for (int down = 1; down <= 2; down++) {
                 s.set(feet.getX(), feet.getY() - down, feet.getZ());
                 if (!w.getBlockState(s).isFullCube(w, s)) return false;
@@ -699,6 +704,9 @@ public final class FastPlanner {
         boolean onGroundStart = TungstenConfig.get().startOnGroundTrustsThePlayer
                 && startState.onGround() && !startState.touchingWater() && !startState.climbing();
         NodeMap map = new NodeMap();
+        // A leg ashore is nearly all bridge. Priced as walking, the distance left says too little and
+        // the search spreads over the sea: 9000 nodes in 250 ms did not cross twenty blocks of it.
+        if (toShore) map.weight = bridgeBlockCost();
         Heap open = new Heap();
 
         Node startNode = map.get(start.getX(), start.getY(), start.getZ(), goal);
@@ -917,6 +925,11 @@ public final class FastPlanner {
         else if (expanded == 1) planExpand1++;
         if (expanded <= 1) planZeroExpand++;
         return new Result(path, complete, expanded, ms);
+    }
+
+    private static double bridgeBlockCost() {
+        return ActionCosts.SNEAK_ONE_BLOCK_COST
+                + ActionCosts.PLACE_ONE_BLOCK_COST * TungstenConfig.get().placeCostMultiplier;
     }
 
     /** The leg from here to the nearest shore on the way (see {@link Landfall}), or null. */
@@ -1765,9 +1778,7 @@ public final class FastPlanner {
         // multiplies the walk by SNEAK_ONE_BLOCK_COST / WALK_ONE_BLOCK_COST for exactly this
         // branch (baritone/.../MovementTraverse.java:164). Pricing it as a plain walk made the
         // search treat bridging as cheaper than it is.
-        double cost = ActionCosts.SNEAK_ONE_BLOCK_COST
-                + ActionCosts.PLACE_ONE_BLOCK_COST * TungstenConfig.get().placeCostMultiplier
-                + wallTicks * TungstenConfig.get().breakCostMultiplier;
+        double cost = bridgeBlockCost() + wallTicks * TungstenConfig.get().breakCostMultiplier;
         cntBridge++;
         if (wall != null) planBridgeThroughWall++;
         relax(map, open, from, nx, from.y, nz, cost, goal, true, wall,
@@ -2261,7 +2272,7 @@ public final class FastPlanner {
         double tentative = from.cost + edgeCost + hazardProximityPenalty(x, y, z) + creeper;
         if (tentative >= next.cost) return;
         next.cost = tentative;
-        next.combined = tentative + next.heuristic * HEURISTIC;
+        next.combined = tentative + next.heuristic * map.weight;
         next.parent = from;
         next.viaJump = viaJump;
         next.toBreak = toBreak;
@@ -2278,6 +2289,7 @@ public final class FastPlanner {
 
     /** Open-addressing long->Node map; one node object per cell per search. */
     private static final class NodeMap {
+        double weight = HEURISTIC;
         private long[] keys = new long[1 << 14];
         private Node[] vals = new Node[1 << 14];
         private int size;

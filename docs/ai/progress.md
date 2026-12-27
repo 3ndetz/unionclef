@@ -27,6 +27,10 @@ before it, one death included. It does not count as the clean completion.
   for a pick in the Nether and dug the block it stood on.
 - Under all of that the bridge ran 130 blocks along a coast 15 to 23 blocks to the west. A longer search (post58 to post60) did
   not see the coast. `nav_lava_coast` is that geometry with too few blocks for the straight way.
+- post61 looked the coast up and still missed it in the game: lava has no shape, so its targets were cells on the bed of the
+  sea. The course passed because its coast was too near; with 20 blocks of lava it fails on post61 and post62. post62 aimed at
+  the right cell, but the search priced the rest of the way as walking and ran out of time. post63 passes 2/2, 47 ms a plan.
+- `nav_ghast_bridge` loses 3.1 HP to a fireball in one run of three, on post61 and post63 alike. Open.
 - `mob_endermen_alcove` fails on post49 and post52 alike ("two blocks deep with the roof intact"). The course needs a look.
 - Lava touched twice in three hours, for 4 and 1 HP. Left for later.
 

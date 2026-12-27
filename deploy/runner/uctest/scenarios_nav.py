@@ -1588,10 +1588,11 @@ class NavLavaCoast(NavLava):
 
     def course(self, arena, ctx):
         y = self.start_y - 1
-        arena._fill(-6, FLOOR_Y, -30, 66, FLOOR_Y, 12, "lava")
+        arena._fill(-6, FLOOR_Y, -38, 66, FLOOR_Y, 12, "lava")
         arena._fill(-3, y, -3, 2, y, 3, "stone")
-        # Thirteen blocks of lava between either pad and the coast, fifty-six from pad to pad.
-        arena._fill(6, y - 2, -24, 64, y, -17, "stone")
+        # Twenty blocks of lava between either pad and the coast, fifty-six from pad to pad. Nearer, and
+        # post61 passed by luck: its first two tries were at the bed of the sea.
+        arena._fill(6, y - 2, -31, 64, y, -24, "stone")
         arena._fill(59, y, -3, 62, y, 3, "stone")
         return (60, self.start_y, 0)
 
