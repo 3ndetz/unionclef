@@ -213,6 +213,18 @@ public class PlaceBlockTask extends Task implements ITaskRequiresGrounded {
             // it to whatever the settings call disposable. The queue equips by name from the
             // hotbar, so the item has to be in the hotbar first -- which is what forceEquipItem
             // is for, and it also tells us WHICH of the candidates we actually got.
+            //
+            // NOT WHILE THE BODY IS ON ITS WAY. The route to the stand may dig, and this took the block back
+            // into the hand every tick: stone under a cobblestone in hand needs 150 ticks, the movement
+            // gives up at 121, so the bot stood before one head-high stone beside the unfinished portal
+            // for two minutes, until the alternative way below left the hand alone (2026-12-27).
+            // The cell stays queued; when the walk ends this equips again before the click.
+            if (BlockPlaceHelper.queued() > 0
+                    && (kaptainwutax.tungsten.task.FastNavigator.isActive()
+                    || kaptainwutax.tungsten.path.movements.MovementQueue.isRunning())) {
+                setDebugState("On the way to the place at " + target.toShortString());
+                return null;
+            }
             if (!mod.getSlotHandler().forceEquipItem(acceptableItems(mod))) {
                 setDebugState("No placeable block in the inventory.");
                 return null;

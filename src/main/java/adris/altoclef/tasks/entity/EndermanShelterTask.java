@@ -120,6 +120,14 @@ public class EndermanShelterTask extends Task {
     private int pillarStarts;
     private static final long PILLAR_STALL_MS = 6_000;
     private static final long UNREACHED_MS = 15_000;
+    /**
+     * An angry enderman that dropped out of sight on another floor still counts for this long. A hit one
+     * teleports a few blocks and comes back. Forgotten at once, the bot stepped out for a pearl two
+     * blocks away and was killed there at 13 of 14 (2026-12-27). Coming and going, it also restarted
+     * the clock of UNREACHED_MS each time, and the same roof was kept for thirteen minutes.
+     */
+    private static final long HIDDEN_ANGRY_MS = 12_000;
+    private final HashMap<Integer, Long> angrySeenMs = new HashMap<>();
     /** The angry enderman being watched, and its health when last seen to drop. */
     private int watchedId = -1;
     private int singleTargetId = -1;
@@ -695,7 +703,11 @@ public class EndermanShelterTask extends Task {
                 // leave for a drop while it can walk straight back around it.
                 // A hidden attacker on a different floor is another matter.
                 if (roof != null && Math.abs(e.getY() - roof.getY()) > 1
-                        && !visibleFromRoof(mod, mod.getPlayer().getEyePos(), e)) continue;
+                        && !visibleFromRoof(mod, mod.getPlayer().getEyePos(), e)) {
+                    if (tick - angrySeenMs.getOrDefault(e.getId(), 0L) > HIDDEN_ANGRY_MS) continue;
+                } else {
+                    angrySeenMs.put(e.getId(), tick);
+                }
                 if (d < angryD) { angryD = d; angry = e; }
             } else if (!pearl && tick >= ignoredUntil.getOrDefault(e.getId(), 0L) && d < calmD && d < PROVOKE_RANGE * PROVOKE_RANGE && mod.getPlayer().canSee(e)
                     && (roof != null || canApproachPillar(mod.getWorld(), base, e))) {

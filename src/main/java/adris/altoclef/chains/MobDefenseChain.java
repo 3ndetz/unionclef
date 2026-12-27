@@ -421,8 +421,16 @@ public class MobDefenseChain extends SingleTaskChain {
     private static final double LOCK_RANGE_MARGIN = 6;
 
     /** The range at which the annoying-hostile branch takes this mob on (see it for the values). */
+    /**
+     * An angry enderman is fought where it comes to us, never followed. It teleports back by itself, and
+     * the chase left the roof the hunt fights from and went four blocks down into the open: 20 to 0 in
+     * thirteen seconds (2026-12-27).
+     */
+    private static final int ENDERMAN_CONTACT_RANGE = 4;
+
     private static double annoyingRangeOf(AltoClef mod, Entity e) {
         if (isAvoidedMob(e)) return AVOIDED_CONTACT_RANGE;
+        if (e instanceof EndermanEntity) return ENDERMAN_CONTACT_RANGE;
         boolean ranged = e instanceof SkeletonEntity || e instanceof WitchEntity || e instanceof PillagerEntity
                 || e instanceof PiglinEntity || e instanceof StrayEntity || e instanceof CaveSpiderEntity;
         if (!ranged) return 10;
@@ -1720,7 +1728,7 @@ public class MobDefenseChain extends SingleTaskChain {
                             || hostile instanceof WitchEntity || hostile instanceof PillagerEntity
                             || hostile instanceof PiglinEntity || hostile instanceof StrayEntity
                             || hostile instanceof CaveSpiderEntity);
-                    int annoyingRange = 10;
+                    int annoyingRange = hostile instanceof EndermanEntity ? ENDERMAN_CONTACT_RANGE : 10;
 
                     if (isRangedOrPoisonous) {
                         annoyingRange = 20;
