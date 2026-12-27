@@ -24,6 +24,13 @@ public final class ExploreChunksTask extends Task implements ITaskRequiresGround
     private ChunkPos departure;
     private Leg leg;
     private Dimension dimension;
+    private final StructureGrid grid;
+
+    /** Explore towards nothing in particular: always the nearest unseen chunk. */
+    public ExploreChunksTask() { this(null); }
+
+    /** Explore for a structure of which the world has one per cell of {@code grid}. */
+    public ExploreChunksTask(StructureGrid grid) { this.grid = grid; }
 
     @Override
     protected void onStart() {
@@ -31,6 +38,7 @@ public final class ExploreChunksTask extends Task implements ITaskRequiresGround
         if (dimension != current) {
             explored.clear();
             rejected.clear();
+            if (grid != null) grid.reset();
             dimension = current;
         }
         explored.addAll(AltoClef.getInstance().getChunkTracker().exploredChunks(current));
@@ -49,7 +57,12 @@ public final class ExploreChunksTask extends Task implements ITaskRequiresGround
             }
             // Only retire a set when the planner actually gave it up in
             // the same chunk. A cancelled task has no failure to report.
-            if (!arrived && here.equals(departure)) rejected.addAll(leg.goal.chunks());
+            if (!arrived && here.equals(departure)) {
+                rejected.addAll(leg.goal.chunks());
+                if (grid != null) grid.legFailed();
+            } else if (grid != null) {
+                grid.legDone();
+            }
         }
         departure = here;
         var scanned = mod.getBlockScanner().scannedChunkPositions();
@@ -58,11 +71,13 @@ public final class ExploreChunksTask extends Task implements ITaskRequiresGround
         mod.getChunkTracker().rememberExploration(dimension, scanned);
         explored.addAll(scanned);
         explored.add(here);
-        List<ChunkPos> destinations = nearestUnseen(here, explored, rejected);
+        List<ChunkPos> destinations = grid == null ? List.of() : grid.next(mod, here, explored, rejected);
+        if (destinations.isEmpty()) destinations = nearestUnseen(here, explored, rejected);
         leg = new Leg(new Chunks(destinations));
         setDebugState("Exploring beyond " + explored.size() + " known chunks");
         Debug.logMessage("Chunk search from " + here + " explored=" + explored.size()
-                + " retired=" + rejected.size() + " goals=" + destinations);
+                + " retired=" + rejected.size() + (grid == null ? "" : " cell=" + grid.cell)
+                + " goals=" + destinations);
         return leg;
     }
 

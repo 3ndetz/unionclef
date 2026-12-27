@@ -255,7 +255,8 @@ public class BeatMinecraftTask extends Task {
     private boolean pickupCrafting = false;
     private Task rePickupTask = null;
     private Task searchTask = null;
-    private final ExploreChunksTask fortressSearch = new ExploreChunksTask();
+    private final ExploreChunksTask fortressSearch = new ExploreChunksTask(
+            adris.altoclef.tasks.movement.StructureGrid.netherComplexes());
     private boolean hasRods = false;
     private boolean gotToBiome = false;
     private GetRidOfExtraWaterBucketTask getRidOfExtraWaterBucketTask = null;

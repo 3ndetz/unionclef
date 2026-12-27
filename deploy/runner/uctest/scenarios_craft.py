@@ -3225,7 +3225,61 @@ class LavaBoxedSource(LavaFarLake):
         ctx.geo["bot_spawn"] = f"0.5 {STAND_Y} 0.5 -90 0"
 
 
-SCENARIOS = [CraftTable, CraftWoodPickaxe, CraftPickaxeMixedWood, CraftFullInventory, CraftStonePickaxe, CraftLeaveTable, CraftKeepSticks, CraftOverheadTable, MineStone, SmeltIron, CookProtectedSmoker,
+class CraftTunnelPack(CraftTable):
+    """tunnelJunk. A table out of a full pack while standing in a one-wide tunnel.
+
+    post52-b1 stood ten minutes here: a piece of junk thrown to make room lands at the bot's own
+    feet, and the next piece lying there takes the freed cell before the table does. The arena is
+    a dead-end pocket, so nothing thrown can roll out of pickup range, and litter already lies
+    there: the two cells the planks leave are taken before the table is out of the grid.
+    """
+    id = "craft_tunnel_pack"
+    duration = 45
+    bot_kit = []
+    stock = {"granite": 2, "stone_axe": 1, "birch_planks": 2, "dark_oak_planks": 2, "ender_pearl": 16,
+             "chicken": 1, "warped_fungus": 1, "white_wool": 1, "iron_sword": 1,
+             "cooked_porkchop": 5, "coal": 12, "raw_iron": 5, "red_mushroom": 2,
+             "cobblestone": 128, "golden_helmet": 1, "bucket": 1, "flint_and_steel": 1,
+             "big_dripleaf": 7, "porkchop": 3, "fire_charge": 2, "raw_gold": 1, "gravel": 1,
+             "blaze_rod": 4, "clay_ball": 96, "cooked_chicken": 5, "water_bucket": 1,
+             "andesite": 3, "stick": 3, "pale_moss_carpet": 4, "azalea": 4,
+             "flowering_azalea": 5, "dirt": 10, "pale_moss_block": 9, "diorite": 26}
+
+    def build(self, arena, ctx):
+        arena.flat_field(half=6, grass=False)
+        arena._fill(-3, STAND_Y, -3, 3, STAND_Y + 4, 3, "bedrock")
+        arena._fill(0, STAND_Y, 0, 0, STAND_Y + 1, 0, "air")
+        ctx.geo["bot_spawn"] = f"0.5 {STAND_Y} 0.5 -90 0"
+
+    def drive_start(self, ctx):
+        r, name = ctx.rcon, ctx.bot.name
+        r.cmd(f"clear {name}", allow_reject=True)
+        for item, amount in self.stock.items():
+            r.cmd(f"give {name} {item} {amount}")
+        time.sleep(1)
+        inv = ctx.bot.py.call("getInventoryFull")
+        if any(s["empty"] for s in inv["slots"][:36]):
+            raise RuntimeError("expected 36 occupied slots")
+        for item in ("gravel", "tuff", "sand", "calcite", "leaf_litter", "clay"):
+            r.cmd(f'summon item 0.5 {STAND_Y} 0.5 {{Item:{{id:"minecraft:{item}",count:1}},PickupDelay:0s}}')
+        ctx.bot.cmd("@get crafting_table")
+
+    def drive_tick(self, ctx, elapsed):
+        if "table_at" not in ctx.geo and _has(ctx, "crafting_table"):
+            ctx.geo["table_at"] = elapsed
+
+    def early_stop(self, ctx):
+        return "table_at" in ctx.geo or ctx.deaths() > 0
+
+    def judge(self, ctx):
+        inv = inventory_counts(ctx.bot.py.call("getInventoryFull")) or {}
+        t = ctx.geo.get("table_at")
+        yield Criterion("the table is in the pack", t is not None, f"t={t}")
+        kept = {k: inv.get("minecraft:" + k, 0) for k in ("ender_pearl", "blaze_rod", "water_bucket", "flint_and_steel")}
+        yield Criterion("nothing the run needs was thrown", all(kept[k] == self.stock[k] for k in kept), str(kept))
+
+
+SCENARIOS = [CraftTunnelPack, CraftTable, CraftWoodPickaxe, CraftPickaxeMixedWood, CraftFullInventory, CraftStonePickaxe, CraftLeaveTable, CraftKeepSticks, CraftOverheadTable, MineStone, SmeltIron, CookProtectedSmoker,
              GamerMineChamber, GamerMineWorn, GamerMineIron, MineBridgeLog,
              CraftBirchGrid, GamerBirchStart, GamerBedNight, GamerManualCraft, GamerWindowCraft, CraftSplitSticks, CraftTightSticks, CraftRefill, CraftPackPicks, CraftFortressTools,
              CraftIronPickaxe, WanderRecovery, CraftAtDistantTable, CraftSpareTable,
