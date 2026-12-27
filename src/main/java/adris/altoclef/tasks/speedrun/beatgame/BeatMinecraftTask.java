@@ -2542,7 +2542,11 @@ public class BeatMinecraftTask extends Task {
     }
 
     /**
-     * A bed in the inventory, a known breakable bed block, or a bed block right next to the player.
+     * A bed in the inventory, a known breakable bed block within a short walk, or a bed block right
+     * next to the player.
+     *
+     * <p>Any known bed used to do. post64 (2026-12-27) stood on the surface at dusk for a minute and a
+     * half, digging in one tick and setting off the next for a bed 109 blocks below, in a trial chamber.
      *
      * <p>The last check reads the world directly. The block scanner learns about a bed placed a
      * moment ago only on its next rescan, and in that gap the bed is neither in the inventory nor
@@ -2551,10 +2555,12 @@ public class BeatMinecraftTask extends Task {
      */
     private boolean bedAtHand(AltoClef mod) {
         if (mod.getItemStorage().hasItem(ItemHelper.BED)) return true;
-        if (mod.getBlockScanner().anyFound(WorldHelper::canBreak, ItemHelper.itemsToBlocks(ItemHelper.BED))) {
+        BlockPos feet = mod.getPlayer().getBlockPos();
+        if (mod.getBlockScanner().anyFound(bed -> Math.abs(bed.getY() - feet.getY()) <= BED_WALK_DROP
+                && bed.isWithinDistance(feet, BED_WALK) && WorldHelper.canBreak(bed),
+                ItemHelper.itemsToBlocks(ItemHelper.BED))) {
             return true;
         }
-        BlockPos feet = mod.getPlayer().getBlockPos();
         for (BlockPos p : BlockPos.iterate(feet.add(-BED_NEAR_RADIUS, -3, -BED_NEAR_RADIUS),
                 feet.add(BED_NEAR_RADIUS, 3, BED_NEAR_RADIUS))) {
             if (mod.getWorld().getBlockState(p).getBlock() instanceof net.minecraft.block.BedBlock) return true;
@@ -2563,6 +2569,8 @@ public class BeatMinecraftTask extends Task {
     }
 
     private static final int BED_NEAR_RADIUS = 8;
+    /** How far, and how far up or down, a bed is still worth walking to at nightfall. */
+    private static final int BED_WALK = 48, BED_WALK_DROP = 16;
 
     /**
      * Is there a bed to pick up, and has today's time for it not run out?

@@ -33,6 +33,11 @@ before it, one death included. It does not count as the clean completion.
 - post63 crossed the lava sea in the game: ashore at (81, 34, 476), 20 HP, 14 eyes, at (8, 34, 388) after 410 s. The next stop
   was a soul sand corner at (-20, 34, 330) (`repro-soulcorner`): the queue took the sand for the feet cell and called its own
   first plank lethal. `nav_soul_corner` fails 2/2 on post63 and passes 2/2 on post64.
+- post64 got home, ate, made 11 beds and a diamond pickaxe, and died at 4013 s at a ruined portal: reaching for obsidian it dug
+  the block that held the lava back. From `repro-lavadam` post64 dies again at 46 s; post65 takes the obsidian 2/2 at 20 HP and
+  places the stronghold near (-560, -1647).
+- At dusk it stood on the surface for 90 s between a shelter and a bed 109 blocks below. A known bed now counts within 48 blocks
+  and 16 of height; not seen in the game yet.
 - `nav_ghast_bridge` loses 3.1 HP to a fireball in one run of three, on post61 and post63 alike. Open.
 - `mob_endermen_alcove` fails on post49 and post52 alike ("two blocks deep with the roof intact"). The course needs a look.
 - Lava touched twice in three hours, for 4 and 1 HP. Left for later.

@@ -1084,6 +1084,14 @@ public class DestroyBlockTask extends Task implements ITaskRequiresGrounded {
         if (mod.getExtraBaritoneSettings().shouldAvoidBreaking(blocking)) {
             return false;
         }
+        // Nor a block that holds lava back, the rule every other dig already follows
+        // (BreakRules.canBreak, WorldHelper.canBreak; baritone MovementHelper.java:110-114). post64
+        // (2026-12-27) reached for obsidian at a ruined portal, dug the netherrack in the line of sight
+        // and let the pool into its own trench: dead in ten seconds, fourteen eyes and eleven beds.
+        if (kaptainwutax.tungsten.path.BreakRules.holdsLavaBack(mod.getWorld(), blocking)
+                || kaptainwutax.tungsten.path.BreakRules.disturbsLooseFloor(mod.getWorld(), blocking)) {
+            return false;
+        }
         return !blocking.equals(mod.getPlayer().getBlockPos().down());
     }
 
