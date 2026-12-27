@@ -18,6 +18,8 @@ before it, one death included. It does not count as the clean completion.
 - A full pack: the junk picker walked every cell on screen, crafting grid included, and threw the planks out of the recipe to
   make room for the table. Ten minutes in place (`cp1227-0359b-t5521`). The first guess, junk underfoot taking the freed cell,
   was not enough: post53 still jammed there. `craft_tunnel_pack` fails 2/2 on post52 and passes 2/2 on post54 in 2.6 s.
+- post54 came out of a portal with a one-block drop on both sides and shimmied on the sill for five minutes: the shimmy
+  sneaks, and a sneaking body does not step off an edge. Save `repro-portalstep`; post55 walks out of it at once.
 - `mob_endermen_alcove` fails on post49 and post52 alike ("two blocks deep with the roof intact"). The course needs a look.
 - Lava touched twice in three hours, for 4 and 1 HP. Left for later.
 
@@ -31,6 +33,7 @@ before it, one death included. It does not count as the clean completion.
   1111 blocks on average against 1498.
 - `StorageHelper.getGarbageSlot` offers cells of the player's own pack only. With a full pack the crafted item swaps places
   with a junk stack.
+- `LeavePortalTask` replaces the shimmy in a portal: walk to the nearest dry cell beside it.
 - [Load discipline](../CHECKLIST.md): one heavy job at a time, behind `loadgate.py`.
 
 ## 2026-12-24/27 - Stronghold, the End portal and the first beds on the dragon

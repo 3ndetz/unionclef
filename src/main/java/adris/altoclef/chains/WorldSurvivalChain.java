@@ -8,6 +8,7 @@ import adris.altoclef.tasks.DoToClosestBlockTask;
 import adris.altoclef.tasks.InteractWithBlockTask;
 import adris.altoclef.tasks.construction.PutOutFireTask;
 import adris.altoclef.tasks.movement.EnterNetherPortalTask;
+import adris.altoclef.tasks.movement.LeavePortalTask;
 import adris.altoclef.tasks.movement.EscapeFromLavaTask;
 import adris.altoclef.tasks.movement.GetToBlockTask;
 import adris.altoclef.tasks.movement.GetToAirTask;
@@ -381,7 +382,9 @@ public class WorldSurvivalChain extends SingleTaskChain {
         if (portalStuckTimer.elapsed()) {
             // We're stuck inside a portal, so get out.
             // Don't allow breaking while we're inside the portal.
-            setTask(new SafeRandomShimmyTask());
+            setTask(new LeavePortalTask());
+            // Not out in twenty seconds: let the user task have a turn before trying again.
+            if (portalStuckTimer.getDuration() > 25) portalStuckTimer.reset();
             return 60;
         }
 
