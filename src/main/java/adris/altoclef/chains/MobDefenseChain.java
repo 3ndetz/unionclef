@@ -617,6 +617,27 @@ public class MobDefenseChain extends SingleTaskChain {
      * neither, and is still run from or fought as before.
      */
     private boolean takeCover(AltoClef mod) {
+        coverNo = "none asked";
+        if (cover(mod)) return true;
+        // post84, 2026-12-28: from 20 health to none beside the spawner in 25 seconds and no walls. Name the reason.
+        long now = System.currentTimeMillis();
+        if (mod.getPlayer().isAlive() && mod.getPlayer().getHealth() <= COVER_SAY_HEALTH && now >= coverSayMs) {
+            coverSayMs = now + 2000;
+            Debug.logMessage("No cover at " + Math.round(mod.getPlayer().getHealth()) + " health: " + coverNo);
+        }
+        return false;
+    }
+
+    private static final float COVER_SAY_HEALTH = 12;
+    private String coverNo;
+    private long coverSayMs;
+
+    private boolean refuse(String why) {
+        coverNo = why;
+        return false;
+    }
+
+    private boolean cover(AltoClef mod) {
         long now = System.currentTimeMillis();
         ClientPlayerEntity player = mod.getPlayer();
         if (shelterTask != null) {
@@ -629,7 +650,7 @@ public class MobDefenseChain extends SingleTaskChain {
             // five seconds without cover from the first tick on, dead in six).
             if (player == shelterPlayer && CombatShelterTask.gapHits == postHits) postRetryMs = now + POST_RETRY_MS;
             shelterTask = null;
-            return false;
+            return refuse("the last walls were just left");
         }
         // Walls the user task put up are taken over: this chain would otherwise walk out of them to
         // fight, and nobody would fight from inside.
@@ -643,8 +664,9 @@ public class MobDefenseChain extends SingleTaskChain {
         // that was on us goes out behind a wall as fast as in front of it (2026-12-22, third replay).
         float health = healthAfterAilments(player);
         if (now < shelterRetryMs || !player.isOnGround()
-                || player.isTouchingWater() || player.isInLava()) return false;
-        if (kaptainwutax.tungsten.helpers.BlockPlaceHelper.scaffoldCount(player) < CombatShelterTask.BLOCKS_NEEDED) return false;
+                || player.isTouchingWater() || player.isInLava()) return refuse(now < shelterRetryMs ? "retry in "
+                + (shelterRetryMs - now) + " ms" : "not on dry ground");
+        if (kaptainwutax.tungsten.helpers.BlockPlaceHelper.scaffoldCount(player) < CombatShelterTask.BLOCKS_NEEDED) return refuse("too few blocks");
         LivingEntity toMeet = now < postRetryMs ? null : skeletonToMeet(mod, player);
         if (toMeet != null) {
             CombatShelterTask.posts++;
@@ -664,20 +686,20 @@ public class MobDefenseChain extends SingleTaskChain {
                         || mod.getBehaviour().shouldExcludeFromForcefield(e)
                         || !EntityHelper.isAngryAtPlayer(mod, e)) continue;
                 // Its blast takes the walls with it, and us inside them.
-                if (e instanceof CreeperEntity) return false;
+                if (e instanceof CreeperEntity) return refuse("a creeper");
                 threats++;
                 double d = e.squaredDistanceTo(player);
                 if (nearest == null || d < nearest.squaredDistanceTo(player)) nearest = e;
                 if (shootsFromAfar(e) && (shooter == null || d < shooter.squaredDistanceTo(player))) shooter = e;
             }
         }
-        if (nearest == null) return false;
+        if (nearest == null) return refuse("nobody in sight");
         // The fight branch weighs weapon and armour against the crowd and never asks how much health
         // is left to spend on it: at 11 health it took on two archers and a wither skeleton, and lost
         // within four seconds (mob_crossfire_shelter). One attacker 10, two 12, more 14.
-        if (health > Math.min(SHELTER_HEALTH_CAP, 8 + 2 * threats)) return false;
-        if (nearlyBeatenInContact(mod, nearest)) return false;
-        if (shooter == null && now - fleeFailedMs > FLEE_FAILED_MEMORY_MS) return false;
+        if (health > Math.min(SHELTER_HEALTH_CAP, 8 + 2 * threats)) return refuse("enough health for " + threats);
+        if (nearlyBeatenInContact(mod, nearest)) return refuse("nearly beaten");
+        if (shooter == null && now - fleeFailedMs > FLEE_FAILED_MEMORY_MS) return refuse("no shooter, may run");
         shelterPlayer = player;
         shelterTask = new CombatShelterTask((shooter == null ? nearest : shooter).getPos());
         return true;

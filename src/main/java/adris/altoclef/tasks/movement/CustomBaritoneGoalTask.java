@@ -625,6 +625,12 @@ public abstract class CustomBaritoneGoalTask extends Task implements ITaskRequir
     // (the two goal adapters documented here were deleted with the legacy type)
     // removed with the legacy goal type (G-0)
 
+    /** True when the goal leaves a coordinate open and the drive fills it in from the player. */
+    private static boolean borrowsFromBody(AltoGoal goal) {
+        net.minecraft.util.math.Vec3d t = goal.target();
+        return t != null && (Double.isNaN(t.x) || Double.isNaN(t.y) || Double.isNaN(t.z));
+    }
+
     private static boolean usesNearRegion(AltoGoal goal) {
         return goal instanceof AltoGoal.Near
                 && kaptainwutax.tungsten.TungstenConfig.get().nearGoalSearchesRegion;
@@ -978,7 +984,8 @@ public abstract class CustomBaritoneGoalTask extends Task implements ITaskRequir
                 return true;
             }
             net.minecraft.util.math.Vec3d ng = kaptainwutax.tungsten.task.FastNavigator.currentGoal();
-            if (ng != null && ng.squaredDistanceTo(gp) <= 4.0) {
+            if (ng != null && (ng.squaredDistanceTo(gp) <= 4.0
+                    || borrowsFromBody(goal) && reachedAt(mod, goal, BlockPos.ofFloored(ng), false))) {
                 twFnGoal = net.minecraft.util.math.BlockPos.ofFloored(gp);
                 pdFnAdopted++;
             } else {
@@ -1008,7 +1015,11 @@ public abstract class CustomBaritoneGoalTask extends Task implements ITaskRequir
             // (PathingBehavior: !goal.isInGoal(path.getDest())); this is that test on the armed
             // cell, with the drive's own arrival verdict.
             boolean goalLeft = !reachedAt(mod, goal, twFnGoal, false);
-            if (twFnGoal.getSquaredDistance(gpCell) > 16.0 || goalLeft) {
+            // A column goal takes its height from the body (a height goal, its column), so a climb of
+            // five blocks used to read as "the goal moved" and cancelled the route that was climbing:
+            // the grid drive then led back down the slope (repro-hop). Baritone's GoalXZ has no height
+            // to move (GoalXZ.java:56-58); while the armed cell satisfies such a goal the route stands.
+            if (goalLeft || !borrowsFromBody(goal) && twFnGoal.getSquaredDistance(gpCell) > 16.0) {
                 if (goalLeft) pdGoalLeft++;
                 kaptainwutax.tungsten.task.FastNavigator.stop();
                 twFnGoal = null;
