@@ -36,6 +36,16 @@ public class ExploreOutwardTask extends Task {
     // forgotten only after SEARCH_FORGET_MS without a tick.
     private static final long SEARCH_FORGET_MS = 60_000;
     private static double heading = Double.NaN;   // radians, 0 = +x
+    /** Which way the search is wanted, radians, 0 = +x. NaN: wherever the body faces. See {@link #towards}. */
+    private static volatile double wanted = Double.NaN;
+
+    /** Searches that begin from now on go this way first: food found on the road costs no detour. */
+    public static void towards(double dx, double dz) {
+        wanted = Math.atan2(dz, dx);
+        heading = Double.NaN;
+        hasLeg = false;
+    }
+
     private static int legX, legZ;
     private static boolean hasLeg;
     private static double legBestDist;
@@ -76,7 +86,7 @@ public class ExploreOutwardTask extends Task {
             return null;
         }
         if (Double.isNaN(heading)) {
-            heading = Math.toRadians(mod.getPlayer().getYaw() + 90);   // where it faces
+            heading = Double.isNaN(wanted) ? Math.toRadians(mod.getPlayer().getYaw() + 90) : wanted;   // where it faces
         }
         if (hasLeg) {
             double d = Math.hypot(legX + 0.5 - pos.x, legZ + 0.5 - pos.z);

@@ -58,6 +58,13 @@ public class LocateStrongholdCoordinatesTask extends Task {
         return new Vec3i(blockPos.getX(), 0, blockPos.getZ());
     }
 
+    /** The way the last eye flew, or null before the first. */
+    private static volatile Vec3d heading;
+
+    public static Vec3d heading() {
+        return heading;
+    }
+
     @Override
     protected void onStart() {
 
@@ -117,6 +124,8 @@ public class LocateStrongholdCoordinatesTask extends Task {
                         mod.getEntityTracker().getClosestEntity(EyeOfEnderEntity.class).get().getEyePos());
             }
 
+            EyeDirection flying = _cachedEyeDirection2 != null ? _cachedEyeDirection2 : _cachedEyeDirection;
+            if (flying != null && flying.getDelta().horizontalLength() > 4) heading = flying.getDelta();
             setDebugState("Waiting for eye to travel.");
             return null;
         }

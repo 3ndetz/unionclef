@@ -2309,6 +2309,10 @@ public class BeatMinecraftTask extends Task {
         // We have eyes. Locate our portal + enter.
         if (WorldHelper.getCurrentDimension() == Dimension.OVERWORLD) {
             ranStrongholdLocator = true;
+            if (wayBeforeFood(mod)) {
+                setDebugState("One eye for the direction, then food on the way");
+                return locateStrongholdTask;
+            }
             Task provisions = provisionsForTheEnd(mod);
             if (provisions != null) {
                 setDebugState("Getting food before the stronghold");
@@ -2404,6 +2408,44 @@ public class BeatMinecraftTask extends Task {
         return null;
     }
 
+    private long wayMs, wayLastMs;
+    private boolean wayGiven;
+    private static final long WAY_BUDGET_MS = 60_000;
+
+    /**
+     * One eye before the food hunt, so that the hunt walks towards the stronghold. post85, 2026-12-28, came out
+     * of the portal with fourteen eyes at hunger 7, went 400 blocks east through badlands, away from the
+     * stronghold, and died there after 45 minutes, for most of them too hungry to heal.
+     */
+    private boolean wayBeforeFood(AltoClef mod) {
+        if (wayGiven) return false;
+        var player = mod.getPlayer();
+        if (endPortalCenterLocation != null || wayMs > WAY_BUDGET_MS) {
+            wayGiven = true;
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        boolean flying = mod.getEntityTracker().entityFound(net.minecraft.entity.EyeOfEnderEntity.class);
+        var way = adris.altoclef.tasks.movement.LocateStrongholdCoordinatesTask.heading();
+        if (way != null && !flying) {
+            boolean dropped = mod.getEntityTracker().getClosestItemDrop(player.getPos(), Items.ENDER_EYE)
+                    .map(e -> e.isInRange(player, 24)).orElse(false);
+            if (!dropped) {
+                wayGiven = true;
+                adris.altoclef.tasks.movement.ExploreOutwardTask.towards(way.x, way.z);
+                Debug.logMessage(String.format(java.util.Locale.ROOT, "The stronghold lies towards %.0f, %.0f", way.x, way.z));
+                return false;
+            }
+        } else if (!flying && (player.getHealth() < 8 || !mod.getWorld().isSkyVisible(player.getBlockPos().up()))) {
+            return false;   // an eye that comes down inside the rock is lost
+        }
+        wayMs += Math.min(now - wayLastMs, 1000);
+        wayLastMs = now;
+        return true;
+    }
+
+    /** The road to the stronghold takes about fifty units, and animals are met on it. */
+    private static final int PROVISION_UNITS = 80;
     private Task provisionTask;
     private long provisionSpentMs, provisionLastMs;
     /** Under this the pack is as good as empty: about five cooked pieces. */
@@ -2432,7 +2474,7 @@ public class BeatMinecraftTask extends Task {
         boolean low = CollectFoodTask.calculateFoodPotential(mod) < PROVISION_LOW
                 && provisionSpentMs < PROVISION_BUDGET_MS && !endPortalFound(mod, endPortalCenterLocation);
         if (!emergency && !low) return null;
-        provisionTask = new CollectFoodTask(config.foodUnits);
+        provisionTask = new CollectFoodTask(Math.min(config.foodUnits, PROVISION_UNITS));
         return provisionTask;
     }
 

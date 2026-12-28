@@ -107,6 +107,11 @@ public class CollectFoodTask extends Task {
     private static final float HOGLIN_HEALTH = 12;
     /** Hoglins farther up or down than this mean shafts and bridges over drops (neth1: 40 to 53). */
     private static final int HOGLIN_DY = 16;
+    /**
+     * An animal this far up or down is in a cave or on another terrace. post85 (2026-12-28) stood four
+     * minutes over a chicken 25 blocks below and dug to y=-39 for a pig, at 17 and then 9 health.
+     */
+    private static final int ANIMAL_DY = 14;
     private static final long RECOVER_RETRY_MS = 20_000;
     private adris.altoclef.tasks.movement.CombatShelterTask recover;
     private long recoverRetryMs;
@@ -371,6 +376,8 @@ public class CollectFoodTask extends Task {
             Entity bestEntity = null;
             Item bestRawFood = null;
             Predicate<Entity> notBaby = entity -> entity instanceof LivingEntity livingEntity && !livingEntity.isBaby()
+                    && !(WorldHelper.getCurrentDimension() == Dimension.OVERWORLD
+                            && Math.abs(entity.getY() - mod.getPlayer().getY()) > ANIMAL_DY)
                     && !(entity instanceof HoglinEntity && (Math.abs(entity.getY() - mod.getPlayer().getY()) > HOGLIN_DY
                             || adris.altoclef.tasks.entity.HoglinPerchTask.refused(entity)
                             || !adris.altoclef.tasks.entity.HoglinPerchTask.hasBlocks(mod)));
