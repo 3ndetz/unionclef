@@ -377,6 +377,11 @@ public class CollectFoodTask extends Task {
 
             for (CookableFoodTarget cookable : COOKABLE_FOODS) {
                 if (!mod.getEntityTracker().entityFound(cookable.mobToKill)) continue;
+                // A chicken in the Nether carried a baby zombified piglin there and runs all over the cliffs.
+                // post83 (2026-12-28) left the portal two steps away for one 50 blocks up, went at it 227
+                // times and fell from its own fourteen block pillar with four blaze rods.
+                if (cookable.mobToKill == ChickenEntity.class
+                        && WorldHelper.getCurrentDimension() == Dimension.NETHER) continue;
                 // ⛔ A HOGLIN IS NOT FOOD FOR A BOT IN STONE GEAR (2026-10-22). It has 40 health and
                 // throws the player up on every hit. From nether-fresh (stone sword, no armour) the
                 // hunts ended "slain by Hoglin" twice and "fell from a high place" twice -- the throw,

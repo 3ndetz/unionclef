@@ -91,6 +91,13 @@ before it, one death included. It does not count as the clean completion.
 - `mob_endermen_alcove` fails on post49 and post52 alike ("two blocks deep with the roof intact"). The course needs a look.
 - Lava touched twice in three hours, for 4 and 1 HP. Left for later.
 
+- Double tick rate: travel and gathering work at 40 tps, the spawner fight does not (0 kills in six minutes and all food eaten; at
+  20 tps a rod every 2.5 minutes). The governor drops to 20 near the fight. One save each, so a working rule rather than a measurement.
+- post83 at 20 tps: four rods, then no food; it chased a jockey's chicken 227 times in the Nether and fell off its own 14-block pillar.
+- post84: chickens are not hunted in the Nether. From `repro-rods4` it went back, ate, cooked, made iron, cut wood and slept.
+- Open: on a slope at (608,73,163) (`repro-hop`) it hopped to and fro for about ten minutes and then got off by itself. The grid
+  route reports a running jump, hands over to the navigator, whose next short leg leads back down. Not caused by the tick rate.
+
 ### Implement
 
 - Recipe tracker rebuilds when the 1.21.11 recipe book changes; an unknown recipe means "cannot craft".
