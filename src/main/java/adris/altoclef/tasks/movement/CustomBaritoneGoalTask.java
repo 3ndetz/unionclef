@@ -835,6 +835,24 @@ public abstract class CustomBaritoneGoalTask extends Task implements ITaskRequir
             setDebugState("Routing to a reachable cell within " + near.range() + " blocks");
             return true;
         }
+        if (goal instanceof AltoGoal.Xz column
+                && kaptainwutax.tungsten.TungstenConfig.get().nearGoalSearchesRegion) {
+            // Any cell of the column will do, and the height costs nothing (GoalXZ.java:55-65). Borrowing the
+            // height of the body made a level bridge look shorter than the way down: post87 (2026-12-28) left a
+            // plateau at y=107 and bridged two hundred blocks through the air over a forest at y=76, hungry.
+            snappedGoalCell = null;
+            lastGoalVec = new net.minecraft.util.math.Vec3d(column.x() + 0.5, mod.getPlayer().getY(), column.z() + 0.5);
+            lastGoalAtMs = System.currentTimeMillis();
+            lastGoalReachBlock = null;
+            kaptainwutax.tungsten.combat.CombatTrace.hostGoal = String.valueOf(column);
+            kaptainwutax.tungsten.combat.CombatTrace.hostOwner = getClass().getSimpleName();
+            if (!kaptainwutax.tungsten.task.FastNavigator.isNearestSearch(column)) {
+                kaptainwutax.tungsten.task.FastNavigator.startNearest(column::reached, column::remaining, column);
+            }
+            checker.reset();
+            setDebugState("Routing to column " + column.x() + ", " + column.z());
+            return true;
+        }
         net.minecraft.util.math.Vec3d gp = goal.target();
         if (gp != null) {
             // An XZ goal has no height and a Y-level goal has no column; both say so with NaN and

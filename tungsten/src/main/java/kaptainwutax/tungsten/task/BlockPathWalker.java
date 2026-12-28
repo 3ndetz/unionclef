@@ -834,11 +834,16 @@ public class BlockPathWalker {
         // landing. On nav_lava_descent skipping the last level cell sent a
         // diagonal ray through the platform and into lava underneath it.
         // shelterO also advanced mid-fall over the last stair before a turn.
+        // A turn UP a step needs it as well, where the step is safe from the waypoint itself:
+        // post86 (2026-12-28) skipped the cell before a diagonal step, was refused the cut from
+        // where it stood over a lava drop, and got the same five cells back for four minutes.
         boolean holdCorner = dist < 1.5 && player.isOnGround()
                 && waypointIdx + 1 < path.size()
                 && !player.getBlockPos().equals(wp)
                 && wp.getY() == player.getBlockPos().getY()
-                && path.get(waypointIdx + 1).getY() <= wp.getY()
+                && (path.get(waypointIdx + 1).getY() <= wp.getY()
+                        || !kaptainwutax.tungsten.path.RouteHazards.segmentLethal(player.getEntityWorld(),
+                                wpPos, Vec3d.ofBottomCenter(path.get(waypointIdx + 1))))
                 && (overHazard(player) || kaptainwutax.tungsten.path.RouteHazards.segmentLethal(
                         player.getEntityWorld(), playerPos, Vec3d.ofBottomCenter(path.get(waypointIdx + 1))));
         boolean landingAtRisk = holdLanding(player, wp, dist);

@@ -192,6 +192,12 @@ public interface AltoGoal {
             return at.getX() == x && at.getZ() == z;
         }
 
+        /** Horizontal only: baritone/src/main/java/baritone/api/pathing/goals/GoalXZ.java:61-65. */
+        public double remaining(int fromX, int fromY, int fromZ) {
+            return kaptainwutax.tungsten.path.fast.FastPlanner.pointEstimate(fromX, fromY, fromZ,
+                    new BlockPos(x, fromY, z));
+        }
+
         @Override
         public String toString() {
             return "xz(" + x + "," + z + ")";
