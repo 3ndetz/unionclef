@@ -95,8 +95,13 @@ before it, one death included. It does not count as the clean completion.
   20 tps a rod every 2.5 minutes). The governor drops to 20 near the fight. One save each, so a working rule rather than a measurement.
 - post83 at 20 tps: four rods, then no food; it chased a jockey's chicken 227 times in the Nether and fell off its own 14-block pillar.
 - post84: chickens are not hunted in the Nether. From `repro-rods4` it went back, ate, cooked, made iron, cut wood and slept.
-- Open: on a slope at (608,73,163) (`repro-hop`) it hopped to and fro for about ten minutes and then got off by itself. The grid
-  route reports a running jump, hands over to the navigator, whose next short leg leads back down. Not caused by the tick rate.
+- On a slope at (608,73,163) (`repro-hop`) post84 hopped to and fro for about ten minutes. A column goal takes its height from the
+  body, so climbing five blocks read as "the goal moved" and cancelled the route. post85 keeps it. Built, not replayed there yet.
+- post84 then reached the spawner in three minutes and was killed by a blaze there, 20 health in about 25 seconds, no walls.
+  The chain now names why it refuses cover (`No cover at N health`).
+- post85 from `repro-rods4b` (two minutes before the fortress, 4 rods, 5 porkchops): run 1 was killed by an enderman angered by a
+  glance on the way, run 2 took three rods in about six minutes and crafted **14 eyes** at 447 s (`repro-eyes14`).
+  On the way down the pier it fell some ten blocks and was at 4 health.
 
 ### Implement
 
