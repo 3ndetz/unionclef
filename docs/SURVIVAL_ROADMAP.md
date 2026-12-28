@@ -2,6 +2,47 @@
 
 **Resumed on 22 December 2026** on branch `survival-fortress`. **The game was beaten on 27 December 2026** (`dec27-beaten`, credits seen), as a chain of resumed saves. Goal of the stage: the same in one unaided run from an empty inventory. [Measurements](ai/progress.md) · [General backlog](../TODOS.md) · [Bench rules](CHECKLIST.md) · [Navigation](NAVIGATION.md)
 
+## Paused on 28 December 2026: where it stands and what comes next
+
+Stopped by the owner for a long break. Code: branch `survival-fortress`, not merged to `main`, no release. Newest build: post89.
+
+**Reached.** Credits seen once, on seed 12345, as a chain of resumed saves (`dec27-beaten-chain`, post72). Not yet done: one unbroken
+run from an empty inventory, and any other seed. The second chain on the same seed stands before the stronghold:
+12 eyes, shears, a bed, 33 wool (29 of them black), 20 HP.
+
+| Save | State | Use |
+| --- | --- | --- |
+| `repro-morning` | Overworld (870, 65, 560), 20 HP, 12 eyes, 1 bed, 33 wool | **resume here** |
+| `repro-wool29` | dusk before it, 14 HP, 13 eyes | the night with a creeper and a skeleton |
+| `repro-eyeshome` | just out of the portal, 14 eyes, hunger 5 | the food hunt |
+| `repro-eyes14` | at the spawner, 14 eyes | the way home from the fortress |
+| `repro-rods4b` | two minutes before the fortress, 4 rods | the blaze fight |
+| `repro-hop`, `repro-hazardstep` | standstills on the way | regressions of post85 and post87 |
+| `rung-*`, `dec27-beaten-chain` | ladder of the first chain, the finish | |
+
+**Next, in order.**
+
+1. From `repro-morning`: about 11 beds, food, the stronghold, the End, the dragon. The stronghold lies east of the portal.
+2. A new seed from zero: `survlane/seed.sh post89 20261228 MIN TAG`. Fix what stops it, from saves, until the credits.
+3. Then quality: one unbroken run at normal speed. Rerun the water and navigation courses, craft and mob suites on the newest build;
+   they were last run on post72, and post85 to post89 changed navigation (column goals, the corner before a step up).
+4. Known and open: the bot leaves the pier by falling (ten blocks, 4 HP left); no new shield once the old one breaks; the defence chases
+   a skeleton for a hundred blocks; a glance angers an enderman on the way; `attempt 306 / 3` is not honoured; food is scarce around
+   this portal. The fix for `repro-hop` was never replayed on that save.
+5. Merge to `main` and `1.21.11` when green, then the video report of the dragon.
+
+**Waking the bench.** Scripts are in `deploy/runner/survlane/` (paths point at `artifacts/survexp-20261222`; the copies there are the ones run).
+Lane b sleeps as `uctest-gamer-client-2` and `uctest-gamer-server-2`, the builder's caches in volumes `uc-surv-gh`, `-src`, `-jdk`.
+The builder's source copy was deleted. Before the first build, from the worktree:
+
+    mkdir -p $A/source && git archive HEAD | tar -x -C $A/source     # A=deploy/runner/artifacts/survexp-20261222, main checkout
+    FAST=1 bash $A/next.sh post90 repro-morning 150                  # builds, waits for the load gate, runs
+
+`next.sh` rebuilds; `bash $A/fast.sh post89 b 150 repro-morning r1` runs the kept JAR. The seed lane (`uctest-gamer-client`, `mods-a`) was
+removed; `seed.sh` needs it again, or change its client to lane b.
+
+**Archive.** `M:/Backups/unionclef-20261228`: every named save, recordings, logs, scripts and all kept JARs, with checksums.
+
 ## Where the run stopped on 17 December
 
 The bot reached a Nether fortress. Two separate attempts each recorded one blaze kill. Neither collected a rod and both ended in death. The live branch still needs rods. An earlier assisted save is in its ancestry, so this run can establish progress and reproduce bugs. A clean completion needs a separate trace from an unaided start.

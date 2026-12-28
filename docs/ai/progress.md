@@ -109,7 +109,8 @@ before it, one death included. It does not count as the clean completion.
 - post87 left a plateau at y=107 and bridged some 200 blocks through the air: a column goal borrowed the height of the body. post88
   searches the column as a region with a horizontal estimate (GoalXZ). It stayed on the ground, ate, and had shears, 29 wool and a bed
   at 1418 s (`repro-wool29`). Killed that night, bed in the pack, sites given up twice between a creeper and a skeleton.
-- post89: forty game seconds to get into bed, then the night shelter. Running from `repro-wool29`.
+- post89: forty game seconds to get into bed, then the night shelter. From `repro-wool29` it came
+  through that night at 20 HP with meat in the pack. **Stopped there by the owner, 2026-12-28** (`repro-morning`).
 
 ### Implement
 
