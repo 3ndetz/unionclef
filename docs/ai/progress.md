@@ -102,6 +102,14 @@ before it, one death included. It does not count as the clean completion.
 - post85 from `repro-rods4b` (two minutes before the fortress, 4 rods, 5 porkchops): run 1 was killed by an enderman angered by a
   glance on the way, run 2 took three rods in about six minutes and crafted **14 eyes** at 447 s (`repro-eyes14`).
   On the way down the pier it fell some ten blocks and was at 4 health.
+- post85 came home with the eyes at hunger 7, searched 400 blocks of badlands for food, dug to y=-39 after a pig and died at 3531 s.
+- post86: one eye before the food hunt and food in its direction, 80 units instead of 140, no animals more than 14 blocks up or down.
+- post86 stood four minutes before a diagonal step up: the walker skipped the cell before it and was refused the cut over a drop.
+  post87 finishes that edge first; from `repro-hazardstep` it was home 265 s later (`repro-eyeshome`).
+- post87 left a plateau at y=107 and bridged some 200 blocks through the air: a column goal borrowed the height of the body. post88
+  searches the column as a region with a horizontal estimate (GoalXZ). It stayed on the ground, ate, and had shears, 29 wool and a bed
+  at 1418 s (`repro-wool29`). Killed that night, bed in the pack, sites given up twice between a creeper and a skeleton.
+- post89: forty game seconds to get into bed, then the night shelter. Running from `repro-wool29`.
 
 ### Implement
 

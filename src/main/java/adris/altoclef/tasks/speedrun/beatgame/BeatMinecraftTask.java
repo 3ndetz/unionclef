@@ -205,19 +205,21 @@ public class BeatMinecraftTask extends Task {
      * Time allowed per night to get into a bed that is at hand; after it the night is waited out
      * like a bedless one. full51 and a full52 resume spent whole nights on "Placing a bed nearby"
      * on the surface, losing health to mobs (14.6 -> 6.6), because nothing ever gave up on it.
+     * In game ticks, and forty seconds: post88 (2026-12-28) had grass on every side and a bed in the pack, was
+     * called away by a creeper and a skeleton each time it chose a site, and was dead a hundred blocks on.
      */
-    private static final long SLEEP_TRY_BUDGET_MS = 90_000;
-    private long sleepTryNight = -1, sleepTryStartMs;
+    private static final long SLEEP_TRY_BUDGET_TICKS = 800;
+    private long sleepTryNight = -1, sleepTryStart;
 
-    /** True once this night's attempt to sleep has used up SLEEP_TRY_BUDGET_MS. */
+    /** True once this night's attempt to sleep has used up SLEEP_TRY_BUDGET_TICKS. */
     private boolean sleepGivenUpTonight(AltoClef mod) {
         long night = mod.getWorld().getTimeOfDay() / 24000;
-        long now = System.currentTimeMillis();
+        long now = mod.getWorld().getTime();
         if (night != sleepTryNight) {
             sleepTryNight = night;
-            sleepTryStartMs = now;
+            sleepTryStart = now;
         }
-        return !mod.getPlayer().isSleeping() && now - sleepTryStartMs > SLEEP_TRY_BUDGET_MS;
+        return !mod.getPlayer().isSleeping() && now - sleepTryStart > SLEEP_TRY_BUDGET_TICKS;
     }
     private static final int NETHER_MIN_FOOD_UNITS = 16;
     private static final int NETHER_FOOD_UNITS = 40;
