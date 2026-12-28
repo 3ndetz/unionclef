@@ -100,6 +100,11 @@ nothing. On 2026-12-26 other programs alone held the CPU at 71 to 82% with the b
    a lane when its run ends unless the next run on it starts within minutes.
 6. Only your own load may be stopped. Other projects' processes and containers stay as they are.
 7. A run that reports under 13 fps is INVALID for behaviour; do not draw conclusions from its deaths.
+8. **Prototype at double speed** (operator, 2026-12-28: a first pass on any seed quickly, polish later).
+   `rcon tick rate 40`, repeated after the restart a checkpoint restore makes, and no recording. The bot's
+   timers count game ticks. One such lane reads 39% CPU and 20 fps; with a second one starting beside it the
+   PC stood at 98% for half a minute and the second was stopped: one lane at this speed. Planner budgets
+   and `currentTimeMillis` waits are still wall time, so a result found at 40 is confirmed at 20.
 
 ---
 
